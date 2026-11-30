@@ -1,10 +1,7 @@
 // Our own SVG case diagrams (see "Layer 1" in docs/design-spec.md).
 //
-// The view is from above, with green in front (at the bottom) and yellow on top.
-// The side faces are folded out around U: the "last-layer" view shows only
-// their top row; the "full" view shows all three rows, which covers every
-// piece in the first two layers (D itself is never needed, because F2L algs
-// preserve the cross).
+// F2L uses a three-quarter view of U, F and R. Last-layer diagrams look
+// down on U with the adjacent side row folded out. Green is always in front.
 import { FACELETS } from "./facelets";
 import type { Mask } from "./sets";
 import type { CubeState, Face } from "./types";
@@ -61,42 +58,56 @@ export function stickers(state: CubeState, mask: Mask): Sticker[] {
   return out;
 }
 
+type Point = readonly [number, number];
+type Quad = readonly [Point, Point, Point, Point];
+
+// Corners in face-local order: top-left, top-right, bottom-right, bottom-left.
+// Shared corners keep the three visible faces joined along their edges.
+const CUBE_FACES: Partial<Record<Face, Quad>> = {
+  U: [[85, 31], [157, 46], [108, 79], [29, 55]],
+  F: [[29, 55], [108, 79], [108, 165], [37, 125]],
+  R: [[108, 79], [157, 46], [151, 119], [108, 165]],
+};
+
+function facePoint(quad: Quad, row: number, col: number): string {
+  const u = col / 3, v = row / 3;
+  const weights = [(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v];
+  return [0, 1].map((axis) => fmt(quad.reduce((sum, p, i) => sum + p[axis]! * weights[i]!, 0))).join(",");
+}
+
 export function renderDiagram(state: CubeState, mask: Mask, view: View, label: string): string {
-  const depth = view === "full" ? 3 : 1;
-  const thin = view === "last-layer" ? 0.4 : 1; // side stickers drawn thinner in LL view
-  const gap = 0.08;
-  const pad = 0.1;
-  const faceGap = view === "full" ? 0.25 : 0; // space between U and the folded-out faces
-  const side = view === "full" ? 3 + faceGap : thin;
-  const min = -side;
-  const size = 3 + 2 * side;
-  const rects: string[] = [];
-  for (const s of stickers(state, mask)) {
-    if (s.face === "D" || (s.face !== "U" && s.row >= depth)) continue;
-    const cell = cellOf(s.face, s.row, s.col);
-    if (!cell) continue;
-    let [x, y] = cell;
-    let w = 1, h = 1;
-    if (view === "last-layer" && s.face !== "U") {
-      // Squash the single side row toward U.
+  const all = stickers(state, mask);
+  let shapes: string[];
+  let vb: string;
+  if (view === "full") {
+    vb = "18 20 150 156";
+    shapes = all.flatMap((s) => {
+      const quad = CUBE_FACES[s.face];
+      if (!quad) return [];
+      const points = [[s.row, s.col], [s.row, s.col + 1], [s.row + 1, s.col + 1], [s.row + 1, s.col]]
+        .map(([row, col]) => facePoint(quad, row!, col!)).join(" ");
+      return [`<polygon points="${points}" fill="${s.fill}"/>`];
+    });
+  } else {
+    const thin = 0.4;
+    const gap = 0.08;
+    vb = "-0.5 -0.5 4 4";
+    shapes = all.flatMap((s) => {
+      if (s.face === "D" || (s.face !== "U" && s.row >= 1)) return [];
+      const cell = cellOf(s.face, s.row, s.col);
+      if (!cell) return [];
+      let [x, y] = cell;
+      let w = 1, h = 1;
       if (s.face === "F") { y = 3; h = thin; }
       if (s.face === "B") { y = -thin; h = thin; }
       if (s.face === "R") { x = 3; w = thin; }
       if (s.face === "L") { x = -thin; w = thin; }
-    } else if (faceGap) {
-      if (s.face === "F") y += faceGap;
-      if (s.face === "B") y -= faceGap;
-      if (s.face === "R") x += faceGap;
-      if (s.face === "L") x -= faceGap;
-    }
-    rects.push(
-      `<rect x="${fmt(x + gap / 2)}" y="${fmt(y + gap / 2)}" width="${fmt(w - gap)}" height="${fmt(h - gap)}" rx="0.1" fill="${s.fill}"/>`,
-    );
+      return [`<rect x="${fmt(x + gap / 2)}" y="${fmt(y + gap / 2)}" width="${fmt(w - gap)}" height="${fmt(h - gap)}" rx="0.1" fill="${s.fill}"/>`];
+    });
   }
-  const vb = `${fmt(min - pad)} ${fmt(min - pad)} ${fmt(size + 2 * pad)} ${fmt(size + 2 * pad)}`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" role="img" aria-label="${escapeAttr(label)}">` +
-    `<g stroke="${STROKE}" stroke-width="0.05">${rects.join("")}</g></svg>`
+    `<g stroke="${STROKE}" stroke-width="${view === "full" ? 2 : 0.05}" stroke-linejoin="round">${shapes.join("")}</g></svg>`
   );
 }
 

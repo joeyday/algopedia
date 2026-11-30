@@ -11,7 +11,7 @@ export { AlgSyntaxError, PRIME };
 export type { AlgSetId, CubeState };
 
 /** Bump whenever a change could alter any alg's analysis; cached results are recomputed. */
-export const ANALYZER_VERSION = 2;
+export const ANALYZER_VERSION = 3;
 
 export interface SetMembership {
   id: AlgSetId;

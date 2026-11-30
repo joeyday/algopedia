@@ -66,6 +66,7 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
   - EOLL: the orientation of last-layer edges only; last-layer corners are greyed out.
   - PLL, EPLL and ZBLL: last-layer colors.
   - CPLL: last-layer corner colors, with the side stickers of last-layer edges greyed out.
+- **F2L view (decided 2026-11-30).** Use a three-quarter cube view showing the top, front, and right faces. Last-layer diagrams retain their top-down view.
 - **Diagram orientation (decided 2026-11-29).** The diagram shows the case state you get by applying the alg's inverse to a solved cube held with **green in front and yellow on top**. Because every alg's canonical form ends with a closing rotation, the cube is in the same orientation at the start and end of every alg. So every diagram has green in front and yellow on top.
 - **Never a canonical picture.** Two algs that solve the same case from different angles show different diagrams, because they are different.
 - These membership checks don't depend on AUF. A Sune, or a J-perm written without its final AUF, still passes the OLL or PLL predicate as is.
