@@ -1,0 +1,4 @@
+# Files gcloud leaves out of the source upload for `gcloud run deploy --source`.
+.gcloudignore
+.git
+#!include:.dockerignore

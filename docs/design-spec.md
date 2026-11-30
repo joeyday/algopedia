@@ -254,10 +254,19 @@ Gaps we fill in the adapter:
 - Start on **Neon**: the free tier during development, the Launch plan at go-live.
   - The project is `algopedia` in `aws-us-east-1` (Northern Virginia), on Postgres 17 (created 2026-11-30). Neon has no GCP regions, so run Cloud Run in `us-east4`, also in Northern Virginia, to keep the two close.
   - Migrations are plain SQL files in `db/migrations`, applied in order by `npm run db:migrate`.
+  - **Branches (decided 2026-11-30):** `main` is production. `dev` is a child of `main` for local development, and `npm run db:refresh` resets it to a fresh copy of production. Production has to stay the parent, because Neon resets a branch only from its parent.
   - **At go-live, check** whether the free tier is enough to launch on, given the scale-to-zero budget.
 - Put a CDN or page cache in front of rendered pages, so crawler traffic doesn't keep the database awake.
 - Use only plain Postgres features, so moving to Cloud SQL stays a `pg_dump` and restore.
 - Move to Cloud SQL if and when the site gets busy enough that Cloud SQL (about $50/month always on) would cost less.
+
+### Cloud Run (set up 2026-11-30)
+
+- GCP project `algopedia` (in the `joeyday-org` organization), service `algopedia` in `us-east4`, served at `alpha.algopedia.wiki` through a Cloud Run domain mapping. DNS is on Cloudflare, with the record DNS-only so Google can issue the certificate.
+- Production secrets (`database-url`, `database-url-direct`, `ip-hash-key`) live in Secret Manager. The runtime service account `algopedia-run` can read only `database-url` and `ip-hash-key`; `database-url-direct` is for migrations run from a laptop.
+- Builds run as `algopedia-build`, which has only the Cloud Build builder role.
+- `TRUSTED_PROXY_HOPS=1`: Cloud Run appends the real client IP as the last `X-Forwarded-For` entry (checked 2026-11-30).
+- `npm run deploy` builds and deploys from the working tree. `npm run db:migrate:prod` applies migrations to production; run it before deploying code that needs them.
 
 ## Research notes: Wikipedia and anonymous editing
 

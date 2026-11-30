@@ -20,7 +20,19 @@ Secrets live in `.env` (not committed):
 - `EDITING_DISABLED=true` turns off all editing.
 - `TRUSTED_PROXY_HOPS`: how many proxies append to `X-Forwarded-For`; `0` (the default) uses the socket address.
 
-Admin scripts: `npm run db:reanalyze` (after bumping `ANALYZER_VERSION`) and `npm run admin:bulk-revert -- --help`.
+Admin scripts: `npm run db:reanalyze` (after bumping `ANALYZER_VERSION`) and `npm run admin:bulk-revert -- --help`. Both run against whatever `.env` points at.
+
+## Environments
+
+- **Local dev** uses the Neon branch `dev`, which is what `.env` points at. `npm run db:refresh` resets it to a fresh copy of production, discarding anything changed on `dev`. It needs `neonctl auth` (or `NEON_API_KEY`).
+- **Production** is the Neon branch `main`, served by Cloud Run (GCP project `algopedia`, region `us-east4`) at https://alpha.algopedia.wiki. Its secrets live in Secret Manager, not `.env`.
+
+To ship:
+
+```sh
+npm run db:migrate:prod   # only if there are new migrations
+npm run deploy            # builds in Cloud Build and deploys the working tree
+```
 
 ## Layout
 
