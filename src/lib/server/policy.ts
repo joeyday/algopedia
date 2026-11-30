@@ -12,8 +12,8 @@ const PROTECTED = new Set(
 );
 
 export const LIMITS = {
-  editsPer10Min: 20,
-  newAlgsPerHour: 10,
+  editsPer10Min: 60,
+  newAlgsPerHour: 120,
   bodyMaxChars: 50_000,
   summaryMaxChars: 200,
 };

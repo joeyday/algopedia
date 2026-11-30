@@ -180,7 +180,7 @@ Each alg page has two parts:
 Without accounts, the levers that need a known editor aren't available: reverting everything one editor did, per-editor rate limits, and requiring an account to add a new alg. The analyzer's output can't be edited, so the only thing open to vandalism is community text, and every edit can be reverted. The main threat is link spam from bots rather than vandals. Small wikis with no accounts have run for decades with levers like these (see [Research notes: wikis with no accounts](#research-notes-wikis-with-no-accounts-2026-11-29)). The MVP builds these levers:
 
 - **Links in community text** are allowed only to a short list of sites (for example YouTube and the import sources), and every link is marked `rel="ugc nofollow"`. This removes most of what spammers want.
-- **Rate limits** per IP address: 20 changes per 10 minutes, and 10 new algs per hour. They're counted from the revisions table by IP hash, so they need no extra storage.
+- **Rate limits** per IP address: 60 changes per 10 minutes, and 120 new algs per hour. They're counted from the revisions table by IP hash, so they need no extra storage.
 - **A recent-changes feed.**
 
 **Admin-only tools, with no web UI (decided 2026-11-30).** Opening these to everyone would hand them to vandals too, because with no accounts a vandal and a patroller look the same. So in the MVP only Joey can use them, through the back end:
