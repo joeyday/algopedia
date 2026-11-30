@@ -24,7 +24,7 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCano
     : `<p class="hint">${a.stm < 3 ? copy.tooShort : copy.noMatch}</p>`;
   // Rendered here rather than stored, so it needs no analyzer version bump.
   const pattern = `<figure class="set pattern"><figcaption><h3>${copy.patternHeading}</h3></figcaption><div class="diagram">${renderDiagram(
-    a.netEffect, NO_MASK, "net", copy.patternLabel(a.canonical),
+    a.netEffect, NO_MASK, "full", copy.patternLabel(a.canonical),
   )}</div></figure>`;
   const head = opts.showCanonical === false ? "" : `<p class="canonical"><code>${esc(a.moves)}${closing}</code></p>`;
   return `

@@ -17,14 +17,10 @@ export const FACE_COLORS: Record<Face, string> = {
 const MASKED = "#9a9a9a";
 const STROKE = "#1c1c1c";
 
-/** "net" unfolds all six faces: U on top, L F R B across the middle, D below F. */
-export type View = "full" | "last-layer" | "net";
+export type View = "full" | "last-layer";
 
 /** Every piece shown in full color. */
 export const NO_MASK: Mask = () => "regular";
-
-// Where each face's top-left sticker sits in the net, in sticker cells.
-const NET_ORIGIN: Record<Face, [number, number]> = { U: [3, 0], L: [0, 3], F: [3, 3], R: [6, 3], B: [9, 3], D: [3, 6] };
 
 /** Grid cell (x, y) of a sticker, with U's top-left sticker at (0, 0). */
 function cellOf(face: Face, row: number, col: number): [number, number] | undefined {
@@ -94,13 +90,6 @@ export function renderDiagram(state: CubeState, mask: Mask, view: View, label: s
       const points = [[s.row, s.col], [s.row, s.col + 1], [s.row + 1, s.col + 1], [s.row + 1, s.col]]
         .map(([row, col]) => facePoint(quad, row!, col!)).join(" ");
       return [`<polygon points="${points}" fill="${s.fill}"/>`];
-    });
-  } else if (view === "net") {
-    const gap = 0.06;
-    vb = "-0.1 -0.1 12.2 9.2";
-    shapes = all.map((s) => {
-      const [ox, oy] = NET_ORIGIN[s.face];
-      return `<rect x="${fmt(ox + s.col + gap / 2)}" y="${fmt(oy + s.row + gap / 2)}" width="${fmt(1 - gap)}" height="${fmt(1 - gap)}" rx="0.08" fill="${s.fill}"/>`;
     });
   } else {
     const thin = 0.4;

@@ -120,12 +120,12 @@ describe("diagrams", () => {
   const face = (all: ReturnType<typeof stickers>, f: string) =>
     [0, 1, 2].map((r) => [0, 1, 2].map((c) => all.find((s) => s.face === f && s.row === r && s.col === c)!.fill));
 
-  it("draws the pattern an alg makes on a solved cube, all six faces", async () => {
+  it("draws the pattern an alg makes on a solved cube", async () => {
     const a = await ok("R2 L2 U2 D2 F2 B2");
     const { U, D } = FACE_COLORS;
     expect(face(stickers(a.netEffect, NO_MASK), "U")).toEqual([[U, D, U], [D, U, D], [U, D, U]]);
-    const svg = renderDiagram(a.netEffect, NO_MASK, "net", "checkerboard");
-    expect(svg.match(/<rect /g)).toHaveLength(54);
+    const svg = renderDiagram(a.netEffect, NO_MASK, "full", "checkerboard");
+    expect(svg.match(/<polygon /g)).toHaveLength(27);
   });
 
   it("shows a solved cube with uniform faces", async () => {
