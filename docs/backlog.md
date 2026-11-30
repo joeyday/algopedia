@@ -112,6 +112,30 @@ Open questions:
 - **Sources:** where do reconstructions come from, and what are their licenses?
 - **Matching:** reconstructions often include AUFs, rotations and moves that cancel into the next step. How strictly does a step have to match a known alg to count?
 
+## Domino reduction corner cases (FMC)
+
+A request from Calvin, a friend of Joey's who does fewest moves (FMC):
+
+> Can you have a list of all corner cases (agnostic of pre-post ABF) that would then show how you would progress to HTR/force what corner subset of cases you would get? (Solved corners, checkerboard corners, slash, etc)?
+
+Our understanding so far, to check with Calvin:
+
+- **Domino reduction (DR)** gets the cube into a state that can be solved with only `U`, `D`, `R2`, `L2`, `F2` and `B2`. **Half-turn reduction (HTR)** is the next step: getting to a state solvable with half turns only. FMC solvers sort DR states by what their corners look like, and the corner case decides how hard HTR will be and which corner state it ends in.
+- **"ABF" is probably the DR version of AUF:** turns of the `U` and `D` faces before and after, which don't change the case. We haven't confirmed the term.
+- **"Solved corners, checkerboard corners, slash"** sound like names for the corner states HTR can end in ("subsets"). We don't know the full list or how they're defined yet.
+- **So the request has two parts.** First, a set page listing every DR corner case, the way PLL's page lists its 21. Second, for each case, which HTR corner subsets you can reach from it and how to force a particular one. The second part is new: it's a relationship between cases (this case leads to that subset), not just a list of algs for one case.
+
+How it fits what's built:
+
+- **Enumeration looks feasible,** like the last-layer sets. In DR, every corner is already oriented, so the corner states are just the 40,320 corner permutations, grouped by pre- and post-turns of `U` and `D`.
+- **It needs things the case engine doesn't have yet:** an equivalence other than AUF (`U` and `D` turns, maybe more), a corners-only diagram that isn't a last-layer view, and a predicate that isn't about the last layer. These are what the [case-division language](#alg-set-definitions) is meant to provide, so this is a good test case for it. Once that language exists, Calvin may be able to define the set himself.
+
+Open questions for Calvin:
+
+- **What exactly is ABF,** and are there other moves that don't change the case (whole-cube rotations about the DR axis, say)?
+- **How are the corner cases named,** and is there a standard list to check our enumeration against, as PLL's 21 is for PLL?
+- **What are the HTR corner subsets,** and what decides which one a case can lead to?
+
 ## More alg sets and puzzles
 
 - More 3×3×3 step sets: OLLCP, WV, VLS, ZBLS, ELL, and so on.
