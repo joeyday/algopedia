@@ -64,3 +64,6 @@ button.link { background: none; color: var(--accent); padding: 0; font-weight: 4
 .diagram svg { width: 180px; height: 180px; display: block; max-width: 100%; }
 .diagrams { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .pattern { margin: 0; }
+.pattern-toggle { margin-top: 16px; }
+.pattern-toggle summary { cursor: pointer; color: var(--accent); width: fit-content; }
+.pattern-toggle .pattern { margin-top: 12px; display: inline-block; }

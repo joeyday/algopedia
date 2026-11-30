@@ -52,6 +52,8 @@ export const analysis = {
   noCase: "Solved up to AUF",
   /** Above the three-quarter view of the cube after doing the alg on a solved cube. */
   patternHeading: "On a solved cube",
+  /** Toggle for that view on algs that belong to a set, where it starts hidden. */
+  showPattern: "Show it on a solved cube",
   patternLabel: (alg: string) => `The cube after doing ${alg} on a solved cube`,
 };
 

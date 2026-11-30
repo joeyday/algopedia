@@ -34,7 +34,13 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCano
       <div><dt>${copy.setsLabel}</dt><dd>${a.sets.length ? a.sets.map((s) => esc(s.name)).join(", ") : copy.noSets}</dd></div>
       <div><dt>${copy.analyzerLabel}</dt><dd>${copy.analyzerVersion(a.analyzerVersion)}</dd></div>
     </dl>
-    <div class="diagrams">${pattern}${sets}</div>`;
+    ${
+      // Set members are rarely pretty patterns, so their pattern starts folded away;
+      // it's still handy for seeing which case an alg leaves you in.
+      a.sets.length
+        ? `${sets}<details class="pattern-toggle"><summary>${copy.showPattern}</summary>${pattern}</details>`
+        : `<div class="diagrams">${pattern}${sets}</div>`
+    }`;
 }
 
 /**
