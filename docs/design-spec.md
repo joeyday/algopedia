@@ -58,6 +58,17 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
   - It changes the permutation of at least one U-layer piece.
   - Corner orientation is ignored. So every PLL is a ZBLL, and so is every OLL that preserves edge orientation and permutes something, such as a Sune. An OCLL that twists corners in place without moving any piece is not a ZBLL.
 
+- **COLL:**
+  - The net effect fixes everything outside the U layer.
+  - It leaves the orientation of every U-layer edge unchanged.
+  - It changes the orientation or permutation of at least one U-layer corner.
+  - Edge permutation is ignored. Every OCLL and CPLL is a COLL, including a pure corner twist; edge-only PLLs are not.
+
+- **CMLL:**
+  - The net effect preserves both Roux 1×2×3 blocks: all four D-layer corners and the DR, DL, FR, FL, BR and BL edges.
+  - It changes the orientation or permutation of at least one U-layer corner.
+  - The six remaining edges (UF, UR, UB, UL, DF and DB) are unrestricted, including their orientation. Every COLL is a CMLL.
+
 - **Clean matches only.** An alg that disturbs something its set must preserve is not in that set.
 - **Minimum length (decided 2026-11-29).** An alg shorter than three moves is never a member of any alg set. Moves are counted in the slice turn metric (STM), after cancelling moves are simplified away, and rotations don't count. So `U2 U2 U` counts as one move, `M2 U2` as two, and `y R U R′ [y′]` as three. Such algs are still allowed on the site; they just match no set. The shortest real F2L algs are three-move triggers such as `R U R′`, and one- and two-move sequences only come up in intuitive steps like the cross or Roux blocks.
 - **One diagram per matching set.** For each set the alg belongs to, render a diagram of **this alg's exact case state**, masked for that set:
@@ -65,12 +76,13 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
   - OLL and OCLL: last-layer orientation only.
   - EOLL: the orientation of last-layer edges only; last-layer corners are greyed out.
   - PLL, EPLL and ZBLL: last-layer colors.
-  - CPLL: last-layer corner colors, with the side stickers of last-layer edges greyed out.
+  - CMLL: last-layer corner colors, with all edge stickers and the U center greyed out.
+  - CPLL and COLL: last-layer corner colors, with the side stickers of last-layer edges greyed out.
 - **F2L view (decided 2026-11-30).** Use a three-quarter cube view showing the top, front, and right faces. Last-layer diagrams retain their top-down view.
 - **Diagram orientation (decided 2026-11-29).** The diagram shows the case state you get by applying the alg's inverse to a solved cube held with **green in front and yellow on top**. Because every alg's canonical form ends with a closing rotation, the cube is in the same orientation at the start and end of every alg. So every diagram has green in front and yellow on top.
 - **Never a canonical picture.** Two algs that solve the same case from different angles show different diagrams, because they are different.
 - These membership checks don't depend on AUF. A Sune, or a J-perm written without its final AUF, still passes the OLL or PLL predicate as is.
-- **Sets overlap.** An alg is listed under every set it matches. A Sune is an OLL, an OCLL and a ZBLL, and a T-perm is a PLL, a CPLL and a ZBLL.
+- **Sets overlap.** An alg is listed under every set it matches. A Sune is an OLL, an OCLL, a ZBLL, a COLL and a CMLL, and a T-perm is a PLL, a CPLL, a ZBLL, a COLL and a CMLL.
 - **Diagram layout (decided 2026-11-30, while building).** The view is from above, with green at the bottom. Last-layer sets (OLL, PLL and their subsets, and ZBLL) show U plus the top row of each side face. F2L shows U with all four side faces folded out around it, which covers every first-two-layer piece, including back slots that an isometric view would hide. D is never drawn: F2L algs preserve the cross.
 - **Masks go by piece, not position.** A piece is greyed out because of which piece it is, wherever it sits. In an F2L diagram, the U-layer pieces are grey, so an F2L pair sitting in the U layer still shows its colors.
 - **We draw our own SVG diagrams (decided 2026-11-29),** with our own masks. cubing.js's stickering masks (`F2L`, `OLL`, `PLL`, `LL`, `COLL`, `ZBLL`, `CMLL` and others) are a useful reference for which stickers each step greys out. Owning the renderer also makes the later "how you hold your cube" preference straightforward.

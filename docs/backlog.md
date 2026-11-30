@@ -106,7 +106,7 @@ Open questions:
 
 ## More alg sets and puzzles
 
-- More 3×3×3 step sets: COLL, OLLCP, WV, VLS, ZBLS, CMLL, ELL, and so on.
+- More 3×3×3 step sets: OLLCP, WV, VLS, ZBLS, ELL, and so on.
 - 2×2×2, by projecting 3×3×3 algs onto corners only. Examples: Ortega OLL, CLL and EG-0.
 - Other puzzles.
 

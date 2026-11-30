@@ -3,7 +3,7 @@
 // it orients or permutes, never which case it solves.
 import type { CubeState, OrbitState } from "./types";
 
-export type AlgSetId = "F2L" | "OLL" | "EOLL" | "OCLL" | "PLL" | "CPLL" | "EPLL" | "ZBLL";
+export type AlgSetId = "F2L" | "OLL" | "EOLL" | "OCLL" | "PLL" | "CPLL" | "EPLL" | "ZBLL" | "COLL" | "CMLL";
 
 /** How a diagram treats a piece, chosen by the piece's identity (home slot). */
 export type PieceMask = "regular" | "dim" | "top-only";
@@ -22,6 +22,8 @@ export interface AlgSetDefinition {
 // corners UFR URB UBL ULF DRF DFL DLB DBR.
 const U_EDGES = [0, 1, 2, 3];
 const CROSS_EDGES = [4, 5, 6, 7];
+// Edges in Roux’s left and right 1×2×3 blocks: DR DL FR FL BR BL.
+const BLOCK_EDGES = [5, 7, 8, 9, 10, 11];
 const E_EDGES = [8, 9, 10, 11];
 const U_CORNERS = [0, 1, 2, 3];
 const D_CORNERS = [4, 5, 6, 7];
@@ -107,6 +109,25 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     matches: (n) => outsideUPreserved(n) && !eoChanged(n) && uPermutationChanged(n),
     view: "last-layer",
     mask: () => "regular",
+  },
+  {
+    // Edge permutation is ignored; corners may orient, permute, or both.
+    id: "COLL",
+    name: "COLL",
+    matches: (n) => outsideUPreserved(n) && !eoChanged(n) && (coChanged(n) || cpChanged(n)),
+    view: "last-layer",
+    mask: (orbit) => (orbit === "EDGES" ? "top-only" : "regular"),
+  },
+  {
+    // Preserve both Roux blocks; the six remaining edges are unrestricted.
+    id: "CMLL",
+    name: "CMLL",
+    matches: (n) =>
+      allPreserved(n.EDGES, BLOCK_EDGES) &&
+      allPreserved(n.CORNERS, D_CORNERS) &&
+      (coChanged(n) || cpChanged(n)),
+    view: "last-layer",
+    mask: (orbit) => (orbit === "EDGES" ? "dim" : "regular"),
   },
 ];
 

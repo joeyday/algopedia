@@ -73,15 +73,15 @@ describe("alg sets", () => {
     ["R U R'", ["F2L"]],
     ["y R U R'", ["F2L"]],
     ["U R U' R'", ["F2L"]],
-    ["R U R' U R U2 R'", ["OLL", "OCLL", "ZBLL"]], // Sune
-    ["F R U R' U' F'", ["OLL", "EOLL"]],
-    ["R U2 R2 U' R2 U' R2 U2 R", ["OLL", "OCLL", "ZBLL"]], // Pi: also permutes, so a ZBLL too
-    ["R' D' R D R' D' R D U D' R' D R D' R' D R U'", ["OLL", "OCLL"]], // pure twist: permutes nothing
-    ["F R U R' U' R U R' U' F'", ["OLL", "EOLL"]],
-    ["R U R' U' R' F R2 U' R' U' R U R' F'", ["PLL", "CPLL", "ZBLL"]], // T-perm
-    ["R U R' F' R U R' U' R' F R2 U' R'", ["PLL", "CPLL", "ZBLL"]], // J-perm, no final AUF
-    ["F' Rw U R' U' Rw' F R U2 Rw U R' U' Rw' F R F'", ["PLL", "CPLL", "ZBLL"]], // Joey's E-perm
-    ["x' R U' R' D R U R' D' R U R' D R U' R' D'", ["PLL", "CPLL", "ZBLL"]], // common E-perm
+    ["R U R' U R U2 R'", ["OLL", "OCLL", "ZBLL", "COLL", "CMLL"]], // Sune
+    ["F R U R' U' F'", ["OLL", "EOLL", "CMLL"]],
+    ["R U2 R2 U' R2 U' R2 U2 R", ["OLL", "OCLL", "ZBLL", "COLL", "CMLL"]], // Pi: also permutes, so a ZBLL too
+    ["R' D' R D R' D' R D U D' R' D R D' R' D R U'", ["OLL", "OCLL", "COLL", "CMLL"]], // pure twist: permutes nothing
+    ["F R U R' U' R U R' U' F'", ["OLL", "EOLL", "CMLL"]],
+    ["R U R' U' R' F R2 U' R' U' R U R' F'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // T-perm
+    ["R U R' F' R U R' U' R' F R2 U' R'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // J-perm, no final AUF
+    ["F' Rw U R' U' Rw' F R U2 Rw U R' U' Rw' F R F'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // Joey's E-perm
+    ["x' R U' R' D R U R' D' R U R' D R U' R' D'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // common E-perm
     ["R2 U R U R' U' R' U' R' U R'", ["PLL", "EPLL", "ZBLL"]], // Ua-perm
     ["M2 U M2 U2 M2 U M2", ["PLL", "EPLL", "ZBLL"]], // H-perm
     ["R' U' R U' R' U2 R U R U R' U R U2 R' U'", ["PLL", "EPLL", "ZBLL"]], // anti-Sune + Sune: an edge 3-cycle
@@ -93,8 +93,19 @@ describe("alg sets", () => {
     expect(await setsOf(input)).toEqual(sets);
   });
 
+  it.each([
+    ["M2 R U R' U R U2 R' M2", true], // allows DF/DB permutation
+    ["M R U R' U R U2 R' M'", true], // allows edge flips and movement between U and M
+    ["M U M'", true], // preserves the blocks while permuting U corners
+    ["M U M' U'", false], // edges only
+    ["R U R'", false], // disturbs a block corner and edge
+    ["R U R' U R U2 R' D", false], // disturbs the blocks
+  ])("CMLL block preservation: %s → %s", async (input, matches) => {
+    expect((await setsOf(input)).includes("CMLL")).toBe(matches);
+  });
+
   it("lists sets in display order", () => {
-    expect(ALG_SETS.map((s) => s.id)).toEqual(["F2L", "OLL", "EOLL", "OCLL", "PLL", "CPLL", "EPLL", "ZBLL"]);
+    expect(ALG_SETS.map((s) => s.id)).toEqual(["F2L", "OLL", "EOLL", "OCLL", "PLL", "CPLL", "EPLL", "ZBLL", "COLL", "CMLL"]);
   });
 });
 
@@ -125,6 +136,38 @@ describe("diagrams", () => {
   it("Sune's OLL diagram has one oriented corner", async () => {
     const svg = (await ok("R U R' U R U2 R'")).sets[0]!.diagram;
     expect(svg.match(/#ffd500/g)!.length).toBe(9); // 4 edges + center + 1 corner on top, 3 corners on the sides
+  });
+
+  it("COLL shows corner colors and edge orientation, hiding edge permutation", async () => {
+    const a = await ok("R U R' U R U2 R'");
+    const coll = ALG_SETS.find((s) => s.id === "COLL")!;
+    const all = stickers(a.caseState, coll.mask);
+    for (const f of ["F", "R", "B", "L"]) {
+      const row = face(all, f)[0]!;
+      expect(row[1]).toBe("#9a9a9a");
+      expect(row[0]).not.toBe("#9a9a9a");
+      expect(row[2]).not.toBe("#9a9a9a");
+    }
+    const u = face(all, "U");
+    expect([u[0]![1], u[1]![0], u[1]![1], u[1]![2], u[2]![1]])
+      .toEqual(Array(5).fill("#ffd500"));
+    expect(a.sets.find((s) => s.id === "COLL")!.diagram).toContain("COLL case state");
+  });
+
+  it("CMLL shows corner colors with edges and the U center greyed out", async () => {
+    const a = await ok("M2 R U R' U R U2 R' M2");
+    const cmll = ALG_SETS.find((s) => s.id === "CMLL")!;
+    const all = stickers(a.caseState, cmll.mask);
+    for (const f of ["F", "R", "B", "L"]) {
+      const row = face(all, f)[0]!;
+      expect(row[1]).toBe("#9a9a9a");
+      expect(row[0]).not.toBe("#9a9a9a");
+      expect(row[2]).not.toBe("#9a9a9a");
+    }
+    const u = face(all, "U");
+    expect([u[0]![1], u[1]![0], u[1]![1], u[1]![2], u[2]![1]])
+      .toEqual(Array(5).fill("#9a9a9a"));
+    expect(a.sets.find((s) => s.id === "CMLL")!.diagram).toContain("CMLL case state");
   });
 
   it("two angles of the same case draw different diagrams", async () => {
