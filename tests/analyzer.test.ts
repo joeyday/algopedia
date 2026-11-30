@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { analyze, type Analysis } from "../src/lib/analyzer";
+import { loadKPuzzle, stateOfTransformation } from "../src/lib/analyzer/cube";
+import { stickers } from "../src/lib/analyzer/diagram";
+import { FACELETS } from "../src/lib/analyzer/facelets";
+import { ALG_SETS } from "../src/lib/analyzer/sets";
+import { faceletTable } from "../scripts/gen-facelets.mjs";
+
+async function ok(input: string): Promise<Analysis> {
+  const r = await analyze(input);
+  if (!r.ok) throw new Error(`${input}: ${r.error}`);
+  return r.analysis;
+}
+const setsOf = async (input: string) => (await ok(input)).sets.map((s) => s.id);
+
+describe("notation", () => {
+  it.each([
+    ["R U R' U'", "R U R′ U′"],
+    ["R U R’ U′", "R U R′ U′"],
+    ["r U r'", "Rw U Rw′"],
+    ["r U", "Rw U [x′]"],
+    ["R2' U2", "R2 U2"],
+    ["R3", "R′"],
+    ["[R, U]", "R U R′ U′"],
+    ["(R U R' U')2", "R U R′ U′ R U R′ U′"],
+    ["R U R'  // a comment", "R U R′"],
+  ])("%s → %s", async (input, canonical) => {
+    expect((await ok(input)).canonical).toBe(canonical);
+  });
+
+  it.each(["", "Q", "2R", "R4", "y", "x y2", "R U [R]", "R U R' ["])("rejects %j", async (input) => {
+    expect((await analyze(input)).ok).toBe(false);
+  });
+});
+
+describe("closing rotation", () => {
+  it.each([
+    ["y R U R'", "y R U R′ [y′]"],
+    ["R U R' y", "R U R′"],
+    ["y R U R' y", "y R U R′ [y′]"],
+    ["y R U R' y'", "y R U R′ [y′]"],
+    ["y R U R' [y]", "y R U R′ [y′]"], // a wrong typed closing rotation is recomputed
+    ["R U Rw'", "R U Rw′ [x]"],
+    ["M U", "M U [x]"],
+    ["E R", "E R [y]"],
+    ["S R", "S R [z′]"],
+    ["x' y2 R", "x′ y2 R [y2 x]"], // fewest moves, then y before x before z
+  ])("%s → %s", async (input, canonical) => {
+    expect((await ok(input)).canonical).toBe(canonical);
+  });
+
+  it("always leaves the centers home", async () => {
+    for (const input of ["Rw U Fw", "x y z R", "M E S", "Uw2 Dw' Bw"]) {
+      const a = await ok(input);
+      expect(a.netEffect.CENTERS.pieces).toEqual([0, 1, 2, 3, 4, 5]);
+    }
+  });
+});
+
+describe("move count", () => {
+  it.each([
+    ["U2 U2 U", 1],
+    ["M2 U2", 2],
+    ["y R U R'", 3],
+    ["R U R' U R U2 R' R U R' U R U2 R'", 11],
+  ])("%s is %i STM", async (input, stm) => {
+    expect((await ok(input)).stm).toBe(stm);
+  });
+});
+
+describe("alg sets", () => {
+  it.each([
+    ["R U R'", ["F2L"]],
+    ["y R U R'", ["F2L"]],
+    ["U R U' R'", ["F2L"]],
+    ["R U R' U R U2 R'", ["OLL"]], // Sune
+    ["F R U R' U' F'", ["OLL"]],
+    ["R U R' U' R' F R2 U' R' U' R U R' F'", ["PLL"]], // T-perm
+    ["R U R' F' R U R' U' R' F R2 U' R'", ["PLL"]], // J-perm, no final AUF
+    ["F' Rw U R' U' Rw' F R U2 Rw U R' U' Rw' F R F'", ["PLL"]], // Joey's E-perm
+    ["x' R U' R' D R U R' D' R U R' D R U' R' D'", ["PLL"]], // common E-perm
+    ["U2 U2 U", []], // too short
+    ["M2 U2", []], // too short, and breaks the cross
+    ["F R F", []], // breaks the cross
+    ["R U R' U' R U R' U' R U R' U' R U R' U' R U R' U' R U R' U'", []], // identity
+  ])("%s → %j", async (input, sets) => {
+    expect(await setsOf(input)).toEqual(sets);
+  });
+
+  it("sets are disjoint by construction", () => {
+    expect(ALG_SETS.map((s) => s.id)).toEqual(["F2L", "OLL", "PLL"]);
+  });
+});
+
+describe("diagrams", () => {
+  it("facelet table matches cubing.js's net", async () => {
+    expect(await faceletTable()).toEqual(FACELETS);
+  });
+
+  const regular = () => "regular" as const;
+  const face = (all: ReturnType<typeof stickers>, f: string) =>
+    [0, 1, 2].map((r) => [0, 1, 2].map((c) => all.find((s) => s.face === f && s.row === r && s.col === c)!.fill));
+
+  it("shows a solved cube with uniform faces", async () => {
+    const kp = await loadKPuzzle();
+    const all = stickers(stateOfTransformation(kp.identityTransformation()), regular);
+    for (const f of ["U", "F", "R", "B", "L", "D"]) expect(new Set(face(all, f).flat()).size).toBe(1);
+  });
+
+  it("after R, green is in U's right column (yellow top, green front)", async () => {
+    const kp = await loadKPuzzle();
+    const all = stickers(stateOfTransformation(kp.algToTransformation("R")), regular);
+    const u = face(all, "U");
+    expect(u.map((row) => row[2])).toEqual(["#009b48", "#009b48", "#009b48"]);
+    expect(u.map((row) => row[0])).toEqual(["#ffd500", "#ffd500", "#ffd500"]);
+    expect(face(all, "R")[0]).toEqual(["#ff5800", "#ff5800", "#ff5800"]); // orange on the right
+  });
+
+  it("Sune's OLL diagram has one oriented corner", async () => {
+    const svg = (await ok("R U R' U R U2 R'")).sets[0]!.diagram;
+    expect(svg.match(/#ffd500/g)!.length).toBe(9); // 4 edges + center + 1 corner on top, 3 corners on the sides
+  });
+
+  it("two angles of the same case draw different diagrams", async () => {
+    const a = (await ok("R U R'")).sets[0]!.diagram;
+    const b = (await ok("y R U R'")).sets[0]!.diagram;
+    expect(a).not.toBe(b);
+  });
+});

@@ -54,6 +54,8 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 - **Diagram orientation (decided 2026-11-29).** The diagram shows the case state you get by applying the alg's inverse to a solved cube held with **green in front and yellow on top**. Because every alg's canonical form ends with a closing rotation, the cube is in the same orientation at the start and end of every alg. So every diagram has green in front and yellow on top.
 - **Never a canonical picture.** Two algs that solve the same case from different angles show different diagrams, because they are different.
 - These membership checks don't depend on AUF. A Sune, or a J-perm written without its final AUF, still passes the OLL or PLL predicate as is.
+- **Diagram layout (decided 2026-11-30, while building).** The view is from above, with green at the bottom. OLL and PLL show U plus the top row of each side face. F2L shows U with all four side faces folded out around it, which covers every first-two-layer piece, including back slots that an isometric view would hide. D is never drawn: F2L algs preserve the cross.
+- **Masks go by piece, not position.** A piece is greyed out because of which piece it is, wherever it sits. In an F2L diagram, the U-layer pieces are grey, so an F2L pair sitting in the U layer still shows its colors.
 - **We draw our own SVG diagrams (decided 2026-11-29),** with our own masks. cubing.js's stickering masks (`F2L`, `OLL`, `PLL`, `LL`, `COLL`, `ZBLL`, `CMLL` and others) are a useful reference for which stickers each step greys out. Owning the renderer also makes the later "how you hold your cube" preference straightforward.
 
 ### Later layers (not MVP; see [backlog.md](backlog.md))
@@ -178,6 +180,9 @@ Gaps we fill in the adapter:
 
 - **Stored and displayed form:** `Rw`, with a true prime (`′`).
 - **Accepted input:** `r` (normalized to `Rw`) and any of `'`, `′` or `’`.
+- **Normalizing amounts (decided 2026-11-30, while building).** Amounts are reduced mod 4: `R3` becomes `R′`, and `R2′` becomes `R2`, since both turn the face the same way in the end. A move that does nothing, such as `R4`, is rejected.
+- **Expanded on input (decided 2026-11-30, while building).** Repeats, commutators and conjugates (`(R U R′ U′)2`, `[R, U]`, `[R: U]`) are expanded to a flat move sequence, and comments are dropped. The stored identity is the plain move sequence, as with trigger parentheses (see [backlog.md](backlog.md#triggers)).
+- **3×3×3 moves only.** Face moves, `Rw`-style wide moves, `M`, `E`, `S` and `x`, `y`, `z`. Layer numbers such as `2R` or `3Rw` are rejected.
 
 ### Closing rotation (decided 2026-11-29)
 
