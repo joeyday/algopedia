@@ -26,7 +26,6 @@ function card(set: AlgSetDefinition, id: string, representative: CubeState, prob
 export function caseCards(set: AlgSetDefinition, members: SetMember[]): { cards: CaseCard[]; skip: string | null } {
   const byCase = new Map<string, SetMember[]>();
   for (const m of members) {
-    if (!m.membership.caseId) continue;
     byCase.set(m.membership.caseId, [...(byCase.get(m.membership.caseId) ?? []), m]);
   }
   const all = enumerateCases(set.id);

@@ -48,8 +48,6 @@ export const analysis = {
   analyzerVersion: (v: number) => `v${v}`,
   /** Under each set's diagram: a link to the case this alg solves. */
   caseLink: (caseId: string) => `Case ${caseId}`,
-  /** Under a set's diagram when the alg's effect there is only an AUF away from solved. */
-  noCase: "Solved up to AUF",
   /** Above the three-quarter view of the cube after doing the alg on a solved cube. */
   patternHeading: "On a solved cube",
   /** Toggle for that view on algs that belong to a set, where it starts hidden. */

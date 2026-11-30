@@ -108,11 +108,22 @@ export function caseIdOf(setId: AlgSetId, key: string): string {
   return n.toString(36).padStart(8, "0").slice(-8);
 }
 
+/** True when some pre- and post-AUF of the alg passes the set's predicate. */
+export function matchesUpToAuf(set: AlgSetDefinition, variants: readonly CubeState[]): boolean {
+  return variants.some((v) => set.matches(invert(v)));
+}
+
 /**
- * Which case of `set` this case state is, or null when the masked diagram is
- * solved up to AUF (for example an H-perm followed by U2 is a CPLL by the
- * set's predicate, but its corners only need an AUF).
+ * The case of `set` an alg solves, or null when it isn't in the set. An alg is
+ * in a set when some pre- and post-AUF of it passes the set's predicate and its
+ * masked diagram isn't already solved up to AUF. So a Z-perm that ends a U
+ * turn away from solved is an EPLL, and an H-perm followed by U2 isn't a CPLL.
  */
+export function memberCase(set: AlgSetDefinition, variants: readonly CubeState[]): { id: string; key: string } | null {
+  return matchesUpToAuf(set, variants) ? identifyCase(set, variants) : null;
+}
+
+/** Which case of `set` this case state is, or null when the masked diagram is solved up to AUF. */
 export function identifyCase(set: AlgSetDefinition, variants: readonly CubeState[]): { id: string; key: string } | null {
   const { key } = caseKeyFromVariants(variants, set.mask);
   if (key === solvedKey(set)) return null;
@@ -223,7 +234,7 @@ export function enumerateCases(setId: AlgSetId): SetCases | null {
   const byKey = new Map<string, { representative: CubeState; states: number; member: boolean }>();
   for (const o of lastLayerOrbits()) {
     const { key, representative } = caseKeyFromVariants(o.variants, set.mask);
-    const member = o.variants.some((v) => set.matches(invert(v)));
+    const member = matchesUpToAuf(set, o.variants);
     const entry = byKey.get(key);
     if (entry) {
       entry.states += o.size;

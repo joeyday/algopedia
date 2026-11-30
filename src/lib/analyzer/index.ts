@@ -1,7 +1,7 @@
 // The analyzer: layers 0 and 1 of docs/design-spec.md. Deterministic, so the
 // browser and the server can both run it and get the same answer.
 import { caseStateOf, centersHome, loadKPuzzle, stateOfTransformation, stmAfterSimplify, transformationOf } from "./cube";
-import { aufVariants, identifyCase } from "./cases";
+import { aufVariants, memberCase } from "./cases";
 import { renderDiagram } from "./diagram";
 import { AlgSyntaxError, type ParsedMove, PRIME, formatMoves, parseAlg } from "./notation";
 import { withClosingRotation } from "./orientation";
@@ -13,18 +13,15 @@ export { AlgSyntaxError, PRIME };
 export type { AlgSetId, CubeState };
 
 /** Bump whenever a change could alter any alg's analysis; cached results are recomputed. */
-export const ANALYZER_VERSION = 6;
+export const ANALYZER_VERSION = 7;
 
 export interface SetMembership {
   id: AlgSetId;
   name: string;
   /** SVG of this alg's exact case state, masked for the set. */
   diagram: string;
-  /**
-   * The set's case this alg solves (layer 2), or null when its masked case
-   * state is solved up to AUF.
-   */
-  caseId: string | null;
+  /** The set's case this alg solves (layer 2). */
+  caseId: string;
 }
 
 export interface Analysis {
@@ -73,12 +70,16 @@ export async function analyze(input: string): Promise<AnalyzeResult> {
   const sets: SetMembership[] =
     stm < MIN_SET_MEMBER_STM
       ? []
-      : ALG_SETS.filter((s) => s.matches(netEffect)).map((s) => ({
-          id: s.id,
-          name: s.name,
-          diagram: renderDiagram(caseState, s.mask, s.view, `${s.name} case state of ${canonical}`),
-          caseId: identifyCase(s, variants)?.id ?? null,
-        }));
+      : ALG_SETS.flatMap((s) => {
+          const kase = memberCase(s, variants);
+          if (!kase) return [];
+          return [{
+            id: s.id,
+            name: s.name,
+            diagram: renderDiagram(caseState, s.mask, s.view, `${s.name} case state of ${canonical}`),
+            caseId: kase.id,
+          }];
+        });
 
   return {
     ok: true,

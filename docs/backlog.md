@@ -9,7 +9,6 @@ This is work planned for after the MVP. The MVP is analyzer layers 0 and 1 (see 
   - **Community text on set and case pages,** with the same history and revert as alg pages.
   - **Nicer canonical diagrams.** Today's is the AUF whose masked view sorts first, which is arbitrary.
   - **Case families,** such as J-perm covering Ja and Jb, and their pages.
-  - **AUF-aware predicates,** so no alg is in a set without solving one of its cases (an H-perm plus `U2` is a CPLL today).
   - **Big set pages.** ZBLL's page draws 493 diagrams inline (about 1 MB). Group its cases (by OCLL, say) or paginate.
 - **Layer 4, relations between algs:** inverses, mirrors, rotations and alternates, with a way to browse an alg's relatives.
 

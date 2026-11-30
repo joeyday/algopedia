@@ -15,9 +15,7 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCano
   const sets = a.sets.length
     ? `<ul class="sets">${a.sets
         .map((s) => {
-          const kase = s.caseId
-            ? `<a href="${casePath(s.id, s.caseId)}">${esc(copy.caseLink(s.caseId))}</a>`
-            : `<span class="hint">${copy.noCase}</span>`;
+          const kase = `<a href="${casePath(s.id, s.caseId)}">${esc(copy.caseLink(s.caseId))}</a>`;
           return `<li class="set"><h3><a href="${setPath(s.id)}">${esc(s.name)}</a></h3><div class="diagram">${s.diagram}</div><p class="case">${kase}</p></li>`;
         })
         .join("")}</ul>`

@@ -78,7 +78,7 @@ describe("alg sets", () => {
     ["R U R' U R U2 R'", ["OLL", "OCLL", "ZBLL", "COLL", "CMLL"]], // Sune
     ["F R U R' U' F'", ["OLL", "EOLL", "CMLL"]],
     ["R U2 R2 U' R2 U' R2 U2 R", ["OLL", "OCLL", "ZBLL", "COLL", "CMLL"]], // Pi: also permutes, so a ZBLL too
-    ["R' D' R D R' D' R D U D' R' D R D' R' D R U'", ["OLL", "OCLL", "COLL", "CMLL"]], // pure twist: permutes nothing
+    ["R' D' R D R' D' R D U D' R' D R D' R' D R U'", ["OLL", "OCLL", "ZBLL", "COLL", "CMLL"]], // pure twist: a ZBLL after an AUF
     ["F R U R' U' R U R' U' F'", ["OLL", "EOLL", "CMLL"]],
     ["R U R' U' R' F R2 U' R' U' R U R' F'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // T-perm
     ["R U R' F' R U R' U' R' F R2 U' R'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // J-perm, no final AUF
@@ -87,6 +87,8 @@ describe("alg sets", () => {
     ["R2 U R U R' U' R' U' R' U R'", ["PLL", "EPLL", "ZBLL"]], // Ua-perm
     ["M2 U M2 U2 M2 U M2", ["PLL", "EPLL", "ZBLL"]], // H-perm
     ["R' U' R U' R' U2 R U R U R' U R U2 R' U'", ["PLL", "EPLL", "ZBLL"]], // anti-Sune + Sune: an edge 3-cycle
+    ["M' U' M2 U' M2 U' M' U2 M2", ["PLL", "EPLL", "ZBLL"]], // Z-perm ending a U away from solved
+    ["M2 U M2 U2 M2 U M2 U2", ["PLL", "EPLL", "ZBLL"]], // H-perm + U2: corners need only an AUF
     ["U2 U2 U", []], // too short
     ["M2 U2", []], // too short, and breaks the cross
     ["F R F", []], // breaks the cross
@@ -98,7 +100,8 @@ describe("alg sets", () => {
   it.each([
     ["M2 R U R' U R U2 R' M2", true], // allows DF/DB permutation
     ["M R U R' U R U2 R' M'", true], // allows edge flips and movement between U and M
-    ["M U M'", true], // preserves the blocks while permuting U corners
+    ["M U M' R U R' U R U2 R'", true], // preserves the blocks while solving a corner case
+    ["M U M'", false], // corners need only an AUF
     ["M U M' U'", false], // edges only
     ["R U R'", false], // disturbs a block corner and edge
     ["R U R' U R U2 R' D", false], // disturbs the blocks
@@ -245,10 +248,10 @@ describe("cases", () => {
     expect(await caseOf("R U R' U R U2 R'", "ZBLL")).not.toBe(await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", "ZBLL"));
   });
 
-  it("has no case where the set's view is solved up to AUF", async () => {
-    // An H-perm then U2 moves corners, so it's a CPLL, but its corners need only an AUF.
-    const a = await ok("M2 U M2 U2 M2 U M2 U2");
-    expect(a.sets.find((s) => s.id === "CPLL")).toMatchObject({ caseId: null });
+  it("gives an alg with a post-AUF the same case as without", async () => {
+    const z = "M' U' M2 U' M2 U' M' U2 M2";
+    expect(await caseOf(z, "EPLL")).toBeTruthy();
+    expect(await caseOf(z, "EPLL")).toBe(await caseOf(`${z} U'`, "EPLL"));
   });
 
   it("gives stable 8-character ids", () => {
