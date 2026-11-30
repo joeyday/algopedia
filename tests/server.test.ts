@@ -28,6 +28,8 @@ describe("community text links", () => {
   it("allows only listed sites and internal paths", () => {
     expect(isAllowedLink("https://www.youtube.com/watch?v=x")).toBe(true);
     expect(isAllowedLink("https://youtu.be/x")).toBe(true);
+    expect(isAllowedLink("https://birdflu.lar5.com/?pos=x")).toBe(true);
+    expect(isAllowedLink("https://lar5.com/")).toBe(false);
     expect(isAllowedLink("/alg/R_U_R'")).toBe(true);
     expect(isAllowedLink("https://evil.example/")).toBe(false);
     expect(isAllowedLink("https://youtube.com.evil.example/")).toBe(false);
