@@ -1,0 +1,303 @@
+# Algopedia design spec
+
+Status: draft, started 2026-11-28. This file records the decisions made so far and the questions still open. Planned work that is out of MVP scope lives in [backlog.md](backlog.md).
+
+## Vision
+
+Algopedia is a wiki where anyone can collaborate on an encyclopedia of twisty-puzzle algorithms. Its main feature is the analyzer. When someone enters an alg, the site works out what it does by applying the alg's inverse to a solved puzzle. It then reports which steps of which methods the alg is useful for.
+
+## Vocabulary
+
+- **Alg.** A specific move sequence. **This is the atomic unit of the site.** `R U R′ F′ R U R′ U′ R′ F R2 U′ R′` is *an* alg. It is not "the J-perm".
+- **Case state.** The exact cube state an alg solves. You get it by running the alg backward from solved. Every alg has exactly one case state, and two algs that solve the "same case" from different angles have *different* case states.
+- **Alg set.** A step of a method, defined by a machine-readable predicate. Examples are F2L, OLL and PLL. An alg belongs to an alg set when its net effect satisfies that set's definition.
+- **Case** (a later layer). The case states that differ only by pre- or post-AUF.
+- **Case family** (a later layer). A named group of cases that the same alg can solve, such as J-perm, which includes its rotations and mirrors.
+
+## Analyzer pipeline
+
+Each layer depends only on the layers below it. They are built and shipped in order. **The MVP is layers 0 and 1.**
+
+### Layer 0: run the alg backward
+
+- **Input:** an alg, in canonical notation.
+- **Output:**
+  - the alg's net effect;
+  - its case state, which is the alg's inverse applied to a solved cube;
+  - the closing rotation, if one is needed (see [Closing rotation](#closing-rotation-decided-2026-11-29)).
+- No normalization, no AUF handling and no comparison to known cases.
+
+### Layer 1: alg-set membership and diagrams
+
+Each alg set is a predicate on the alg's net effect, evaluated for every set. **A predicate says only what the alg preserves and what it orients or permutes (decided 2026-11-29).** It never says what the alg solves: which case or cases an alg solves is worked out afterward, from its case state.
+
+- **F2L:**
+  - The net effect preserves the cross.
+  - It orients or permutes at least one corner or edge in the first two layers.
+  - The U layer can end up in any state.
+  - It is one set, not one per slot. An alg may affect several slots, and which slots it affects is derived information, like the case it solves.
+- **OLL:**
+  - The net effect fixes everything outside the U layer.
+  - It changes the orientation of at least one U-layer piece.
+  - Permutation is ignored.
+- **PLL:**
+  - The net effect fixes everything outside the U layer.
+  - It leaves the orientation of every U-layer piece unchanged.
+  - It changes the permutation of at least one of them.
+
+- **Clean matches only.** An alg that disturbs something its set must preserve is not in that set.
+- **Minimum length (decided 2026-11-29).** An alg shorter than three moves is never a member of any alg set. Moves are counted in the slice turn metric (STM), after cancelling moves are simplified away, and rotations don't count. So `U2 U2 U` counts as one move, `M2 U2` as two, and `y R U R′ [y′]` as three. Such algs are still allowed on the site; they just match no set. The shortest real F2L algs are three-move triggers such as `R U R′`, and one- and two-move sequences only come up in intuitive steps like the cross or Roux blocks.
+- **One diagram per matching set.** For each set the alg belongs to, render a diagram of **this alg's exact case state**, masked for that set:
+  - F2L: the cross and slots, with the U layer greyed out.
+  - OLL: last-layer orientation only.
+  - PLL: last-layer colors.
+- **Diagram orientation (decided 2026-11-29).** The diagram shows the case state you get by applying the alg's inverse to a solved cube held with **green in front and yellow on top**. Because every alg's canonical form ends with a closing rotation, the cube is in the same orientation at the start and end of every alg. So every diagram has green in front and yellow on top.
+- **Never a canonical picture.** Two algs that solve the same case from different angles show different diagrams, because they are different.
+- These membership checks don't depend on AUF. A Sune, or a J-perm written without its final AUF, still passes the OLL or PLL predicate as is.
+- **We draw our own SVG diagrams (decided 2026-11-29),** with our own masks. cubing.js's stickering masks (`F2L`, `OLL`, `PLL`, `LL`, `COLL`, `ZBLL`, `CMLL` and others) are a useful reference for which stickers each step greys out. Owning the renderer also makes the later "how you hold your cube" preference straightforward.
+
+### Later layers (not MVP; see [backlog.md](backlog.md))
+
+2. **Case identification:** which named F2L, OLL or PLL case an alg solves. This needs matching that tolerates pre- and post-AUF.
+3. **Case and case-family pages:** for example, a J-perm page listing every alg that solves it. Only at this layer do we pick a canonical diagram for each case, and decide whose numbering and pictures to follow.
+4. **Relations between algs:** inverses, mirrors, rotations (the same alg from a different angle) and alternates (wide moves vs. face moves plus a rotation). Each alg page gets a way to browse its relatives.
+   - Different move sequences are always different algs with their own pages, even when they do the same thing from a different angle. Those are alternates (see below). The one exception is an alg with cancelling moves, which is subordinate to its shorter form (see [backlog.md](backlog.md#cancelling-moves)).
+
+#### Alternates (decided 2026-11-30)
+
+- **Alternates have equal prominence.** An alternate form of an alg can't claim to be the one true form of it. Every alternate keeps its own page, and none is primary, even in a case as simple as `R U R′` vs. `y F U F′ [y′]`.
+- **Unlike an alg with cancelling moves.** That alg is more like an alias. The form with the cancels removed is purer, so it is primary. The long form is kept because it may be easier to learn or may teach something about the alg, but it is secondary (see [backlog.md](backlog.md#cancelling-moves)).
+- **Pages are keyed by the canonical sequence,** including the closing rotation, not by a normalized form. So the MVP needs no normalization to decide page identity.
+- **The corpus will never hold every alternate,** only the algs editors submit and the site keeps. Once the analysis can recognize two algs as alternates, their pages are linked together as alternates.
+
+#### Recognizing alternates
+
+- **The simple case:** `R U R′` and `y F U F′ y′` are the same moves, done from a different angle.
+- **It gets much harder than that.** Joey's E-perm, `F′ Rw U R′ U′ Rw′ F R U2 Rw U R′ U′ Rw′ F R F′`, turns out to be the same as the most common E-perm, `x′ R U′ R′ D R U R′ D′ R U R′ D R U′ R′ D′`.
+  - Joey's is easier to remember, because it is two OLL algs joined by a `U2`.
+  - The `U2` in the middle does make the move sequence different. It turns out not to matter, because of AUF.
+- **A naive starting point:** normalize every alg to a canonical sequence, then compare those sequences.
+  1. Rewrite wide and slice moves as their outer-turn equivalents plus a rotation.
+  2. Pull out every rotation, rewriting each move that comes after it as if it were done from the starting orientation.
+- More will be needed than that, as the E-perm example shows, but this is the general idea. Recognizing in general that two sequences are the same will be very tricky.
+
+## MVP scope
+
+- Puzzle: 3×3×3 only.
+- Alg sets: F2L, OLL and PLL.
+- **Alg pages only.** Each page shows the alg and which sets it belongs to, with a diagram of its exact case state for each set, alongside the community text.
+- There are no case pages and no case names.
+
+## Content model
+
+Each alg page has two parts:
+
+1. **Generated data**, from the analyzer layers. It is not community-editable and not stored inside the Markdown. It is deterministic, so it can be recomputed at any time.
+2. **Community text.** Free-form Markdown, licensed CC BY-SA.
+
+- **Algs themselves** are treated as public domain or common knowledge, like equations.
+- **Imports.** We will seed from SpeedCubeDB, AlgDB and Birdflu. Each alg page links to the matching page on each source site.
+  - Before bulk-importing, check each site's terms and robots.txt, and ideally contact the maintainers. Individual algs aren't copyrightable, but scraping a whole database can run into a site's terms of service and, in the EU, database rights.
+
+### Wiki mechanics
+
+- **Permissions:** for the MVP, everyone can do everything in the web UI, with no sign-in (see [Accounts](#accounts-decided-2026-11-29)). That covers editing community text, adding algs and reverting a single edit. Joey is the only admin, and the admin tools have no web UI (see [Abuse controls](#abuse-controls-mvp)).
+- **History and revert** are critical. Every text edit is a stored revision, with per-page history, diffs and one-click revert.
+
+### Accounts (decided 2026-11-29)
+
+- **The MVP has no user accounts and no sign-in.** Every edit is anonymous. Accounts may come soon after the MVP (see [backlog.md](backlog.md)), so the design leaves room for them, but nothing in the first iterations depends on them.
+- **Why:**
+  - There's nothing to build or maintain for sign-in.
+  - The site holds less personal data: no emails or profiles, and no requests to delete or export an account.
+- **What we still collect: IP addresses.** They appear in request logs and are stored with each edit for abuse handling. IP addresses are personal data under GDPR, so this is minimal data, not no data:
+  - The site needs a short privacy notice that says what is kept, why (preventing abuse), and for how long.
+  - **IPs stored with edits are hashed (decided 2026-11-30).** Edits from the same address get the same hash, so all of one spammer's edits can still be found, but the address itself is never stored.
+    - Use a keyed hash (HMAC) with a secret key, not a plain hash. There are only about four billion IPv4 addresses, so anyone could hash them all and reverse a plain hash.
+    - Also store a hash of the address's network prefix (/24 for IPv4, /64 for IPv6), so bulk revert can still target an IP range.
+    - A hash is still personal data under GDPR, because it singles out one address, so hashes are deleted after about 30 days.
+- **Admin access** is only through things Joey controls on the back end: files in the repo, the Cloud Run configuration and scripts run against the database. There is no admin web UI and no separate admin service in the MVP.
+- **Attribution.** Community text is credited to "Algopedia contributors", and the terms of use say so. That satisfies CC BY-SA without per-editor credit.
+- **No editor identity in page history (decided 2026-11-30).** Each revision shows its time, its diff and an optional edit summary, but not who made it. The IP hash is used only by admin tools.
+- **Leave room for accounts.** Each revision has an editor ID column that stays empty for now, so adding accounts later needs no migration of existing revisions.
+
+### Abuse controls (MVP)
+
+Without accounts, the levers that need a known editor aren't available: reverting everything one editor did, per-editor rate limits, and requiring an account to add a new alg. The analyzer's output can't be edited, so the only thing open to vandalism is community text, and every edit can be reverted. The main threat is link spam from bots rather than vandals. Small wikis with no accounts have run for decades with levers like these (see [Research notes: wikis with no accounts](#research-notes-wikis-with-no-accounts-2026-11-29)). The MVP builds these levers:
+
+- **Links in community text** are allowed only to a short list of sites (for example YouTube and the import sources), and every link is marked `rel="ugc nofollow"`. This removes most of what spammers want.
+- **Rate limits** per IP address.
+- **A recent-changes feed.**
+
+**Admin-only tools, with no web UI (decided 2026-11-30).** Opening these to everyone would hand them to vandals too, because with no accounts a vandal and a patroller look the same. So in the MVP only Joey can use them, through the back end:
+
+- **Bulk revert** of every edit from one IP address, IP range or time window: a script run against the database. It finds edits by their IP hashes and writes ordinary revert revisions, so the reverts show up in history and in recent changes like any other edit.
+- **Page protection** for a single page: a file in the repo listing protected pages. Changing it takes a deploy, and git keeps its history.
+- **A global kill switch** for all editing, as a last resort: an environment variable on the Cloud Run service. Changing it starts a new revision within a minute or so, with no build, which matters in an emergency.
+
+Letting everyone bulk-revert one editor's edits waits for accounts (see [backlog.md](backlog.md#accounts-and-community)).
+- **If bots get through:** add a proof-of-work challenge on submit. Prefer it over a third-party CAPTCHA, which would bring in another data processor.
+
+## Puzzle engine
+
+### Representation
+
+- Track **pieces, not stickers**: each piece's position (permutation) and orientation, grouped by piece type.
+- Centers are tracked as pieces. This makes whole-cube rotations, wide moves and slice moves first-class, with no assumption of a fixed orientation.
+
+### Future puzzles (decided 2026-11-29)
+
+- **In scope eventually:** Square-1 and Clock.
+  - Square-1 has permutation and orientation like the cube. What's different is that a move can be illegal: `/` only works when the slice line is clear. So the engine must allow a move sequence to be rejected partway through.
+  - Clock has orientation (dial positions) but no permutation.
+- **Out of scope:** bandaged puzzles.
+- We don't need to design for these now, only avoid ruling them out.
+
+### Library: cubing.js (evaluated 2026-11-28, v0.66.1)
+
+Recommendation: **use cubing.js** behind a thin adapter of our own. It is licensed MPL-2.0 OR GPL-3.0-or-later; MPL-2.0 is file-level copyleft and fine to use as a dependency.
+
+What I verified:
+
+- Its puzzle model (KPuzzle) is piece-based, with groups of pieces called orbits. For 3×3×3 they are `EDGES` (12 pieces × 2 orientations), `CORNERS` (8 × 3) and `CENTERS` (6 × 4).
+- Rotations, wide moves and slices all apply correctly.
+- `r` and `Rw` produce identical states.
+- `r U r′` and `x L U L′ x′` produce identical states.
+- The parser handles repeats, commutators and conjugates. It provides `invert()`, `expand()`, `simplify()` and a check for whether two states are identical.
+- It ships definitions for many other puzzles.
+
+Gaps we fill in the adapter:
+
+- It rejects `′` and `’`. We normalize both to `'` before parsing.
+- It keeps `r` as `r`. We rewrite `r` to `Rw` ourselves.
+- It has no mirror operation. That is only needed at layer 4.
+- It has no alg-set predicates. That is our core work.
+- Most helper APIs are marked `experimental`. Pin the version and keep cubing.js usage behind the adapter.
+
+### Notation
+
+- **Stored and displayed form:** `Rw`, with a true prime (`′`).
+- **Accepted input:** `r` (normalized to `Rw`) and any of `'`, `′` or `’`.
+
+### Closing rotation (decided 2026-11-29)
+
+- **Every alg returns the cube to the orientation it started in.** If an alg's moves leave the whole cube turned, the system appends the rotation that turns it back, in square brackets. For example, `y R U R′` becomes `y R U R′ [y′]`.
+- **This is the canonical form.** It is both how the alg is stored and how it is shown to users.
+- **Rotations an editor types at the end are folded into the closing rotation.** They only change how the cube is held afterward, so they don't change the alg:
+  - `R U R′ y` becomes `R U R′`.
+  - `y R U R′ y` becomes `y R U R′ [y′]`.
+  - `y R U R′ y′` becomes `y R U R′ [y′]`, so it is the same alg and the same page as `y R U R′`.
+- **Wide moves and slice moves count too,** because they turn the centers. `Rw` is an `L` plus an `x`, so `R U Rw′` becomes `R U Rw′ [x]`.
+- **Why:**
+  - The alg runs correctly backward from a solved cube held green in front and yellow on top, so every diagram has green in front.
+  - The net effect always leaves the centers home, so the alg-set rules can compare every piece to its home position, with no extra step to undo a rotation.
+- **Computing it needs no cube simulation.** Only three kinds of move turn the whole cube:
+  - rotations;
+  - wide moves (`Rw` = `L` + `x`);
+  - slice moves (`M` = `R` + `L′` + `x′`, `E` = `U` + `D′` + `y′`, `S` = `F′` + `B` + `z`).
+
+  Map each move to the whole-cube rotation it carries (none for a face move), then compose those rotations in order. The result is one of the 24 orientations of the cube, and the closing rotation is its inverse. The order matters (`x y` is not `y x`), but that is a 24-entry lookup table, not a full simulation.
+- **Spelling:** most of the 24 orientations can be written more than one way (`y2 x` is the same as `x′ y2`). Use the fewest moves, and break ties by comparing the spellings move by move, preferring `y`, then `x`, then `z`.
+- **Parsing:** cubing.js reads square brackets as a commutator (`[A, B]`) or a conjugate (`[A: B]`). A bracket with no comma or colon is not valid in either, so the adapter can recognize the closing rotation and strip it before parsing.
+
+## Architecture (decided 2026-11-29)
+
+- **Language and runtime:** TypeScript on Node.js, with one analyzer codebase shared by the browser and the server.
+- **Hosting:** GCP, with the app on Cloud Run.
+- **Analysis runs in two places:**
+  - **In the browser, while someone types an alg.** This gives instant feedback, which also makes the site a fun way to explore new algs before submitting anything. Browser results are never trusted or stored.
+  - **On the server, when an alg is submitted.** This is the official analysis. It is cached, so pages that show analysis load quickly.
+- **Web framework: Astro (decided 2026-11-30).** Alg pages are built on the server on each request, so search engines can index them. Astro runs on Node on Cloud Run and sends no JavaScript to the browser by default. Interactive parts, such as the alg entry form with live analysis, are opt-in "islands" written in plain TypeScript.
+- **Versioned analyzer (decided 2026-11-30).** Store the analyzer version alongside each cached result, and show it on the alg page next to the analysis. When the analyzer changes, for example a bug fix or a new alg set, recompute every alg's analysis. That's cheap, because analysis is deterministic.
+
+## Infrastructure
+
+### Budget and traffic (decided 2026-11-30)
+
+- **Expect little traffic.** It's a long shot that the site ever gets popular.
+- **Scale to zero, so it costs little or nothing while it's quiet.** Cloud Run runs no instances when there are no requests, and Neon suspends an idle database. The cost is a slower first request after a quiet spell (a cold start).
+- **The site isn't expected to make a profit.** The best case is covering expenses. If it gets popular, we'll decide then between advertising and asking for donations. Joey might eventually register it as a nonprofit.
+
+### Database: Postgres (decided 2026-11-29)
+
+- Start on **Neon**: the free tier during development, the Launch plan at go-live.
+  - **At go-live, check** whether the free tier is enough to launch on, given the scale-to-zero budget.
+- Put a CDN or page cache in front of rendered pages, so crawler traffic doesn't keep the database awake.
+- Use only plain Postgres features, so moving to Cloud SQL stays a `pg_dump` and restore.
+- Move to Cloud SQL if and when the site gets busy enough that Cloud SQL (about $50/month always on) would cost less.
+
+## Research notes: Wikipedia and anonymous editing
+
+English Wikipedia has allowed anonymous edits to existing articles for its entire history. It has added narrow restrictions rather than banning them:
+
+- **2005:** after the Seigenthaler hoax, anonymous users can no longer *create* new articles. Semi-protection, which locks individual vandalized pages, dates from the same era.
+- **2012:** "pending changes". New and anonymous users' edits to certain vandalism-prone pages are held for review.
+- **2017–18:** the ACTRIAL experiment made creating articles require an "autoconfirmed" account (from memory, not re-verified).
+- **2025-11-04:** temporary accounts. Anonymous editors are no longer shown publicly by IP address.
+
+Portuguese Wikipedia went further:
+
+- It banned IP editing outright in October 2020.
+- The Wikimedia Foundation's impact report found no significant harm, plus fewer reverts, blocks and page protections.
+- A 2025 analysis found net non-reverted content edits down about 22% from four years earlier, but couldn't separate the ban from a general decline across wikis.
+
+Takeaways for us:
+
+- Keep anonymous editing on.
+- Build the narrow levers early: protecting a single page, rate limits, reverting every edit by one user in bulk, and a recent-changes feed.
+- Keep the global kill switch as a last resort.
+- Consider requiring an account to **add a new alg** while still letting anyone edit text.
+- The MVP has no accounts (decided 2026-11-29), so it builds only the levers that don't need one; see [Abuse controls](#abuse-controls-mvp).
+
+Sources:
+
+- [Portuguese Wikipedia](https://en.wikipedia.org/wiki/Portuguese-language_Wikipedia)
+- [WMF impact report on turning off IP editing on ptwiki](https://upload.wikimedia.org/wikipedia/commons/e/e4/Impact_of_turning_off_IP_editing_on_ptwiki_(Updated).pdf)
+- [Phabricator T393056](https://phabricator.wikimedia.org/T393056)
+- [Phabricator T261133](https://phabricator.wikimedia.org/T261133)
+- [Login Required Experiment](https://meta.wikimedia.org/wiki/IP_Editing:_Privacy_Enhancement_and_Abuse_Mitigation/Login_Required_Experiment)
+- [Signpost 2005-12-05](https://wikipedia.com/wiki/Wikipedia:Wikipedia_Signpost/Single/2005-12-05)
+- [InformationWeek, 2005](https://www.informationweek.com/software-services/wikipedia-tightens-rules-for-posting)
+- [CongressEdits (temporary accounts date)](https://en.wikipedia.org/wiki/CongressEdits)
+
+## Research notes: wikis with no accounts (2026-11-29)
+
+In the early years of wikis, having no accounts was the norm. Several well-known wikis ran that way for a long time:
+
+- **WikiWikiWeb (c2.com),** Ward Cunningham's original wiki from 1995, never had registration. You edited under any name you liked and could make a page about yourself under that name.
+  - It ran that way for almost 20 years.
+  - Repeated vandalism in December 2014 and January 2015 got it locked. It has been read-only since February 1, 2015, and Cunningham moved on to a new design called Federated Wiki.
+- **MeatballWiki,** a wiki about online communities, ran on UseModWiki, a wiki engine with no login.
+  - It partly avoided needing accounts with an edit throttle that caps how many pages one host can edit in a time window.
+  - It still shut down in July 2012 because of spam. A wiki directory says it reopened in March 2021 after the spam was cleaned out; its current state is not verified.
+- **EmacsWiki** runs on Oddmuse, a descendant of UseModWiki with the same no-login approach.
+  - It relies on two pages anyone can edit: one lists banned content patterns, the other banned hosts.
+  - In 2011 its maintainer, Alex Schroeder, said that with no login, fighting spam was "an unfortunate requirement".
+- **Counterpoint: accounts may not have saved them.**
+  - The Octave project's wiki allowed anonymous edits. In 2012 one of its maintainers said most of the spam they deleted came from registered accounts.
+  - MediaWiki's own anti-spam guide notes that spambots create accounts automatically.
+
+Takeaways for us:
+
+- **A no-accounts wiki can run for decades.** These sites used much the same tools we're planning: lists of banned content, blocks by host, edit throttles and a maintainer reverting edits.
+- **What wore them down was spam and maintainer fatigue, not lack of identity.** Both closures follow a spam or vandalism wave that a small group couldn't keep up with.
+- **The cost of having no accounts may be smaller than it seems,** since accounts don't stop bots either.
+- **Our link allowlist is stronger than what they had.** Their banned-content lists had to name each bad link one by one. An allowlist rejects every link that isn't on it, which removes the reason to spam the site in the first place.
+- **No large, busy wiki has stayed fully anonymous,** as far as this research found. The examples are all small, specialist sites run by one or two people, which is also Algopedia's situation.
+
+Sources:
+
+- [WikiWikiWeb (Wikipedia)](https://en.wikipedia.org/wiki/WikiWikiWeb)
+- [C2.com (Wikipedia)](https://www.wikipedia.com/wiki/C2.com)
+- [C2 on WikiIndex](https://wikiindex.org/C2)
+- [MeatballWiki on WikiIndex](https://wikiindex.org/w/MeatballWiki)
+- [MeatballWiki: EditThrottle](https://meatballwiki.org/wiki/EditThrottle)
+- [MeatballWiki: ShotgunSpam](https://meatballwiki.org/wiki/ShotgunSpam)
+- [Alex Schroeder on EmacsWiki spam, 2011](https://yhetil.org/emacs/87y5yrawil.fsf@gnu.org)
+- [Octave wiki and Oddmuse banning pages, 2005](https://sourceforge.net/p/octave/mailman/message/4559971)
+- [Octave maintainers on spam from accounts, 2012](https://mail.gnu.org/archive/html/octave-maintainers/2012-01/msg00249.html)
+- [MediaWiki: Combating spam](https://www.mediawiki.org/wiki/Manual:Combating_spam)
+
+## Open questions
+
+None right now.

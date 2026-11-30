@@ -1,0 +1,78 @@
+# Backlog
+
+This is work planned for after the MVP. The MVP is analyzer layers 0 and 1 (see [design-spec.md](design-spec.md)).
+
+## Analyzer layers
+
+- **Layer 2, case identification:** which named F2L, OLL or PLL case an alg solves, with matching that tolerates pre- and post-AUF.
+- **Layer 3, case and case-family pages:** for example, a J-perm page listing every alg that solves it. This includes choosing canonical case diagrams and a numbering and naming source.
+- **Layer 4, relations between algs:** inverses, mirrors, rotations and alternates, with a way to browse an alg's relatives.
+
+## Alg set definitions
+
+- **A language for alg-set predicates, editable by users.** Invent a clear, readable language for defining alg-set predicates, so they can be authored as data instead of code. Someone inventing a new method, with steps nobody has used before, should be able to submit a new predicate and start adding algs to the site under it.
+
+## Notation and display
+
+- A user preference to display `Rw` moves as `r`.
+- A user preference for how the solver holds the cube (the default is green in front, yellow on top), with every diagram redrawn to match.
+- Move counts: HTM, STM, QTM and ETM.
+
+## Cancelling moves
+
+Some algs contain moves that cancel, so the same moves can be written as a shorter sequence. For example, two Sunes in a row, `R U R′ U R U2 R′ R U R′ U R U2 R′`, have `R′ R` at the join, which cancels away. That leaves `U2 U` next to each other, which merges to `U′`. The 14 moves simplify to the 11-move `R U R′ U R U′ R′ U R U2 R′`.
+
+- **Such algs are still valid.** The long form is often useful, for example when two well-known algs strung together do something useful, and a solver may well learn it that way.
+- **The page always says so, clearly.** It notes that the alg contains cancelling moves, highlights them in the alg, and links prominently to the shorter alg.
+- **It is a second-class page, much like a redirect on Wikipedia.** It keeps its own page and its own community text, which is the natural place to explain why the long form is worth knowing. But the shorter alg is the primary page:
+  - Search results and alg-set listings show the shorter alg, not the long form.
+  - The shorter alg's page lists the longer forms that simplify to it.
+- **This is an exception to the rule** (in the design spec's Alternates section) that alternates have equal prominence. A long form and its shorter alg are still different pages, but one is subordinate to the other, because the shorter form is purer.
+- **Detection is cheap.** cubing.js's `simplify()` merges and cancels adjacent moves on the same axis, including across a commuting move on that axis, as in `R L R′` becoming `L`. The analyzer compares the input to its simplified form.
+- **Always link to the fully simplified alg**, not to a partly simplified one.
+
+Open questions:
+
+- **What counts as a cancel?**
+  - Same-axis merges such as `R R` to `R2`, and `R R′` to nothing, clearly count.
+  - What about a face move and a wide move combining into a slice move, such as `R′ Rw` becoming `M′`?
+  - What about rotations that cancel, such as `x … x′` around moves that could be rewritten without them?
+- **When the shorter alg has no page yet,** should the site create it automatically when the long form is added?
+
+## Triggers
+
+Triggers are short, well-known sequences that algs are built from, such as `R U R′ U′` (the "sexy move") and `R′ F R F′` (the "sledgehammer"). Marking them makes an alg much easier to read and learn. The common convention is to put them in parentheses, as in `(R U R′ U′) (R′ F R F′)`.
+
+Picking out triggers is somewhat subjective: the same moves can often be grouped more than one way, and grouping too much makes an alg harder to read, not easier. So this needs thought before we build it.
+
+- **Parentheses never change an alg's identity.** `(R U R′ U′) R′ F R F′` and `R U R′ U′ R′ F R F′` are the same alg and the same page. The stored identity is the plain move sequence, and the grouping is display information kept separately.
+- **Proposal: a curated trigger list plus community overrides.**
+  - Keep a list of named triggers as data, like the alg-set definitions.
+  - The site suggests a default grouping by matching an alg against that list.
+  - Editors can adjust an alg's grouping, with the same history and revert as community text.
+- **Possible later addition:** trigger names shown on hover, and a page per trigger listing the algs that use it.
+
+Open questions:
+
+- **The trigger list:** which triggers go on it, who can change it, and what are they called?
+- **Overlaps:** when an alg matches two triggers that overlap, which grouping does the site suggest?
+- **Where grouping comes from:** should the parentheses an editor types when entering an alg become its grouping, or should grouping only ever be edited separately?
+
+## More alg sets and puzzles
+
+- More 3×3×3 step sets: ZBLL, COLL, OLLCP, WV, VLS, ZBLS, CMLL, ELL, and so on.
+- 2×2×2, by projecting 3×3×3 algs onto corners only. Examples: Ortega OLL, CLL and EG-0.
+- Other puzzles.
+
+## Accounts and community
+
+- **User accounts.** The MVP has none (see the design spec's Accounts section). They may come soon after it, especially if spam forces the issue.
+  - Sign-in would use Firebase Auth, eventually with every provider it supports.
+  - Accounts bring back the levers that need a known editor: reverting everything one editor did, per-editor rate limits, and requiring an account to add a new alg.
+  - With accounts, bulk revert of one editor's edits could be opened to trusted editors, instead of being an admin-only script. That fits the wiki idea of deputizing everyone.
+  - An admin web UI, replacing the MVP's repo files, environment variable and scripts.
+  - Earlier proposal, worth revisiting then: back anonymous editors with Firebase anonymous auth, so their edits are credited to a stable anonymous ID, like Wikipedia's 2025 temporary accounts. Linking it to a real account on sign-up keeps their edit history.
+  - Revisions already have an empty editor ID column ready for this.
+- **Upvoting algs.** This needs accounts, because without them anyone can vote as many times as they like.
+- **Personal alg libraries.** These could live in browser storage before accounts exist, but they wouldn't follow someone to another device.
+- **Finer-grained permissions and roles,** if open editing needs them.
