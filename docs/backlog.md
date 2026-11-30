@@ -4,19 +4,28 @@ This is work planned for after the MVP. The MVP is analyzer layers 0 and 1 (see 
 
 ## Analyzer layers
 
-- **Layer 2, case identification:** which named F2L, OLL or PLL case an alg solves, with matching that tolerates pre- and post-AUF.
-- **Layer 3, case and case-family pages:** for example, a J-perm page listing every alg that solves it. This includes choosing canonical case diagrams and a numbering and naming source.
+- **Layers 2 and 3** (cases, set pages and case pages) are built; see the design spec. Still to do there:
+  - **Case names:** community-edited aliases for each case id ("T-perm", "OLL 27", "Sune").
+  - **Community text on set and case pages,** with the same history and revert as alg pages.
+  - **Nicer canonical diagrams.** Today's is the AUF whose masked view sorts first, which is arbitrary.
+  - **Case families,** such as J-perm covering Ja and Jb, and their pages.
+  - **AUF-aware predicates,** so no alg is in a set without solving one of its cases (an H-perm plus `U2` is a CPLL today).
+  - **Big set pages.** ZBLL's page draws 493 diagrams inline (about 1 MB). Group its cases (by OCLL, say) or paginate.
 - **Layer 4, relations between algs:** inverses, mirrors, rotations and alternates, with a way to browse an alg's relatives.
 
 ## Alg set definitions
 
 - **A language for alg-set predicates, editable by users.** Invent a clear, readable language for defining alg-set predicates, so they can be authored as data instead of code. Someone inventing a new method, with steps nobody has used before, should be able to submit a new predicate and start adding algs to the site under it.
-- **Case division, defined in a similar language.** Besides saying which algs belong to a set, a definition also says how the set divides into cases: which cube states count as the same case. For example, in PLL, a state and its rotation around U (pre- and post-AUF) are the same case, but a mirror is a separate case.
+- **Case division, defined in a similar language.** A first version is built without a language: each set's cases come from its diagram mask plus pre- and post-AUF (see the design spec's Layer 2). A language would make the mask and the equivalences (AUF, and maybe others such as M-slice moves for Roux steps) part of the editable definition. Besides saying which algs belong to a set, a definition also says how the set divides into cases: which cube states count as the same case. For example, in PLL, a state and its rotation around U (pre- and post-AUF) are the same case, but a mirror is a separate case.
   - From those rules, the site works out the cases itself, deterministically. For PLL it should arrive at the 21 known cases (22 counting solved), which is a good check that the language and the engine are right.
   - It also works out each case's probability from how many states fall into it (for example, the H-perm comes up 1 time in 72).
   - Each case gets a deterministic identifier, derived from the rules rather than assigned by hand, so it stays stable as long as the definition does.
   - Editors can give a case any number of aliases (for example "Aa", "A-perm a", "A1"). This answers Layer 3's open question about a numbering and naming source: the identifier comes from the engine, and the names come from the community.
   - Open questions: How is the identifier derived, for example from a canonical state? What happens to identifiers and aliases when a definition's rules change?
+
+## Learning sets
+
+A learning set is someone's choice of one alg per case of a set, such as "Feliks's PLLs" or "the beginner's 2-look OLL". It is different from the alg set itself, which holds every alg for the step. Cubers often say "my ZBLL set" for this, the same way they say "the J-perm" for an alg. A learning set would be a list of alg pages, one per case, that anyone can follow or copy.
 
 ## Notation and display
 

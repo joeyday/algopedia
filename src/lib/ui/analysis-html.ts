@@ -2,6 +2,7 @@
 // and the browser (live analysis while typing), so both look identical.
 import type { AnalyzeResult } from "../analyzer";
 import { analysis as copy } from "../../copy";
+import { casePath, setPath } from "../alg-url";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -12,7 +13,12 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCano
   const closing = a.closingRotation ? ` <span class="closing">[${esc(a.closingRotation)}]</span>` : "";
   const sets = a.sets.length
     ? `<ul class="sets">${a.sets
-        .map((s) => `<li class="set"><h3>${esc(s.name)}</h3><div class="diagram">${s.diagram}</div></li>`)
+        .map((s) => {
+          const kase = s.caseId
+            ? `<a href="${casePath(s.id, s.caseId)}">${esc(copy.caseLink(s.caseId))}</a>`
+            : `<span class="hint">${copy.noCase}</span>`;
+          return `<li class="set"><h3><a href="${setPath(s.id)}">${esc(s.name)}</a></h3><div class="diagram">${s.diagram}</div><p class="case">${kase}</p></li>`;
+        })
         .join("")}</ul>`
     : `<p class="hint">${a.stm < 3 ? copy.tooShort : copy.noMatch}</p>`;
   const head = opts.showCanonical === false ? "" : `<p class="canonical"><code>${esc(a.moves)}${closing}</code></p>`;

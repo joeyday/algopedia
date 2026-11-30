@@ -15,3 +15,6 @@ export function algPath(canonical: string, query = ""): string {
 export function slugToInput(slug: string): string {
   return slug.replaceAll("_", " ");
 }
+
+export const setPath = (setId: string) => `/set/${setId}`;
+export const casePath = (setId: string, caseId: string) => `/set/${setId}/${caseId}`;

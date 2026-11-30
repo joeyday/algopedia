@@ -11,6 +11,7 @@ export const site = {
   description: "A wiki of twisty-puzzle algorithms.",
   pageTitle: (page: string) => `${page} · ${SITE_NAME}`,
   nav: {
+    sets: "Alg sets",
     recentChanges: "Recent changes",
     privacy: "Privacy",
     terms: "Terms",
@@ -39,6 +40,56 @@ export const analysis = {
   analyzerLabel: "Analyzer",
   analyzerVersion: (v: number) => `v${v}`,
   pageLink: "Go to this alg’s page →",
+  /** Under each set's diagram: a link to the case this alg solves. */
+  caseLink: (caseId: string) => `Case ${caseId}`,
+  /** Under a set's diagram when the alg's effect there is only an AUF away from solved. */
+  noCase: "Solved up to AUF",
+};
+
+/** One line per alg set, saying what its algs do. Shown on set pages. */
+export const setDescriptions: Record<string, string> = {
+  F2L: "Algs that keep the cross and change something in the first two layers. The last layer can end up in any state.",
+  OLL: "Algs that keep the first two layers and orient the last layer. Permutation is ignored.",
+  EOLL: "The first look of 2-look OLL: orient the last-layer edges. Corners are ignored.",
+  OCLL: "The second look of 2-look OLL: with the edges oriented, orient the last-layer corners.",
+  PLL: "With the last layer oriented, permute it.",
+  CPLL: "The first look of 2-look PLL: permute the last-layer corners. Edges may move too.",
+  EPLL: "The second look of 2-look PLL: with the corners in place, permute the edges.",
+  ZBLL: "With the last-layer edges oriented, solve the whole last layer.",
+  COLL: "With the last-layer edges oriented, orient and permute the corners. Edge permutation is ignored.",
+  CMLL: "Roux’s corner step: keep both 1×2×3 blocks and solve the last-layer corners. The other six edges are ignored.",
+};
+
+export const setsIndex = {
+  heading: "Alg sets",
+  intro: "Each alg set is a step of a solving method. An alg is in every set whose step it can do, and each set divides into cases: states that count as the same once you allow a U turn before and after.",
+  caseCount: (n: number | null) => (n === null ? "Cases listed as algs are added" : `${n} cases`),
+  algCount: (n: number) => `${n} ${n === 1 ? "alg" : "algs"} on the site`,
+};
+
+export const setPage = {
+  title: (name: string) => `${name} cases`,
+  /** e.g. "57 cases. The step is already done 1 time in 216." */
+  summary: (cases: number, skip: string) => `${cases} cases. The step is already done (a skip) ${skip} of the time.`,
+  f2lSummary: "F2L has too many states to list every case, so its cases appear here as algs for them are added.",
+  howCasesWork: "Two states are the same case when a U turn before and after makes their diagrams match. Mirrors are different cases. Case ids are worked out from the set’s definition, so they stay the same as long as it does; names will come later.",
+  withAlgsHeading: "Cases with algs",
+  withoutAlgsHeading: "Cases with no algs yet",
+  noAlgs: "No algs yet",
+  probability: (p: string) => `Probability ${p}`,
+  algCount: (n: number) => `${n} ${n === 1 ? "alg" : "algs"}`,
+};
+
+export const casePage = {
+  title: (setName: string, caseId: string) => `${setName} case ${caseId}`,
+  diagramNote: "This is one way of holding the case; any U turn of it is the same case.",
+  probability: (p: string) => `Comes up ${p} of the time at this step.`,
+  algsHeading: "Algs for this case",
+  algsNote: "Each alg is shown with its own case state, since algs can start from different U turns of the case.",
+  noAlgs: "No algs for this case have been added yet.",
+  backToSet: (setName: string) => `All ${setName} cases`,
+  notFound: "No such case",
+  notFoundBody: (setName: string) => `${setName} has no case with that id.`,
 };
 
 /** Shown when the alg someone typed can’t be read. Quoted parts are what they typed. */

@@ -1,0 +1,32 @@
+---
+import Base from "../../layouts/Base.astro";
+import { ALG_SETS } from "../../lib/analyzer/sets";
+import { enumerateCases } from "../../lib/analyzer/cases";
+import { setPath } from "../../lib/alg-url";
+import { sql } from "../../lib/server/db";
+import { algCountsBySet } from "../../lib/server/sets";
+import { setDescriptions, setsIndex as copy, site } from "../../copy";
+
+const counts = await algCountsBySet(sql);
+---
+<Base title={site.pageTitle(copy.heading)}>
+  <h1>{copy.heading}</h1>
+  <p class="lede">{copy.intro}</p>
+  <ul class="set-list">
+    {ALG_SETS.map((s) => (
+      <li>
+        <h2><a href={setPath(s.id)}>{s.name}</a></h2>
+        <p>{setDescriptions[s.id]}</p>
+        <p class="hint">{copy.caseCount(enumerateCases(s.id)?.cases.length ?? null)} · {copy.algCount(counts.get(s.id) ?? 0)}</p>
+      </li>
+    ))}
+  </ul>
+</Base>
+
+<style>
+  .lede { color: var(--muted); max-width: 65ch; }
+  .set-list { list-style: none; padding: 0; margin: 24px 0 0; }
+  .set-list li { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .set-list h2 { font: 600 20px var(--serif); margin: 0 0 4px; }
+  .set-list p { margin: 0 0 4px; max-width: 65ch; }
+</style>

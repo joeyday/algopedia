@@ -4,6 +4,8 @@ import { loadKPuzzle, stateOfTransformation } from "../src/lib/analyzer/cube";
 import { stickers } from "../src/lib/analyzer/diagram";
 import { FACELETS } from "../src/lib/analyzer/facelets";
 import { ALG_SETS } from "../src/lib/analyzer/sets";
+import { aufVariants, caseIdOf, compose, enumerateCases, invert } from "../src/lib/analyzer/cases";
+import { fraction } from "../src/lib/ui/format";
 import { faceletTable } from "../scripts/gen-facelets.mjs";
 
 async function ok(input: string): Promise<Analysis> {
@@ -174,5 +176,76 @@ describe("diagrams", () => {
     const a = (await ok("R U R'")).sets[0]!.diagram;
     const b = (await ok("y R U R'")).sets[0]!.diagram;
     expect(a).not.toBe(b);
+  });
+});
+
+describe("cases", () => {
+  it("composes and inverts like cubing.js, and U matches its U move", async () => {
+    const kp = await loadKPuzzle();
+    const t = (alg: string) => stateOfTransformation(kp.algToTransformation(alg));
+    const strip = (s: ReturnType<typeof t>) => ({ EDGES: s.EDGES, CORNERS: s.CORNERS });
+    expect(strip(compose(t("R U R' F"), t("D2 L")))).toEqual(strip(t("R U R' F D2 L")));
+    expect(strip(invert(t("R U R' F")))).toEqual(strip(t("F' R U' R'")));
+    expect(strip(aufVariants(t("R"))[4]!)).toEqual(strip(t("U R")));
+  });
+
+  it.each([
+    ["OLL", 57, "1/216"],
+    ["EOLL", 3, "1/8"],
+    ["OCLL", 7, "1/27"],
+    ["PLL", 21, "1/72"],
+    ["CPLL", 2, "1/6"],
+    ["EPLL", 4, "1/12"],
+    ["ZBLL", 493, "1/1944"], // 472 ZBLL cases plus the 21 PLLs
+    ["COLL", 42, "1/162"],
+    ["CMLL", 42, "1/162"],
+  ] as const)("%s has %i cases and skips %s of the time", (id, count, skip) => {
+    const r = enumerateCases(id)!;
+    expect(r.cases.length).toBe(count);
+    expect(fraction(Math.round(r.skipProbability * r.total), r.total)).toBe(skip);
+  });
+
+  it("finds the H-perm 1 time in 72 and doesn't enumerate F2L", async () => {
+    const h = (await ok("M2 U M2 U2 M2 U M2")).sets.find((s) => s.id === "PLL")!;
+    const r = enumerateCases("PLL")!;
+    const c = r.cases.find((x) => x.id === h.caseId)!;
+    expect(fraction(c.states, r.total)).toBe("1/72");
+    expect(enumerateCases("F2L")).toBeNull();
+  });
+
+  const caseOf = async (alg: string, set: string) => (await ok(alg)).sets.find((s) => s.id === set)?.caseId;
+
+  it("ignores pre- and post-AUF", async () => {
+    const t = await caseOf("R U R' U' R' F R2 U' R' U' R U R' F'", "PLL");
+    expect(t).toBeTruthy();
+    expect(await caseOf("U R U R' U' R' F R2 U' R' U' R U R' F' U2", "PLL")).toBe(t);
+    expect(await caseOf("U' R U R' U' R' F R2 U' R' U' R U R' F'", "PLL")).toBe(t);
+  });
+
+  it("tells mirrors and different angles apart only where the set does", async () => {
+    const sune = "R U R' U R U2 R'", antiSune = "L' U' L U' L' U2 L", ySune = "y R U R' U R U2 R' [y']";
+    expect(await caseOf(sune, "OLL")).not.toBe(await caseOf(antiSune, "OLL"));
+    expect(await caseOf(sune, "OLL")).toBe(await caseOf(ySune, "OLL")); // a y is an AUF for OLL
+    expect(await caseOf("R U R'", "F2L")).not.toBe(await caseOf("y R U R' [y']", "F2L")); // different slot
+  });
+
+  it("gives Sune the same COLL and OLL case whatever the edges do", async () => {
+    // Sune and Sune + U-perm differ only in edge permutation, which COLL ignores.
+    const a = await caseOf("R U R' U R U2 R'", "COLL");
+    const b = await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", "COLL");
+    expect(a).toBe(b);
+    expect(await caseOf("R U R' U R U2 R'", "ZBLL")).not.toBe(await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", "ZBLL"));
+  });
+
+  it("has no case where the set's view is solved up to AUF", async () => {
+    // An H-perm then U2 moves corners, so it's a CPLL, but its corners need only an AUF.
+    const a = await ok("M2 U M2 U2 M2 U M2 U2");
+    expect(a.sets.find((s) => s.id === "CPLL")).toMatchObject({ caseId: null });
+  });
+
+  it("gives stable 8-character ids", () => {
+    expect(caseIdOf("PLL", "x")).toMatch(/^[0-9a-z]{8}$/);
+    expect(caseIdOf("PLL", "x")).toBe(caseIdOf("PLL", "x"));
+    expect(caseIdOf("PLL", "x")).not.toBe(caseIdOf("ZBLL", "x"));
   });
 });

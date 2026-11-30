@@ -10,8 +10,9 @@ Algopedia is a wiki where anyone can collaborate on an encyclopedia of twisty-pu
 
 - **Alg.** A specific move sequence. **This is the atomic unit of the site.** `R U R′ F′ R U R′ U′ R′ F R2 U′ R′` is *an* alg. It is not "the J-perm".
 - **Case state.** The exact cube state an alg solves. You get it by running the alg backward from solved. Every alg has exactly one case state, and two algs that solve the "same case" from different angles have *different* case states.
-- **Alg set.** A step of a method, defined by a machine-readable predicate. Examples are F2L, OLL and PLL. An alg belongs to an alg set when its net effect satisfies that set's definition.
-- **Case** (a later layer). The case states that differ only by pre- or post-AUF.
+- **Step.** A stage of a solving method, such as "orient the last layer". A step is defined by the states you can face at it (everything before it solved) and what it ignores. One step can appear in several methods: CFOP and others both have OLL.
+- **Alg set.** All the algs that can do a step, named after the step: F2L, OLL, PLL and so on. **An alg set and its step are one-to-one (decided 2026-11-30),** so one page and one id cover both. That's safe because membership is defined by the step: an alg is in the set when its case state is one of the step's states (see [Layer 1](#layer-1-alg-set-membership-and-diagrams)). It is not the same thing as someone's chosen list of one alg per case, which is a *learning set* (see [backlog.md](backlog.md#learning-sets)).
+- **Case** (layer 2, built 2026-11-30). A class of states that a step treats as the same. Cases belong to the step, not to any alg: an alg *solves* a case, and a case has many algs. Case names like "T-perm" are names for cases, never for algs.
 - **Case family** (a later layer). A named group of cases that the same alg can solve, such as J-perm, which includes its rotations and mirrors.
 
 ## Analyzer pipeline
@@ -87,12 +88,29 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 - **Masks go by piece, not position.** A piece is greyed out because of which piece it is, wherever it sits. In an F2L diagram, the U-layer pieces are grey, so an F2L pair sitting in the U layer still shows its colors.
 - **We draw our own SVG diagrams (decided 2026-11-29),** with our own masks. cubing.js's stickering masks (`F2L`, `OLL`, `PLL`, `LL`, `COLL`, `ZBLL`, `CMLL` and others) are a useful reference for which stickers each step greys out. Owning the renderer also makes the later "how you hold your cube" preference straightforward.
 
-### Later layers (not MVP; see [backlog.md](backlog.md))
+### Layer 2: cases (built 2026-11-30)
 
-2. **Case identification:** which named F2L, OLL or PLL case an alg solves. This needs matching that tolerates pre- and post-AUF.
-3. **Case and case-family pages:** for example, a J-perm page listing every alg that solves it. Only at this layer do we pick a canonical diagram for each case, and decide whose numbering and pictures to follow.
+**A set's cases come from its diagram mask and AUF, with no extra definition.** Two case states are the same case of a set when some pre-AUF and post-AUF make their masked diagrams identical. That is what cubers mean by "the same case": the stickers the step cares about match, from the angle you'd hold it after a U turn. Mirrors and inverses are different cases.
+
+- **The case key.** Compute the alg's 16 AUF variants (`U^a alg U^b`), write each one's masked view as a string, and take the smallest. The masked view records exactly what the diagram shows: a piece's identity and orientation when its mask is regular, only its orientation when top-only, and nothing when dim.
+- **The case id** is a short hash (cyrb53, 8 base-36 characters) of the set id and the key. It is derived, not assigned, so it is the same everywhere and stays put as long as the set's mask doesn't change. Changing a mask, or how the masked view is written, changes the ids.
+- **Canonical diagram.** The AUF variant whose masked view sorts first. It is deterministic but arbitrary: a T-perm's headlights may not face the way a given tutorial draws them. Choosing nicer canonical angles is open.
+- **Enumerating cases.** Every last-layer set's cases are listed by enumerating all 62,208 last-layer states, grouping them by AUF, and keeping the groups where any state passes the set's predicate. This reproduces the known counts, which is the check the [case-division backlog item](backlog.md#alg-set-definitions) asked for: OLL 57, PLL 21, ZBLL 493 (472 plus the 21 PLLs), COLL and CMLL 42, OCLL 7, EPLL 4, EOLL 3 and CPLL 2. It takes about half a second for all of them, once per server process.
+- **Probabilities** come from the same enumeration: a case's states divided by the step's states (every case plus the skip). H-perm comes out at 1/72, and the OLL skip at 1/216.
+- **F2L isn't enumerated.** Its cases are listed only as algs for them are added. Different slots are different cases, since a `y` isn't an AUF.
+- **Predicates and cases can disagree at the edges.** Layer 1's predicates don't allow for AUF, but cases do. So an alg can be in a set without solving any of its cases: an H-perm followed by `U2` moves corners, so it is a CPLL, but its corners need only an AUF. Such an alg shows "solved up to AUF" instead of a case. Making the predicates AUF-aware would remove this.
+
+### Layer 3: set and case pages (built 2026-11-30)
+
+- `/set` lists every set. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
+- Alg pages link each set diagram to its set and to the case the alg solves.
+- Set and case pages are generated only for now: no community text and no names. Case names come later as community-edited aliases (see [backlog.md](backlog.md#alg-set-definitions)).
+
+### Later layers (see [backlog.md](backlog.md))
+
 4. **Relations between algs:** inverses, mirrors, rotations (the same alg from a different angle) and alternates (wide moves vs. face moves plus a rotation). Each alg page gets a way to browse its relatives.
    - Different move sequences are always different algs with their own pages, even when they do the same thing from a different angle. Those are alternates (see below). The one exception is an alg with cancelling moves, which is subordinate to its shorter form (see [backlog.md](backlog.md#cancelling-moves)).
+   - Layer 2 already groups many alternates together: two algs that solve the same case are candidates. For example, Joey's E-perm and the common `x′` E-perm below solve the same PLL case.
 
 #### Alternates (decided 2026-11-30)
 
@@ -116,8 +134,8 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 
 - Puzzle: 3×3×3 only.
 - Alg sets: F2L, OLL, PLL and ZBLL, plus the 2-look steps EOLL, OCLL, CPLL and EPLL.
-- **Alg pages only.** Each page shows the alg and which sets it belongs to, with a diagram of its exact case state for each set, alongside the community text.
-- There are no case pages and no case names.
+- **Alg pages.** Each page shows the alg and which sets it belongs to, with a diagram of its exact case state for each set, alongside the community text.
+- **Set and case pages** (added 2026-11-30, beyond the original MVP): generated only, with case ids but no case names yet.
 
 ## Content model
 

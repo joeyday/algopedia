@@ -1,0 +1,51 @@
+---
+import Base from "../../../layouts/Base.astro";
+import { casePath } from "../../../lib/alg-url";
+import { sql } from "../../../lib/server/db";
+import { algsInSet } from "../../../lib/server/sets";
+import { caseCards, findSet } from "../../../lib/server/cases";
+import { setDescriptions, setPage as copy, site } from "../../../copy";
+
+const set = findSet(Astro.params.set ?? "");
+if (!set) {
+  const upper = findSet((Astro.params.set ?? "").toUpperCase());
+  if (upper) return Astro.redirect(`/set/${upper.id}`, 301);
+  return new Response(null, { status: 404 });
+}
+const { cards, skip } = caseCards(set, await algsInSet(sql, set.id));
+const withAlgs = cards.filter((c) => c.algs.length);
+const without = cards.filter((c) => !c.algs.length);
+---
+<Base title={site.pageTitle(copy.title(set.name))} description={setDescriptions[set.id]}>
+  <h1>{set.name}</h1>
+  <p class="lede">{setDescriptions[set.id]}</p>
+  <p>{skip ? copy.summary(cards.length, skip) : copy.f2lSummary}</p>
+  <p class="hint">{copy.howCasesWork}</p>
+
+  {[[copy.withAlgsHeading, withAlgs], [copy.withoutAlgsHeading, without]].map(([heading, list]) =>
+    (list as typeof cards).length > 0 && (
+      <section>
+        <h2>{heading as string} <span class="hint">({(list as typeof cards).length})</span></h2>
+        <ul class="sets cases">
+          {(list as typeof cards).map((c) => (
+            <li class="set">
+              <h3><a href={casePath(set.id, c.id)}><code>{c.id}</code></a></h3>
+              <a class="diagram" href={casePath(set.id, c.id)} set:html={c.diagram}></a>
+              <p class="case-facts">
+                {c.probability && <>{copy.probability(c.probability)}<br /></>}
+                {c.algs.length ? copy.algCount(c.algs.length) : <span class="hint">{copy.noAlgs}</span>}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+</Base>
+
+<style>
+  .lede { color: var(--muted); max-width: 65ch; }
+  h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
+  .cases .set { padding: 10px 12px 12px; }
+  .cases :global(.diagram svg) { width: 120px; height: 120px; }
+  .case-facts { margin: 6px 0 0; font-size: 13px; }
+</style>

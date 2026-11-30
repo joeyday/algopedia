@@ -43,7 +43,7 @@ const cpChanged = (n: CubeState) => permutationChanged(n.CORNERS, U_CORNERS);
 const uOrientationChanged = (n: CubeState) => eoChanged(n) || coChanged(n);
 const uPermutationChanged = (n: CubeState) => epChanged(n) || cpChanged(n);
 
-const isUPiece = (orbit: "EDGES" | "CORNERS", piece: number) =>
+export const isUPiece = (orbit: "EDGES" | "CORNERS", piece: number) =>
   (orbit === "EDGES" ? U_EDGES : U_CORNERS).includes(piece);
 
 export const ALG_SETS: readonly AlgSetDefinition[] = [
