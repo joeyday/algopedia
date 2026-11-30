@@ -77,6 +77,19 @@ Open questions:
 - **How loose is the match?** Should it allow moves that cancel at the joins, or only exact `A B A′ B′`?
 - **Which split to show** when a sequence can be written as a commutator more than one way?
 
+## Shifts
+
+Sometimes the first move of an alg can be moved to the end and the alg still has the same net effect. For example, `X A` and `A X` can both solve the same case. The site should recognize when two algs are related this way.
+
+- **Both versions are equal citizens,** like other alternates (see the design spec's Alternates section). Neither is subordinate to the other, unlike [cancelling moves](#cancelling-moves).
+- **The relationship is made clear.** Each page says the other is the same alg shifted, and links to it. This likely belongs with Layer 4's relations between algs.
+- **Why it works:** `A X` is `X A` conjugated by `X` (`X′ (X A) X`), so the two have exactly the same effect only when that conjugation changes nothing. More often the shifted move is a `U` move and the two differ only by AUF, so they solve the same case. Detection probably depends on case identification (Layer 2) for that reason.
+
+Open questions:
+
+- **Is "shift" the real name?** Sam suggested it, but we haven't confirmed it's the term the community uses. A quick search found nothing definitive.
+- **How far does it go?** Only one move from the front to the back, or also from back to front, or several moves, which amounts to any cyclic rotation of the alg?
+
 ## Solve reconstructions
 
 Ingest reconstructions of important solves, such as world records and top competitors' solves, detect which algs were used in each, and surface that on alg pages.
