@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analyze, type Analysis } from "../src/lib/analyzer";
 import { loadKPuzzle, stateOfTransformation } from "../src/lib/analyzer/cube";
-import { stickers } from "../src/lib/analyzer/diagram";
+import { FACE_COLORS, NO_MASK, renderDiagram, stickers } from "../src/lib/analyzer/diagram";
 import { FACELETS } from "../src/lib/analyzer/facelets";
 import { ALG_SETS } from "../src/lib/analyzer/sets";
 import { aufVariants, caseIdOf, compose, enumerateCases, invert } from "../src/lib/analyzer/cases";
@@ -119,6 +119,14 @@ describe("diagrams", () => {
   const regular = () => "regular" as const;
   const face = (all: ReturnType<typeof stickers>, f: string) =>
     [0, 1, 2].map((r) => [0, 1, 2].map((c) => all.find((s) => s.face === f && s.row === r && s.col === c)!.fill));
+
+  it("draws the pattern an alg makes on a solved cube, all six faces", async () => {
+    const a = await ok("R2 L2 U2 D2 F2 B2");
+    const { U, D } = FACE_COLORS;
+    expect(face(stickers(a.netEffect, NO_MASK), "U")).toEqual([[U, D, U], [D, U, D], [U, D, U]]);
+    const svg = renderDiagram(a.netEffect, NO_MASK, "net", "checkerboard");
+    expect(svg.match(/<rect /g)).toHaveLength(54);
+  });
 
   it("shows a solved cube with uniform faces", async () => {
     const kp = await loadKPuzzle();

@@ -50,6 +50,9 @@ export const analysis = {
   caseLink: (caseId: string) => `Case ${caseId}`,
   /** Under a set's diagram when the alg's effect there is only an AUF away from solved. */
   noCase: "Solved up to AUF",
+  /** Above the net of all six faces after doing the alg on a solved cube. */
+  patternHeading: "On a solved cube",
+  patternLabel: (alg: string) => `All six faces after doing ${alg} on a solved cube`,
 };
 
 /** One line per alg set, saying what its algs do. Shown on set pages. */

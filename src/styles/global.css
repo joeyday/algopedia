@@ -62,3 +62,6 @@ button.link { background: none; color: var(--accent); padding: 0; font-weight: 4
 .set h3 a:hover { text-decoration: underline; }
 .set .case { margin: 8px 0 0; font-size: 13px; font-family: var(--mono); }
 .diagram svg { width: 180px; height: 180px; display: block; max-width: 100%; }
+.diagrams { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.pattern { margin: 0; }
+.pattern .diagram svg { width: 240px; height: 180px; }

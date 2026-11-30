@@ -1,6 +1,7 @@
 // Renders an analysis result as HTML. Shared by the server (alg pages, ?alg=)
 // and the browser (live analysis while typing), so both look identical.
 import type { AnalyzeResult } from "../analyzer";
+import { NO_MASK, renderDiagram } from "../analyzer/diagram";
 import { analysis as copy, submitPage } from "../../copy";
 import { algPath, casePath, setPath } from "../alg-url";
 
@@ -21,6 +22,10 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCano
         })
         .join("")}</ul>`
     : `<p class="hint">${a.stm < 3 ? copy.tooShort : copy.noMatch}</p>`;
+  // Rendered here rather than stored, so it needs no analyzer version bump.
+  const pattern = `<figure class="set pattern"><figcaption><h3>${copy.patternHeading}</h3></figcaption><div class="diagram">${renderDiagram(
+    a.netEffect, NO_MASK, "net", copy.patternLabel(a.canonical),
+  )}</div></figure>`;
   const head = opts.showCanonical === false ? "" : `<p class="canonical"><code>${esc(a.moves)}${closing}</code></p>`;
   return `
     ${head}
@@ -29,7 +34,7 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCano
       <div><dt>${copy.setsLabel}</dt><dd>${a.sets.length ? a.sets.map((s) => esc(s.name)).join(", ") : copy.noSets}</dd></div>
       <div><dt>${copy.analyzerLabel}</dt><dd>${copy.analyzerVersion(a.analyzerVersion)}</dd></div>
     </dl>
-    ${sets}`;
+    <div class="diagrams">${pattern}${sets}</div>`;
 }
 
 /**
