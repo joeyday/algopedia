@@ -102,7 +102,7 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 
 ### Layer 3: set and case pages (built 2026-11-30)
 
-- `/set` lists every set. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
+- `/` (the home page) lists every set; `/set` redirects there, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
 - Alg pages link each set diagram to its set and to the case the alg solves.
 - Set and case pages are generated only for now: no community text and no names. Case names come later as community-edited aliases (see [backlog.md](backlog.md#alg-set-definitions)).
 

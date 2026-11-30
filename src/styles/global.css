@@ -45,7 +45,7 @@ button.link { background: none; color: var(--accent); padding: 0; font-weight: 4
 .hint { color: var(--muted); }
 .error { color: var(--error); }
 
-/* Analysis (shared by the home page and alg pages) */
+/* Analysis (shared by the submit page and alg pages) */
 .canonical { font-size: 22px; margin: 0 0 12px; overflow-wrap: anywhere; }
 .closing { color: var(--muted); }
 .facts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 20px; }

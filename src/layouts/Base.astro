@@ -15,7 +15,7 @@ const { title, description = site.description } = Astro.props;
   <body>
     <header class="site">
       <a href="/" class="wordmark">{SITE_NAME}</a>
-      <nav><a href="/set">{site.nav.sets}</a> · <a href="/recent-changes">{site.nav.recentChanges}</a></nav>
+      <nav><a href="/recent-changes">{site.nav.recentChanges}</a><a href="/submit" class="cta">{site.nav.submit}</a></nav>
     </header>
     <main><slot /></main>
     <footer class="site">
@@ -25,8 +25,14 @@ const { title, description = site.description } = Astro.props;
 </html>
 <style>
   header.site, main, footer.site { max-width: 760px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
-  header.site { padding-top: 20px; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  header.site { padding-top: 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header.site nav { display: flex; align-items: center; gap: 16px; }
   header.site nav a { color: var(--muted); font-size: 14px; }
+  header.site nav a.cta {
+    font-weight: 600; color: var(--bg); background: var(--accent); text-decoration: none;
+    padding: 7px 14px; border-radius: 8px; white-space: nowrap;
+  }
+  header.site nav a.cta:hover { filter: brightness(1.1); }
   .wordmark { font: 600 20px var(--serif); color: var(--text); text-decoration: none; letter-spacing: 0.01em; }
   main { padding-top: 8px; padding-bottom: 48px; }
   footer.site { padding-bottom: 32px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); padding-top: 16px; }

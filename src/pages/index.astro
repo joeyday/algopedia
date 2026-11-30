@@ -1,57 +1,32 @@
 ---
 import Base from "../layouts/Base.astro";
-import { analyze } from "../lib/analyzer";
-import { analysisHtml } from "../lib/ui/analysis-html";
-import { algPath } from "../lib/alg-url";
-import { SITE_NAME, home } from "../copy";
+import { ALG_SETS } from "../lib/analyzer/sets";
+import { enumerateCases } from "../lib/analyzer/cases";
+import { setPath } from "../lib/alg-url";
+import { sql } from "../lib/server/db";
+import { algCountsBySet } from "../lib/server/sets";
+import { setDescriptions, setsIndex as copy, SITE_NAME } from "../copy";
 
-const alg = Astro.url.searchParams.get("alg") ?? "";
-const result = alg.trim() ? await analyze(alg) : undefined;
+const counts = await algCountsBySet(sql);
 ---
 <Base title={SITE_NAME}>
-  <h1>{home.heading}</h1>
-  <p class="lede">{home.lede}</p>
-  <form method="get" action="/" class="entry">
-    <label for="alg">{home.inputLabel}</label>
-    <input id="alg" name="alg" value={alg} autocomplete="off" autocapitalize="off" spellcheck="false"
-      placeholder={home.inputPlaceholder} />
-    <noscript><button type="submit">{home.submit}</button></noscript>
-  </form>
-  <section id="analysis" aria-live="polite" set:html={analysisHtml(result, { pageLink: result?.ok ? algPath(result.analysis.canonical) : undefined })}></section>
+  <h1>{copy.heading}</h1>
+  <p class="lede">{copy.intro}</p>
+  <ul class="set-list">
+    {ALG_SETS.map((s) => (
+      <li>
+        <h2><a href={setPath(s.id)}>{s.name}</a></h2>
+        <p>{setDescriptions[s.id]}</p>
+        <p class="hint">{copy.caseCount(enumerateCases(s.id)?.cases.length ?? null)} · {copy.algCount(counts.get(s.id) ?? 0)}</p>
+      </li>
+    ))}
+  </ul>
 </Base>
 
-<script>
-  import { analyze } from "../lib/analyzer";
-  import { analysisHtml } from "../lib/ui/analysis-html";
-  import { algPath } from "../lib/alg-url";
-
-  const input = document.querySelector<HTMLInputElement>("#alg")!;
-  const out = document.querySelector<HTMLElement>("#analysis")!;
-  let seq = 0;
-
-  async function update() {
-    const mine = ++seq;
-    const text = input.value;
-    const result = text.trim() ? await analyze(text) : undefined;
-    if (mine !== seq) return; // a newer keystroke won
-    out.innerHTML = analysisHtml(result, { pageLink: result?.ok ? algPath(result.analysis.canonical) : undefined });
-    const url = new URL(location.href);
-    if (text.trim()) url.searchParams.set("alg", text);
-    else url.searchParams.delete("alg");
-    history.replaceState(null, "", url);
-  }
-  input.addEventListener("input", update);
-  input.form!.addEventListener("submit", (e) => e.preventDefault());
-</script>
-
 <style>
-  .lede { color: var(--muted); margin: 0 0 24px; max-width: 60ch; }
-  .entry label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.06em; }
-  .entry input {
-    width: 100%; font: 20px var(--mono); padding: 12px 14px;
-    background: var(--surface); color: var(--text);
-    border: 1px solid var(--border); border-radius: 8px;
-  }
-  .entry input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
-  #analysis { margin-top: 24px; }
+  .lede { color: var(--muted); max-width: 65ch; }
+  .set-list { list-style: none; padding: 0; margin: 24px 0 0; }
+  .set-list li { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .set-list h2 { font: 600 20px var(--serif); margin: 0 0 4px; }
+  .set-list p { margin: 0 0 4px; max-width: 65ch; }
 </style>

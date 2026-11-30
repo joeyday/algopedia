@@ -103,7 +103,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
   {!analysis ? (
     <h1>{copy.notAnAlgHeading}</h1>
     <p class="error">{!parsed.ok && parsed.error}</p>
-    <p><a href="/">{copy.tryAnother}</a></p>
+    <p><a href="/submit">{copy.tryAnother}</a></p>
   ) : (
     <>
       <h1 class="alg-title"><code>{analysis.moves}{analysis.closingRotation && <span class="closing"> [{analysis.closingRotation}]</span>}</code></h1>

@@ -11,7 +11,7 @@ export const site = {
   description: "A wiki of twisty-puzzle algorithms.",
   pageTitle: (page: string) => `${page} · ${SITE_NAME}`,
   nav: {
-    sets: "Alg sets",
+    submit: "Submit an algorithm",
     recentChanges: "Recent changes",
     privacy: "Privacy",
     terms: "Terms",
@@ -20,7 +20,7 @@ export const site = {
   footerLicense: `Community text is <a href="/terms">CC BY-SA 4.0</a>, by ${SITE_NAME} contributors.`,
 };
 
-export const home = {
+export const submitPage = {
   heading: "Submit an algorithm",
   lede: "Enter a 3×3×3 alg. If it’s one we’ve never seen before we’ll figure out which alg sets it belongs to.",
   inputLabel: "Algorithm",
@@ -28,7 +28,7 @@ export const home = {
   submit: "Analyze", // only shown when JavaScript is off
 };
 
-/** The analysis panel on the home page and on every alg page. */
+/** The analysis panel on the submit page and on every alg page. */
 export const analysis = {
   emptyPrompt: "Type an alg to see what it does.",
   tooShort: "Too short to belong to an alg set: algs under 3 moves (STM) match none.",
