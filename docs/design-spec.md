@@ -262,11 +262,13 @@ Gaps we fill in the adapter:
 
 ### Cloud Run (set up 2026-11-30)
 
-- GCP project `algopedia` (in the `joeyday-org` organization), service `algopedia` in `us-east4`, served at `alpha.algopedia.wiki` through a Cloud Run domain mapping. DNS is on Cloudflare, with the record DNS-only so Google can issue the certificate.
-- Production secrets (`database-url`, `database-url-direct`, `ip-hash-key`) live in Secret Manager. The runtime service account `algopedia-run` can read only `database-url` and `ip-hash-key`; `database-url-direct` is for migrations run from a laptop.
-- Builds run as `algopedia-build`, which has only the Cloud Build builder role.
+- One GCP project per environment, both in the `joeyday-org` organization and both in `us-east4`, each with a Cloud Run service named `algopedia` (decided 2026-11-30):
+  - **Dev:** project `algopedia-dev`, served at `alpha.algopedia.wiki` through a Cloud Run domain mapping, on the Neon `dev` branch (shared with local development).
+  - **Production:** project `algopedia`, on the Neon `main` branch. Only its `run.app` URL until go-live, when `algopedia.wiki` gets mapped to it.
+- DNS is on Cloudflare, with records DNS-only so Google can issue the certificate.
+- Each project keeps its own secrets (`database-url`, `database-url-direct`, `ip-hash-key`) in Secret Manager. The runtime service account `algopedia-run` can read only `database-url` and `ip-hash-key`.
 - `TRUSTED_PROXY_HOPS=1`: Cloud Run appends the real client IP as the last `X-Forwarded-For` entry (checked 2026-11-30).
-- `npm run deploy` builds and deploys from the working tree. `npm run db:migrate:prod` applies migrations to production; run it before deploying code that needs them.
+- **Continuous delivery:** GitHub Actions deploys a push to `dev` to dev, and a push to `main` to production. It tests, builds the image into the project's Artifact Registry repo `algopedia`, applies migrations, and deploys. It authenticates through Workload Identity Federation (pool `github` in each project), so no keys are stored. Each project's provider accepts tokens only from this repo (by repository ID) and only from its own branch. The deploying service account `algopedia-deploy` has Cloud Run admin, can push images, can act as `algopedia-run`, and can read `database-url-direct` for migrations.
 
 ## Research notes: Wikipedia and anonymous editing
 
