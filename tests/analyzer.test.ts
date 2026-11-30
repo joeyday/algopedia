@@ -73,12 +73,18 @@ describe("alg sets", () => {
     ["R U R'", ["F2L"]],
     ["y R U R'", ["F2L"]],
     ["U R U' R'", ["F2L"]],
-    ["R U R' U R U2 R'", ["OLL"]], // Sune
-    ["F R U R' U' F'", ["OLL"]],
-    ["R U R' U' R' F R2 U' R' U' R U R' F'", ["PLL"]], // T-perm
-    ["R U R' F' R U R' U' R' F R2 U' R'", ["PLL"]], // J-perm, no final AUF
-    ["F' Rw U R' U' Rw' F R U2 Rw U R' U' Rw' F R F'", ["PLL"]], // Joey's E-perm
-    ["x' R U' R' D R U R' D' R U R' D R U' R' D'", ["PLL"]], // common E-perm
+    ["R U R' U R U2 R'", ["OLL", "OCLL", "ZBLL"]], // Sune
+    ["F R U R' U' F'", ["OLL", "EOLL"]],
+    ["R U2 R2 U' R2 U' R2 U2 R", ["OLL", "OCLL", "ZBLL"]], // Pi: also permutes, so a ZBLL too
+    ["R' D' R D R' D' R D U D' R' D R D' R' D R U'", ["OLL", "OCLL"]], // pure twist: permutes nothing
+    ["F R U R' U' R U R' U' F'", ["OLL", "EOLL"]],
+    ["R U R' U' R' F R2 U' R' U' R U R' F'", ["PLL", "CPLL", "ZBLL"]], // T-perm
+    ["R U R' F' R U R' U' R' F R2 U' R'", ["PLL", "CPLL", "ZBLL"]], // J-perm, no final AUF
+    ["F' Rw U R' U' Rw' F R U2 Rw U R' U' Rw' F R F'", ["PLL", "CPLL", "ZBLL"]], // Joey's E-perm
+    ["x' R U' R' D R U R' D' R U R' D R U' R' D'", ["PLL", "CPLL", "ZBLL"]], // common E-perm
+    ["R2 U R U R' U' R' U' R' U R'", ["PLL", "EPLL", "ZBLL"]], // Ua-perm
+    ["M2 U M2 U2 M2 U M2", ["PLL", "EPLL", "ZBLL"]], // H-perm
+    ["R' U' R U' R' U2 R U R U R' U R U2 R' U'", ["PLL", "EPLL", "ZBLL"]], // anti-Sune + Sune: an edge 3-cycle
     ["U2 U2 U", []], // too short
     ["M2 U2", []], // too short, and breaks the cross
     ["F R F", []], // breaks the cross
@@ -87,8 +93,8 @@ describe("alg sets", () => {
     expect(await setsOf(input)).toEqual(sets);
   });
 
-  it("sets are disjoint by construction", () => {
-    expect(ALG_SETS.map((s) => s.id)).toEqual(["F2L", "OLL", "PLL"]);
+  it("lists sets in display order", () => {
+    expect(ALG_SETS.map((s) => s.id)).toEqual(["F2L", "OLL", "EOLL", "OCLL", "PLL", "CPLL", "EPLL", "ZBLL"]);
   });
 });
 

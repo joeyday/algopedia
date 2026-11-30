@@ -1,6 +1,6 @@
 # Algopedia
 
-A wiki of twisty-puzzle algorithms. Enter an alg and the analyzer works out what it does by running it backward from a solved cube, then reports which alg sets (F2L, OLL, PLL) it belongs to. See [docs/design-spec.md](docs/design-spec.md).
+A wiki of twisty-puzzle algorithms. Enter an alg and the analyzer works out what it does by running it backward from a solved cube, then reports which alg sets (F2L, OLL, PLL, ZBLL and the 2-look steps) it belongs to. See [docs/design-spec.md](docs/design-spec.md).
 
 ## Development
 

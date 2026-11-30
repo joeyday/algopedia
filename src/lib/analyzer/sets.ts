@@ -3,7 +3,7 @@
 // it orients or permutes, never which case it solves.
 import type { CubeState, OrbitState } from "./types";
 
-export type AlgSetId = "F2L" | "OLL" | "PLL";
+export type AlgSetId = "F2L" | "OLL" | "EOLL" | "OCLL" | "PLL" | "CPLL" | "EPLL" | "ZBLL";
 
 /** How a diagram treats a piece, chosen by the piece's identity (home slot). */
 export type PieceMask = "regular" | "dim" | "top-only";
@@ -32,10 +32,14 @@ const anyDisturbed = (o: OrbitState, slots: number[]) => slots.some((s) => !pres
 
 const outsideUPreserved = (n: CubeState) =>
   allPreserved(n.EDGES, [...CROSS_EDGES, ...E_EDGES]) && allPreserved(n.CORNERS, D_CORNERS);
-const uOrientationChanged = (n: CubeState) =>
-  U_EDGES.some((s) => n.EDGES.orientation[s] !== 0) || U_CORNERS.some((s) => n.CORNERS.orientation[s] !== 0);
-const uPermutationChanged = (n: CubeState) =>
-  U_EDGES.some((s) => n.EDGES.pieces[s] !== s) || U_CORNERS.some((s) => n.CORNERS.pieces[s] !== s);
+const orientationChanged = (o: OrbitState, slots: number[]) => slots.some((s) => o.orientation[s] !== 0);
+const permutationChanged = (o: OrbitState, slots: number[]) => slots.some((s) => o.pieces[s] !== s);
+const eoChanged = (n: CubeState) => orientationChanged(n.EDGES, U_EDGES);
+const coChanged = (n: CubeState) => orientationChanged(n.CORNERS, U_CORNERS);
+const epChanged = (n: CubeState) => permutationChanged(n.EDGES, U_EDGES);
+const cpChanged = (n: CubeState) => permutationChanged(n.CORNERS, U_CORNERS);
+const uOrientationChanged = (n: CubeState) => eoChanged(n) || coChanged(n);
+const uPermutationChanged = (n: CubeState) => epChanged(n) || cpChanged(n);
 
 const isUPiece = (orbit: "EDGES" | "CORNERS", piece: number) =>
   (orbit === "EDGES" ? U_EDGES : U_CORNERS).includes(piece);
@@ -58,9 +62,49 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     mask: () => "top-only",
   },
   {
+    // First look of 2-look OLL; corners are ignored.
+    id: "EOLL",
+    name: "EOLL",
+    matches: (n) => outsideUPreserved(n) && eoChanged(n),
+    view: "last-layer",
+    mask: (orbit) => (orbit === "EDGES" ? "top-only" : "dim"),
+  },
+  {
+    // Second look of 2-look OLL; permutation is ignored.
+    id: "OCLL",
+    name: "OCLL",
+    matches: (n) => outsideUPreserved(n) && !eoChanged(n) && coChanged(n),
+    view: "last-layer",
+    mask: () => "top-only",
+  },
+  {
     id: "PLL",
     name: "PLL",
     matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && uPermutationChanged(n),
+    view: "last-layer",
+    mask: () => "regular",
+  },
+  {
+    // First look of 2-look PLL; edge permutation is ignored.
+    id: "CPLL",
+    name: "CPLL",
+    matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && cpChanged(n),
+    view: "last-layer",
+    mask: (orbit) => (orbit === "EDGES" ? "top-only" : "regular"),
+  },
+  {
+    // Second look of 2-look PLL.
+    id: "EPLL",
+    name: "EPLL",
+    matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && !cpChanged(n) && epChanged(n),
+    view: "last-layer",
+    mask: () => "regular",
+  },
+  {
+    // Corner orientation is ignored; every PLL is a ZBLL.
+    id: "ZBLL",
+    name: "ZBLL",
+    matches: (n) => outsideUPreserved(n) && !eoChanged(n) && uPermutationChanged(n),
     view: "last-layer",
     mask: () => "regular",
   },
