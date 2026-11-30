@@ -50,7 +50,7 @@ if (analysis && Astro.request.method === "POST") {
     await purgeOldIpHashes(sql);
     return Astro.redirect(algPath(row.canonical), 303);
   } else if (!alg) {
-    error = writeErrors.notAdded;
+    error = writeErrors.unsubmitted;
   } else if (isProtected(canonical)) {
     error = writeErrors.protected;
   } else if (intent === "save") {
@@ -120,9 +120,9 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
         <section>
           <div class="analysis" set:html={analysisHtml({ ok: true, analysis }, { showCanonical: false })}></div>
           <div class="missing">
-            <p>{copy.notAdded}</p>
-            {editingDisabled() ? <p class="hint">{copy.addingDisabled}</p> : (
-              <form method="post"><input type="hidden" name="intent" value="create" /><button type="submit">{copy.addButton}</button></form>
+            <p>{copy.unsubmitted}</p>
+            {editingDisabled() ? <p class="hint">{copy.submittingDisabled}</p> : (
+              <form method="post"><input type="hidden" name="intent" value="create" /><button type="submit">{copy.submitButton}</button></form>
             )}
           </div>
         </section>

@@ -13,6 +13,7 @@ Algopedia is a wiki where anyone can collaborate on an encyclopedia of twisty-pu
 - **Step.** A stage of a solving method, such as "orient the last layer". A step is defined by the states you can face at it (everything before it solved) and what it ignores. One step can appear in several methods: CFOP and others both have OLL.
 - **Alg set.** All the algs that can do a step, named after the step: F2L, OLL, PLL and so on. **An alg set and its step are one-to-one (decided 2026-11-30),** so one page and one id cover both. That's safe because membership is defined by the step: an alg is in the set when its case state is one of the step's states (see [Layer 1](#layer-1-alg-set-membership-and-diagrams)). It is not the same thing as someone's chosen list of one alg per case, which is a *learning set* (see [backlog.md](backlog.md#learning-sets)).
 - **Case** (layer 2, built 2026-11-30). A class of states that a step treats as the same. Cases belong to the step, not to any alg: an alg *solves* a case, and a case has many algs. Case names like "T-perm" are names for cases, never for algs.
+- **Unsubmitted alg** (working name, 2026-11-30; may change). A valid alg nobody has submitted yet. Its page still works at its usual URL and shows the analysis, which is worked out on the fly, but it has no record, community text or history until someone submits it.
 - **Case family** (a later layer). A named group of cases that the same alg can solve, such as J-perm, which includes its rotations and mirrors.
 
 ## Analyzer pipeline
@@ -153,7 +154,7 @@ Each alg page has two parts:
 - **Permissions:** for the MVP, everyone can do everything in the web UI, with no sign-in (see [Accounts](#accounts-decided-2026-11-29)). That covers editing community text, adding algs and reverting a single edit. Joey is the only admin, and the admin tools have no web UI (see [Abuse controls](#abuse-controls-mvp)).
 - **History and revert** are critical. Every text edit is a stored revision, with per-page history, diffs and one-click revert.
 - **Page URLs (decided 2026-11-30, while building).** An alg page lives at its canonical sequence with spaces as underscores and an ASCII apostrophe for primes: `/alg/y_R_U_R'_[y']`. Any other spelling of the same alg (`/alg/y R U R′`, `/alg/y_r...`) redirects there. Views follow MediaWiki: `?action=edit`, `?action=history`, `?diff=N` and `?oldid=N`.
-- **Adding an alg** writes an empty first revision, so the addition appears in history and recent changes and carries the IP hashes like any edit. A page for an alg nobody has added shows the analysis with an "Add to Algopedia" button, like a red link.
+- **Submitting an alg** writes an empty first revision, so the submission appears in history and recent changes and carries the IP hashes like any edit. An unsubmitted alg's page shows the analysis with a "Submit this alg" button, like a red link. The submit page checks as you type and offers either a link to the existing page or Submit (the default) plus a quieter link to the unsubmitted page.
 - **Edit conflicts.** An edit is saved only if nobody else saved since the editor loaded the page; otherwise the editor gets their text back with a diff against the current version.
 - **Restoring** any old revision writes a new revision with its text ("Restored revision N").
 
@@ -374,4 +375,4 @@ Sources:
 
 ## Open questions
 
-None right now.
+- **What to call unsubmitted algs.** "Unsubmitted" is a placeholder. Ideas so far: ghost, virtual, uncatalogued, latent, shadow, wild.

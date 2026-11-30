@@ -46,9 +46,9 @@ export function submitActionsHtml(canonical: string, status: AlgStatus | undefin
     return `<p>${submitPage.exists}</p><p class="actions"><a class="button" href="${page}">${submitPage.goToPage}</a></p>`;
   }
   if (!status.canSubmit) {
-    return `<p>${submitPage.isNew} <span class="hint">${submitPage.submittingDisabled}</span></p><p class="actions"><a href="${page}">${submitPage.viewWithoutSubmitting}</a></p>`;
+    return `<p>${submitPage.unsubmitted} <span class="hint">${submitPage.submittingDisabled}</span></p><p class="actions"><a href="${page}">${submitPage.viewWithoutSubmitting}</a></p>`;
   }
-  return `<p>${submitPage.isNew}</p>
+  return `<p>${submitPage.unsubmitted}</p>
     <form method="post" action="${page}" class="actions">
       <input type="hidden" name="intent" value="create" />
       <button type="submit">${submitPage.submitAlg}</button>

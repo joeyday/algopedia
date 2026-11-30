@@ -29,7 +29,7 @@ export const submitPage = {
   checking: "Checking whether it’s on the site…",
   exists: `This alg already has a page on ${SITE_NAME}.`,
   goToPage: "Go to its page",
-  isNew: `This alg isn’t on ${SITE_NAME} yet.`,
+  unsubmitted: `This alg isn’t on ${SITE_NAME} yet.`,
   submitAlg: "Submit this alg",
   viewWithoutSubmitting: "View its page without submitting",
   submittingDisabled: "Submitting algs is turned off for now.",
@@ -120,10 +120,10 @@ export const algPage = {
   titleHistory: (alg: string) => `${alg} (history)`,
   tabs: { alg: "Alg", edit: "Edit", history: "History" },
 
-  // An alg nobody has added yet
-  notAdded: `This alg isn’t on ${SITE_NAME} yet. Submit it to give it a page that anyone can write about.`,
-  addingDisabled: "Submitting algs is turned off for now.",
-  addButton: "Submit this alg",
+  // An unsubmitted alg (valid, but nobody has submitted it yet)
+  unsubmitted: `This alg isn’t on ${SITE_NAME} yet. Submit it to give it a page that anyone can write about.`,
+  submittingDisabled: "Submitting algs is turned off for now.",
+  submitButton: "Submit this alg",
 
   // Viewing
   aboutHeading: "About this alg",
@@ -160,7 +160,7 @@ export const writeErrors = {
   editingOff: "Editing is turned off for now. Please try again later.",
   tooManyEdits: "You’ve made a lot of changes in the last few minutes. Please wait a bit and try again.",
   tooManyNewAlgs: "You’ve added a lot of algs in the last hour. Please wait a bit and try again.",
-  notAdded: `This alg isn’t on ${SITE_NAME} yet.`,
+  unsubmitted: `This alg isn’t on ${SITE_NAME} yet.`,
   protected: "This page is protected, so it can’t be edited right now.",
   bodyTooLong: (limit: number) => `The text is too long (the limit is ${limit.toLocaleString()} characters).`,
   summaryTooLong: (limit: number) => `The edit summary is too long (the limit is ${limit} characters).`,
