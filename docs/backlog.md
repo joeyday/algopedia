@@ -16,6 +16,7 @@ This is work planned for after the MVP. The MVP is analyzer layers 0 and 1 (see 
 
 - A user preference to display `Rw` moves as `r`.
 - A user preference for how the solver holds the cube (the default is green in front, yellow on top), with every diagram redrawn to match.
+- A user preference for the cube's whole color scheme, not just its orientation: custom colors for each face, for solvers whose cubes don't use the standard Western scheme (for example, the Japanese scheme with blue opposite white), or who just want different colors. Every diagram is redrawn to match. This and the orientation preference likely share one settings UI.
 - Move counts: HTM, STM, QTM and ETM.
 
 ## Cancelling moves
@@ -57,6 +58,32 @@ Open questions:
 - **The trigger list:** which triggers go on it, who can change it, and what are they called?
 - **Overlaps:** when an alg matches two triggers that overlap, which grouping does the site suggest?
 - **Where grouping comes from:** should the parentheses an editor types when entering an alg become its grouping, or should grouping only ever be edited separately?
+
+## Commutators and conjugates
+
+The site should recognize when an alg is a pure commutator (`[A, B]`, that is `A B A′ B′`) or a commutator inside a conjugate (`[C: [A, B]]`, that is `C A B A′ B′ C′`), say so on the alg's page, and show it in that notation.
+
+- **This is probably not an alg-set definition.** Alg-set predicates look only at an alg's net effect on the cube (see `src/lib/analyzer/sets.ts`), while being a commutator is a property of the move sequence itself. Two algs with the same effect can differ here. So this likely needs its own analyzer step over the moves, maybe alongside Layer 4's relations between algs. A "commutators" listing could still be built on top of it, like an alg set.
+- **The notation is lost on input.** Commutators and conjugates typed in brackets are expanded to plain moves (see the design spec's notation section), so detection has to find the structure in the flat sequence. Keeping what the editor typed as display information, as proposed for trigger grouping, could help.
+
+Open questions:
+
+- **How loose is the match?** Should it allow moves that cancel at the joins, or only exact `A B A′ B′`?
+- **Which split to show** when a sequence can be written as a commutator more than one way?
+
+## Solve reconstructions
+
+Ingest reconstructions of important solves, such as world records and top competitors' solves, detect which algs were used in each, and surface that on alg pages.
+
+- **On alg pages,** show usage, for example "Feliks Zemdegs uses this alg in 87% of solves involving this PLL case."
+- **At minimum, feed the ranking of algs.** If per-solver detail is too much, usage data from real solves can still help decide which algs show first for a case.
+- **Maybe make the reconstructions browsable,** each solve with its steps linked to the alg pages it uses.
+- **This depends on case identification (Layer 2),** to know which case each step of a solve was solving.
+
+Open questions:
+
+- **Sources:** where do reconstructions come from, and what are their licenses?
+- **Matching:** reconstructions often include AUFs, rotations and moves that cancel into the next step. How strictly does a step have to match a known alg to count?
 
 ## More alg sets and puzzles
 
