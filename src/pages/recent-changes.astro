@@ -3,19 +3,21 @@ import Base from "../layouts/Base.astro";
 import { algPath } from "../lib/alg-url";
 import { recentChanges } from "../lib/server/algs";
 import { sql } from "../lib/server/db";
-import { formatTime, KIND_LABEL, sizeDelta } from "../lib/ui/format";
-const rows = await recentChanges(sql, 100);
+import { formatTime, sizeDelta } from "../lib/ui/format";
+import { changeKinds, recentChanges as copy, site } from "../copy";
+const LIMIT = 100;
+const rows = await recentChanges(sql, LIMIT);
 ---
-<Base title="Recent changes · Algopedia">
-  <h1>Recent changes</h1>
-  <p class="hint">The latest 100 changes to any page, newest first.</p>
-  {rows.length === 0 ? <p class="hint">Nothing yet.</p> : (
+<Base title={site.pageTitle(copy.heading)}>
+  <h1>{copy.heading}</h1>
+  <p class="hint">{copy.intro(LIMIT)}</p>
+  {rows.length === 0 ? <p class="hint">{copy.empty}</p> : (
     <ol class="changes">
       {rows.map((r) => (
         <li>
           <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
           {" · "}<a href={algPath(r.canonical)}><code>{r.canonical}</code></a>
-          {" · "}<a href={algPath(r.canonical, `diff=${r.id}`)}>{KIND_LABEL[r.kind]}</a>
+          {" · "}<a href={algPath(r.canonical, `diff=${r.id}`)}>{changeKinds[r.kind]}</a>
           {" · "}<span class="size">{sizeDelta(r.size, r.prev_size)}</span>
           {r.summary && <> · <i>{r.summary}</i></>}
         </li>

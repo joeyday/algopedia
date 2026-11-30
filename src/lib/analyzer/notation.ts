@@ -1,6 +1,7 @@
 // Parsing and canonical notation. This file and the other analyzer files are the
 // only places that touch cubing.js, so the rest of the app depends on our types.
 import { Alg, Move } from "cubing/alg";
+import { parseErrors } from "../../copy";
 
 export type MoveKind = "face" | "wide" | "slice" | "rotation";
 
@@ -59,12 +60,12 @@ export function parseAlg(input: string): { moves: ParsedMove[]; typedClosing: Pa
   if (closing) {
     typedClosing = toMoves(closing[1]!);
     if (typedClosing.some((m) => m.kind !== "rotation")) {
-      throw new AlgSyntaxError("Only rotations (x, y, z) can go in the closing bracket.");
+      throw new AlgSyntaxError(parseErrors.closingBracketRotationsOnly);
     }
     text = text.slice(0, closing.index).trim();
   }
   const moves = toMoves(text);
-  if (moves.length === 0) throw new AlgSyntaxError("Enter at least one move.");
+  if (moves.length === 0) throw new AlgSyntaxError(parseErrors.noMoves);
   return { moves, typedClosing };
 }
 
@@ -80,7 +81,7 @@ function toMoves(text: string): ParsedMove[] {
     if (!(node instanceof Move)) {
       const s = node.toString().trim();
       if (s === "" || s.startsWith("//") || s === ".") continue; // newlines, comments, pauses
-      throw new AlgSyntaxError(`Unexpected “${s}”.`);
+      throw new AlgSyntaxError(parseErrors.unexpected(s));
     }
     out.push(toParsedMove(node));
   }
@@ -90,19 +91,19 @@ function toMoves(text: string): ParsedMove[] {
 function toParsedMove(node: Move): ParsedMove {
   const raw = node.toString();
   if (node.innerLayer != null || node.outerLayer != null) {
-    throw new AlgSyntaxError(`“${raw}”: layer numbers aren’t supported on 3×3×3.`);
+    throw new AlgSyntaxError(parseErrors.layerNumbers(raw));
   }
   const family = LOWERCASE_WIDE[node.family] ?? node.family;
   if (!FACE.has(family) && !WIDE.has(family) && !SLICE.has(family) && !ROTATION.has(family)) {
-    throw new AlgSyntaxError(`“${raw}” isn’t a 3×3×3 move.`);
+    throw new AlgSyntaxError(parseErrors.notAMove(raw));
   }
   const a = ((node.amount % 4) + 4) % 4;
-  if (a === 0) throw new AlgSyntaxError(`“${raw}” does nothing.`);
+  if (a === 0) throw new AlgSyntaxError(parseErrors.doesNothing(raw));
   const amount = a === 1 ? 1 : a === 2 ? 2 : -1;
   return { family, amount, kind: kindOf(family) };
 }
 
 function cleanCubingError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
-  return msg.replace(/^Error:\s*/, "").replace(/'/g, PRIME) || "Couldn’t read that alg.";
+  return msg.replace(/^Error:\s*/, "").replace(/'/g, PRIME) || parseErrors.unreadable;
 }

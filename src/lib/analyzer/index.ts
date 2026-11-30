@@ -6,6 +6,7 @@ import { AlgSyntaxError, type ParsedMove, PRIME, formatMoves, parseAlg } from ".
 import { withClosingRotation } from "./orientation";
 import { ALG_SETS, type AlgSetId, MIN_SET_MEMBER_STM } from "./sets";
 import type { CubeState } from "./types";
+import { parseErrors } from "../../copy";
 
 export { AlgSyntaxError, PRIME };
 export type { AlgSetId, CubeState };
@@ -49,7 +50,7 @@ export async function analyze(input: string): Promise<AnalyzeResult> {
     throw e;
   }
   const { body, closing } = withClosingRotation(kpuzzle, parsed.moves);
-  if (body.length === 0) return { ok: false, error: "An alg needs at least one move that isn’t a rotation." };
+  if (body.length === 0) return { ok: false, error: parseErrors.onlyRotations };
 
   const full = [...body, ...closing];
   const net = transformationOf(kpuzzle, full);

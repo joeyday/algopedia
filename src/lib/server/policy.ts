@@ -4,6 +4,7 @@ import { EDITING_DISABLED, IP_HASH_KEY, TRUSTED_PROXY_HOPS } from "astro:env/ser
 import protectedText from "../../../config/protected-pages.txt?raw";
 import { recentWritesFrom } from "./algs";
 import { sql } from "./db";
+import { writeErrors } from "../../copy";
 import { clientIp, hashIp, type IpHashes } from "./ip";
 
 const PROTECTED = new Set(
@@ -26,12 +27,12 @@ export function editorHashes(request: Request, clientAddress: string): IpHashes 
 
 /** A reason the write is refused, or undefined if it may go ahead. */
 export async function writeRefusal(editor: IpHashes, kind: "create" | "edit"): Promise<string | undefined> {
-  if (EDITING_DISABLED) return "Editing is turned off for now. Please try again later.";
+  if (EDITING_DISABLED) return writeErrors.editingOff;
   if ((await recentWritesFrom(sql, editor.ipHash, "any", 10)) >= LIMITS.editsPer10Min) {
-    return "You’ve made a lot of changes in the last few minutes. Please wait a bit and try again.";
+    return writeErrors.tooManyEdits;
   }
   if (kind === "create" && (await recentWritesFrom(sql, editor.ipHash, "create", 60)) >= LIMITS.newAlgsPerHour) {
-    return "You’ve added a lot of algs in the last hour. Please wait a bit and try again.";
+    return writeErrors.tooManyNewAlgs;
   }
   return undefined;
 }

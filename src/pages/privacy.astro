@@ -1,8 +1,9 @@
 ---
 import Base from "../layouts/Base.astro";
+import { site } from "../copy";
 ---
-<Base title="Privacy · Algopedia">
-  <h1>Privacy</h1>
+<Base title={site.pageTitle(site.nav.privacy)}>
+  <h1>{site.nav.privacy}</h1>
   <div class="prose">
     <p>Algopedia has no accounts and doesn’t ask who you are.</p>
     <p><strong>What we keep.</strong> When you add an alg or edit a page, we store a keyed hash of your IP address and of its network (for example, the first three numbers of an IPv4 address). We never store the address itself. Our hosting provider also keeps standard request logs, which include IP addresses.</p>

@@ -6,7 +6,8 @@ import Diff from "../../components/Diff.astro";
 import { analyze, type Analysis } from "../../lib/analyzer";
 import { algPath, algSlug, slugToInput } from "../../lib/alg-url";
 import { analysisHtml } from "../../lib/ui/analysis-html";
-import { formatTime, KIND_LABEL, sizeDelta } from "../../lib/ui/format";
+import { formatTime, sizeDelta } from "../../lib/ui/format";
+import { algPage as copy, changeKinds, site, writeErrors } from "../../copy";
 import { sql } from "../../lib/server/db";
 import {
   createAlg, findAlg, getRevision, history, latestRevision, previousRevision, purgeOldIpHashes, saveRevision,
@@ -29,6 +30,7 @@ if (analysis && algSlug(canonical) !== slug) {
 let alg: AlgRow | undefined = analysis ? await findAlg(sql, canonical) : undefined;
 let error: string | undefined;
 let draft: { body: string; summary: string; base: number } | undefined;
+let conflict = false; // someone else saved while this person was editing
 
 // ---- Writes ----
 if (analysis && Astro.request.method === "POST") {
@@ -48,32 +50,31 @@ if (analysis && Astro.request.method === "POST") {
     await purgeOldIpHashes(sql);
     return Astro.redirect(algPath(row.canonical), 303);
   } else if (!alg) {
-    error = "This alg isn’t on Algopedia yet.";
+    error = writeErrors.notAdded;
   } else if (isProtected(canonical)) {
-    error = "This page is protected, so it can’t be edited right now.";
+    error = writeErrors.protected;
   } else if (intent === "save") {
     const bad = disallowedLinks(body);
-    if (body.length > LIMITS.bodyMaxChars) error = `The text is too long (the limit is ${LIMITS.bodyMaxChars.toLocaleString()} characters).`;
-    else if (summary.length > LIMITS.summaryMaxChars) error = `The edit summary is too long (the limit is ${LIMITS.summaryMaxChars} characters).`;
-    else if (bad.length) error = `Links can only go to a few sites, such as YouTube and alg databases. Remove: ${bad.join(", ")}`;
+    if (body.length > LIMITS.bodyMaxChars) error = writeErrors.bodyTooLong(LIMITS.bodyMaxChars);
+    else if (summary.length > LIMITS.summaryMaxChars) error = writeErrors.summaryTooLong(LIMITS.summaryMaxChars);
+    else if (bad.length) error = writeErrors.disallowedLinks(bad.join(", "));
     else {
       const r = await saveRevision(sql, { algId: alg.id, baseRevisionId: base, body, summary, kind: "edit", editor });
       if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(algPath(canonical), 303); }
-      error = r.reason === "conflict"
-        ? "Someone else saved a change while you were editing. Your text is below; compare it with the current version before saving again."
-        : "You didn’t change anything.";
+      conflict = r.reason === "conflict";
+      error = conflict ? writeErrors.editConflict : writeErrors.noChange;
     }
-    draft = { body, summary, base: error?.startsWith("Someone") ? (await latestRevision(sql, alg.id))!.id : base };
+    draft = { body, summary, base: conflict ? (await latestRevision(sql, alg.id))!.id : base };
   } else if (intent === "restore") {
     const target = await getRevision(sql, alg.id, Number(form.get("revision_id")));
-    if (!target) error = "That revision doesn’t exist.";
+    if (!target) error = writeErrors.revisionMissing;
     else {
       const r = await saveRevision(sql, {
         algId: alg.id, baseRevisionId: base, body: target.body, kind: "revert", restoresRevisionId: target.id,
-        summary: `Restored revision ${target.id}`, editor,
+        summary: copy.restoredSummary(target.id), editor,
       });
       if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(algPath(canonical, "action=history"), 303); }
-      error = r.reason === "conflict" ? "The page changed since you loaded its history. Check the history again." : "That revision’s text is already the current text.";
+      error = r.reason === "conflict" ? writeErrors.historyConflict : writeErrors.alreadyCurrent;
     }
   }
   if (error) Astro.response.status = 400;
@@ -96,21 +97,21 @@ if (alg && (action === "diff" || action === "oldid")) {
 }
 const rows = alg && action === "history" ? await history(sql, alg.id) : [];
 const editView = action === "edit" || !!draft;
-const title = canonical ? `${canonical}${editView ? " (editing)" : action === "history" ? " (history)" : ""} · Algopedia` : "Not an alg · Algopedia";
+const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.titleEditing(canonical) : action === "history" ? copy.titleHistory(canonical) : canonical);
 ---
-<Base title={title} description={shownAnalysis ? `${canonical}: ${shownAnalysis.sets.map((s) => s.name).join(", ") || "3×3×3 alg"} on Algopedia.` : undefined}>
+<Base title={title} description={shownAnalysis ? copy.metaDescription(canonical, shownAnalysis.sets.map((s) => s.name).join(", ")) : undefined}>
   {!analysis ? (
-    <h1>That isn’t an alg Algopedia can read</h1>
+    <h1>{copy.notAnAlgHeading}</h1>
     <p class="error">{!parsed.ok && parsed.error}</p>
-    <p><a href="/">Try another alg</a></p>
+    <p><a href="/">{copy.tryAnother}</a></p>
   ) : (
     <>
       <h1 class="alg-title"><code>{analysis.moves}{analysis.closingRotation && <span class="closing"> [{analysis.closingRotation}]</span>}</code></h1>
       {alg && (
         <nav class="tabs" aria-label="Page">
-          <a href={algPath(canonical)} aria-current={action === "view" ? "page" : undefined}>Alg</a>
-          {canEdit && <a href={algPath(canonical, "action=edit")} aria-current={editView ? "page" : undefined}>Edit</a>}
-          <a href={algPath(canonical, "action=history")} aria-current={action === "history" || action === "diff" || action === "oldid" ? "page" : undefined}>History</a>
+          <a href={algPath(canonical)} aria-current={action === "view" ? "page" : undefined}>{copy.tabs.alg}</a>
+          {canEdit && <a href={algPath(canonical, "action=edit")} aria-current={editView ? "page" : undefined}>{copy.tabs.edit}</a>}
+          <a href={algPath(canonical, "action=history")} aria-current={action === "history" || action === "diff" || action === "oldid" ? "page" : undefined}>{copy.tabs.history}</a>
         </nav>
       )}
       {error && <p class="error" role="alert">{error}</p>}
@@ -119,9 +120,9 @@ const title = canonical ? `${canonical}${editView ? " (editing)" : action === "h
         <section>
           <div class="analysis" set:html={analysisHtml({ ok: true, analysis }, { showCanonical: false })}></div>
           <div class="missing">
-            <p>This alg isn’t on Algopedia yet. Add it to give it a page that anyone can write about.</p>
-            {editingDisabled() ? <p class="hint">Adding algs is turned off for now.</p> : (
-              <form method="post"><input type="hidden" name="intent" value="create" /><button type="submit">Add to Algopedia</button></form>
+            <p>{copy.notAdded}</p>
+            {editingDisabled() ? <p class="hint">{copy.addingDisabled}</p> : (
+              <form method="post"><input type="hidden" name="intent" value="create" /><button type="submit">{copy.addButton}</button></form>
             )}
           </div>
         </section>
@@ -129,22 +130,22 @@ const title = canonical ? `${canonical}${editView ? " (editing)" : action === "h
         <form method="post" class="editor">
           <input type="hidden" name="intent" value="save" />
           <input type="hidden" name="base_revision_id" value={draft?.base ?? latest!.id} />
-          <label for="body">Community text <span class="hint">(Markdown; links only to YouTube and alg databases)</span></label>
+          <label for="body">{copy.bodyLabel} <span class="hint">{copy.bodyHint}</span></label>
           <textarea id="body" name="body" rows="16" maxlength={LIMITS.bodyMaxChars}>{draft?.body ?? latest!.body}</textarea>
-          <label for="summary">Edit summary <span class="hint">(optional)</span></label>
+          <label for="summary">{copy.summaryLabel} <span class="hint">{copy.summaryHint}</span></label>
           <input id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={draft?.summary ?? ""} autocomplete="off" />
-          <p class="hint">Your text is published under <a href="/terms">CC BY-SA 4.0</a>, credited to Algopedia contributors.</p>
-          <div class="buttons"><button type="submit">Save</button><a href={algPath(canonical)}>Cancel</a></div>
-          {!protectedPage && draft && error?.startsWith("Someone") && (<><h2>Current version</h2><Diff before={latest!.body} after={draft.body} /></>)}
+          <p class="hint" set:html={copy.licenseNotice}></p>
+          <div class="buttons"><button type="submit">{copy.save}</button><a href={algPath(canonical)}>{copy.cancel}</a></div>
+          {!protectedPage && draft && conflict && (<><h2>{copy.currentVersionHeading}</h2><Diff before={latest!.body} after={draft.body} /></>)}
         </form>
       ) : action === "history" ? (
         <section>
-          <h2 class="visually-hidden">History</h2>
+          <h2 class="visually-hidden">{copy.historyHeading}</h2>
           <ol class="history">
             {rows.map((r, i) => (
               <li>
                 <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
-                {" · "}<a href={algPath(canonical, `diff=${r.id}`)}>{KIND_LABEL[r.kind]}</a>
+                {" · "}<a href={algPath(canonical, `diff=${r.id}`)}>{changeKinds[r.kind]}</a>
                 {" · "}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                 {r.summary && <> · <span class="summary">{r.summary}</span></>}
                 {i > 0 && canEdit && (
@@ -152,7 +153,7 @@ const title = canonical ? `${canonical}${editView ? " (editing)" : action === "h
                     <input type="hidden" name="intent" value="restore" />
                     <input type="hidden" name="revision_id" value={r.id} />
                     <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
-                    <button type="submit" class="link">restore this version</button>
+                    <button type="submit" class="link">{copy.restoreButton}</button>
                   </form>
                 )}
               </li>
@@ -162,21 +163,21 @@ const title = canonical ? `${canonical}${editView ? " (editing)" : action === "h
       ) : rev ? (
         <section>
           <p class="hint">
-            Revision {rev.id}, {formatTime(rev.created_at)}{rev.summary && <>: “{rev.summary}”</>}.
-            {action === "diff" ? <a href={algPath(canonical, `oldid=${rev.id}`)}>View this version</a> : <a href={algPath(canonical, `diff=${rev.id}`)}>What changed</a>}
+            {copy.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
+            {action === "diff" ? <a href={algPath(canonical, `oldid=${rev.id}`)}>{copy.viewThisVersion}</a> : <a href={algPath(canonical, `diff=${rev.id}`)}>{copy.whatChanged}</a>}
           </p>
           {action === "diff" ? <Diff before={prev?.body ?? ""} after={rev.body} /> : <div class="prose" set:html={renderMarkdown(rev.body)}></div>}
         </section>
       ) : action === "diff" || action === "oldid" ? (
-        <p class="error">That revision doesn’t exist.</p>
+        <p class="error">{writeErrors.revisionMissing}</p>
       ) : (
         <section>
           <div class="analysis" set:html={analysisHtml({ ok: true, analysis: shownAnalysis! }, { showCanonical: false })}></div>
-          <h2>About this alg</h2>
+          <h2>{copy.aboutHeading}</h2>
           {latest?.body.trim() ? <div class="prose" set:html={renderMarkdown(latest.body)}></div> : (
-            <p class="hint">Nobody has written about this alg yet.{canEdit && <> <a href={algPath(canonical, "action=edit")}>Write something</a>: what it’s good for, how to fingertrick it, where it came from.</>}</p>
+            <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(algPath(canonical, "action=edit"))} /></>}</p>
           )}
-          {protectedPage && <p class="hint">This page is protected.</p>}
+          {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
         </section>
       )}
     </>

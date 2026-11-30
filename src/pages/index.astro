@@ -3,21 +3,19 @@ import Base from "../layouts/Base.astro";
 import { analyze } from "../lib/analyzer";
 import { analysisHtml } from "../lib/ui/analysis-html";
 import { algPath } from "../lib/alg-url";
+import { SITE_NAME, home } from "../copy";
 
 const alg = Astro.url.searchParams.get("alg") ?? "";
 const result = alg.trim() ? await analyze(alg) : undefined;
 ---
-<Base title="Algopedia">
-  <h1>What does this alg do?</h1>
-  <p class="lede">
-    Type a 3×3×3 alg. Algopedia runs it backward from a solved cube (yellow on top, green in front)
-    and shows which alg sets it belongs to.
-  </p>
+<Base title={SITE_NAME}>
+  <h1>{home.heading}</h1>
+  <p class="lede">{home.lede}</p>
   <form method="get" action="/" class="entry">
-    <label for="alg">Alg</label>
+    <label for="alg">{home.inputLabel}</label>
     <input id="alg" name="alg" value={alg} autocomplete="off" autocapitalize="off" spellcheck="false"
-      placeholder="R U R′ U R U2 R′" />
-    <noscript><button type="submit">Analyze</button></noscript>
+      placeholder={home.inputPlaceholder} />
+    <noscript><button type="submit">{home.submit}</button></noscript>
   </form>
   <section id="analysis" aria-live="polite" set:html={analysisHtml(result, { pageLink: result?.ok ? algPath(result.analysis.canonical) : undefined })}></section>
 </Base>
