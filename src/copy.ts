@@ -26,6 +26,13 @@ export const submitPage = {
   inputLabel: "Algorithm",
   inputPlaceholder: "R U R′ U R U2 R′",
   submit: "Analyze", // only shown when JavaScript is off
+  checking: "Checking whether it’s on the site…",
+  exists: `This alg already has a page on ${SITE_NAME}.`,
+  goToPage: "Go to its page",
+  isNew: `This alg isn’t on ${SITE_NAME} yet.`,
+  submitAlg: "Submit this alg",
+  viewWithoutSubmitting: "View its page without submitting",
+  submittingDisabled: "Submitting algs is turned off for now.",
 };
 
 /** The analysis panel on the submit page and on every alg page. */
@@ -39,7 +46,6 @@ export const analysis = {
   noSets: "None",
   analyzerLabel: "Analyzer",
   analyzerVersion: (v: number) => `v${v}`,
-  pageLink: "Go to this alg’s page →",
   /** Under each set's diagram: a link to the case this alg solves. */
   caseLink: (caseId: string) => `Case ${caseId}`,
   /** Under a set's diagram when the alg's effect there is only an AUF away from solved. */
@@ -115,9 +121,9 @@ export const algPage = {
   tabs: { alg: "Alg", edit: "Edit", history: "History" },
 
   // An alg nobody has added yet
-  notAdded: `This alg isn’t on ${SITE_NAME} yet. Add it to give it a page that anyone can write about.`,
-  addingDisabled: "Adding algs is turned off for now.",
-  addButton: `Add to ${SITE_NAME}`,
+  notAdded: `This alg isn’t on ${SITE_NAME} yet. Submit it to give it a page that anyone can write about.`,
+  addingDisabled: "Submitting algs is turned off for now.",
+  addButton: "Submit this alg",
 
   // Viewing
   aboutHeading: "About this alg",

@@ -1,12 +1,12 @@
 // Renders an analysis result as HTML. Shared by the server (alg pages, ?alg=)
 // and the browser (live analysis while typing), so both look identical.
 import type { AnalyzeResult } from "../analyzer";
-import { analysis as copy } from "../../copy";
-import { casePath, setPath } from "../alg-url";
+import { analysis as copy, submitPage } from "../../copy";
+import { algPath, casePath, setPath } from "../alg-url";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCanonical?: boolean | undefined; pageLink?: string | undefined } = {}): string {
+export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCanonical?: boolean | undefined } = {}): string {
   if (!result) return `<p class="hint">${copy.emptyPrompt}</p>`;
   if (!result.ok) return `<p class="error" role="alert">${esc(result.error)}</p>`;
   const a = result.analysis;
@@ -22,7 +22,6 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCano
         .join("")}</ul>`
     : `<p class="hint">${a.stm < 3 ? copy.tooShort : copy.noMatch}</p>`;
   const head = opts.showCanonical === false ? "" : `<p class="canonical"><code>${esc(a.moves)}${closing}</code></p>`;
-  const link = opts.pageLink ? `<p class="page-link"><a href="${esc(opts.pageLink)}">${copy.pageLink}</a></p>` : "";
   return `
     ${head}
     <dl class="facts">
@@ -30,6 +29,29 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCano
       <div><dt>${copy.setsLabel}</dt><dd>${a.sets.length ? a.sets.map((s) => esc(s.name)).join(", ") : copy.noSets}</dd></div>
       <div><dt>${copy.analyzerLabel}</dt><dd>${copy.analyzerVersion(a.analyzerVersion)}</dd></div>
     </dl>
-    ${sets}
-    ${link}`;
+    ${sets}`;
+}
+
+/**
+ * What the submit page offers for an alg it has analyzed: a link to its page when it
+ * already has one, otherwise a submit button (the default) and a quieter link to the
+ * alg's page without submitting it. `undefined` status means the check is in flight.
+ */
+export type AlgStatus = { exists: boolean; canSubmit: boolean };
+
+export function submitActionsHtml(canonical: string, status: AlgStatus | undefined): string {
+  const page = esc(algPath(canonical));
+  if (!status) return `<p class="hint">${submitPage.checking}</p>`;
+  if (status.exists) {
+    return `<p>${submitPage.exists}</p><p class="actions"><a class="button" href="${page}">${submitPage.goToPage}</a></p>`;
+  }
+  if (!status.canSubmit) {
+    return `<p>${submitPage.isNew} <span class="hint">${submitPage.submittingDisabled}</span></p><p class="actions"><a href="${page}">${submitPage.viewWithoutSubmitting}</a></p>`;
+  }
+  return `<p>${submitPage.isNew}</p>
+    <form method="post" action="${page}" class="actions">
+      <input type="hidden" name="intent" value="create" />
+      <button type="submit">${submitPage.submitAlg}</button>
+      <a class="secondary" href="${page}">${submitPage.viewWithoutSubmitting}</a>
+    </form>`;
 }

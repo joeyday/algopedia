@@ -1,12 +1,23 @@
 ---
 import Base from "../layouts/Base.astro";
 import { analyze } from "../lib/analyzer";
-import { analysisHtml } from "../lib/ui/analysis-html";
-import { algPath } from "../lib/alg-url";
+import { analysisHtml, submitActionsHtml, type AlgStatus } from "../lib/ui/analysis-html";
+import { sql } from "../lib/server/db";
+import { algExists } from "../lib/server/algs";
+import { editingDisabled } from "../lib/server/policy";
 import { submitPage, site } from "../copy";
 
 const alg = Astro.url.searchParams.get("alg") ?? "";
 const result = alg.trim() ? await analyze(alg) : undefined;
+let actions = "";
+if (result?.ok) {
+  const canonical = result.analysis.canonical;
+  const status: AlgStatus = {
+    exists: await algExists(sql, canonical),
+    canSubmit: !editingDisabled(),
+  };
+  actions = submitActionsHtml(canonical, status);
+}
 ---
 <Base title={site.pageTitle(submitPage.heading)}>
   <h1>{submitPage.heading}</h1>
@@ -17,28 +28,55 @@ const result = alg.trim() ? await analyze(alg) : undefined;
       placeholder={submitPage.inputPlaceholder} />
     <noscript><button type="submit">{submitPage.submit}</button></noscript>
   </form>
-  <section id="analysis" aria-live="polite" set:html={analysisHtml(result, { pageLink: result?.ok ? algPath(result.analysis.canonical) : undefined })}></section>
+  <section id="actions" class="submit-actions" aria-live="polite" hidden={!actions} set:html={actions}></section>
+  <section id="analysis" set:html={analysisHtml(result)}></section>
 </Base>
 
 <script>
   import { analyze } from "../lib/analyzer";
-  import { analysisHtml } from "../lib/ui/analysis-html";
-  import { algPath } from "../lib/alg-url";
+  import { analysisHtml, submitActionsHtml, type AlgStatus } from "../lib/ui/analysis-html";
 
   const input = document.querySelector<HTMLInputElement>("#alg")!;
   const out = document.querySelector<HTMLElement>("#analysis")!;
+  const actions = document.querySelector<HTMLElement>("#actions")!;
+  const known = new Map<string, AlgStatus>(); // canonical → status, so retyping doesn't refetch
   let seq = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function showActions(html: string) {
+    actions.innerHTML = html;
+    actions.hidden = !html;
+  }
 
   async function update() {
     const mine = ++seq;
     const text = input.value;
     const result = text.trim() ? await analyze(text) : undefined;
     if (mine !== seq) return; // a newer keystroke won
-    out.innerHTML = analysisHtml(result, { pageLink: result?.ok ? algPath(result.analysis.canonical) : undefined });
+    out.innerHTML = analysisHtml(result);
     const url = new URL(location.href);
     if (text.trim()) url.searchParams.set("alg", text);
     else url.searchParams.delete("alg");
     history.replaceState(null, "", url);
+
+    clearTimeout(timer);
+    if (!result?.ok) return showActions("");
+    const canonical = result.analysis.canonical;
+    const cached = known.get(canonical);
+    showActions(submitActionsHtml(canonical, cached));
+    if (cached) return;
+    // Wait for a pause in typing before asking the server.
+    timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/alg-status?alg=${encodeURIComponent(canonical)}`);
+        if (!res.ok) throw new Error(String(res.status));
+        const status = (await res.json()) as AlgStatus;
+        known.set(canonical, status);
+        if (mine === seq) showActions(submitActionsHtml(canonical, status));
+      } catch {
+        if (mine === seq) showActions("");
+      }
+    }, 250);
   }
   input.addEventListener("input", update);
   input.form!.addEventListener("submit", (e) => e.preventDefault());
@@ -53,5 +91,9 @@ const result = alg.trim() ? await analyze(alg) : undefined;
     border: 1px solid var(--border); border-radius: 8px;
   }
   .entry input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+  .submit-actions { margin-top: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .submit-actions :global(p) { margin: 0 0 12px; }
+  .submit-actions :global(.actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 0; }
+  .submit-actions :global(.secondary) { color: var(--muted); font-size: 14px; }
   #analysis { margin-top: 24px; }
 </style>

@@ -41,6 +41,10 @@ button {
   font: 600 15px var(--sans); padding: 9px 18px; border-radius: 8px; border: 0;
   background: var(--accent); color: var(--bg); cursor: pointer;
 }
+a.button {
+  display: inline-block; font: 600 15px var(--sans); padding: 9px 18px; border-radius: 8px;
+  background: var(--accent); color: var(--bg); text-decoration: none;
+}
 button.link { background: none; color: var(--accent); padding: 0; font-weight: 400; text-decoration: underline; }
 .hint { color: var(--muted); }
 .error { color: var(--error); }
@@ -58,4 +62,3 @@ button.link { background: none; color: var(--accent); padding: 0; font-weight: 4
 .set h3 a:hover { text-decoration: underline; }
 .set .case { margin: 8px 0 0; font-size: 13px; font-family: var(--mono); }
 .diagram svg { width: 180px; height: 180px; display: block; max-width: 100%; }
-.page-link { margin-top: 20px; }

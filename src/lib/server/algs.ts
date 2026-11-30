@@ -15,6 +15,11 @@ export interface EditorHashes { ipHash: Buffer | null; prefixHash: Buffer | null
 
 const REVISION_COLUMNS = "id, alg_id, created_at, body, summary, kind, restores_revision_id";
 
+/** Whether an alg (by canonical form) already has a page. Cheaper than findAlg: no reanalysis. */
+export async function algExists(sql: Sql, canonical: string): Promise<boolean> {
+  return (await sql`select 1 from algs where canonical = ${canonical}`).length > 0;
+}
+
 export async function findAlg(sql: Sql, canonical: string): Promise<AlgRow | undefined> {
   const [row] = await sql<AlgRow[]>`select id, canonical, created_at, analysis, analyzer_version from algs where canonical = ${canonical}`;
   if (row && row.analyzer_version < ANALYZER_VERSION) return reanalyze(sql, row);
