@@ -29,12 +29,12 @@ Each deployed environment is its own GCP project, and each has a long-lived git 
 | Environment | Git branch | GCP project | Neon branch | URL |
 | --- | --- | --- | --- | --- |
 | Local | any | none | `dev` | http://localhost:4321 |
-| Dev | `dev` | `algopedia-dev` | `dev` | https://alpha.algopedia.wiki |
+| Dev | `dev` | `algopedia-dev` | `dev` | https://dev.algopedia.wiki (alpha.algopedia.wiki redirects there) |
 | Production | `main` | `algopedia` | `main` | https://algopedia-329676455890.us-east4.run.app (algopedia.wiki at go-live) |
 
 - Local and deployed dev share the Neon `dev` branch. `npm run db:refresh` resets it to a fresh copy of production, discarding anything changed on `dev`, including migrations applied there but not yet in production; the next deploy of `dev` reapplies them. It needs `neonctl auth` (or `NEON_API_KEY`).
 - Deployed secrets live in each project's Secret Manager, not `.env`.
-- To ship: merge to `dev` to try it on alpha, then merge `dev` into `main` for production. `npm run db:migrate:prod` still applies production migrations by hand if you need it.
+- To ship: merge to `dev` to try it on dev.algopedia.wiki, then merge `dev` into `main` for production. `npm run db:migrate:prod` still applies production migrations by hand if you need it.
 
 ## Layout
 

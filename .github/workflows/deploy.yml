@@ -1,5 +1,5 @@
 # Continuous delivery: a push to `dev` deploys to the dev environment
-# (GCP project algopedia-dev, alpha.algopedia.wiki); a push to `main` deploys to
+# (GCP project algopedia-dev, dev.algopedia.wiki); a push to `main` deploys to
 # production (GCP project algopedia). Each project trusts only its own branch of
 # this repo, through Workload Identity Federation, so no keys are stored here.
 name: Deploy
@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
-      url: ${{ github.ref_name == 'main' && 'https://algopedia-329676455890.us-east4.run.app' || 'https://alpha.algopedia.wiki' }}
+      url: ${{ github.ref_name == 'main' && 'https://algopedia-329676455890.us-east4.run.app' || 'https://dev.algopedia.wiki' }}
     steps:
       - name: Select environment
         run: |
