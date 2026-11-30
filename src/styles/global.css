@@ -54,5 +54,5 @@ button.link { background: none; color: var(--accent); padding: 0; font-weight: 4
 .sets { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 16px; }
 .set { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 16px; }
 .set h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.04em; }
-.diagram svg { width: 200px; height: 200px; display: block; max-width: 100%; }
+.diagram svg { width: 180px; height: 180px; display: block; max-width: 100%; }
 .page-link { margin-top: 20px; }
