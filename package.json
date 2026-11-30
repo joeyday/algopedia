@@ -11,16 +11,25 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "vitest run",
-    "check": "astro check && tsc --noEmit"
+    "check": "astro check && tsc --noEmit",
+    "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
+    "db:reanalyze": "tsx --env-file=.env scripts/reanalyze.ts",
+    "admin:bulk-revert": "tsx --env-file=.env scripts/bulk-revert.ts"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@types/markdown-it": "14.2.0",
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   },
   "dependencies": {
     "@astrojs/node": "11.1.14",
     "astro": "7.4.1",
-    "cubing": "0.66.1"
+    "cubing": "0.66.1",
+    "diff": "9.0.0",
+    "markdown-it": "15.0.3",
+    "postgres": "4.2.0"
   }
 }

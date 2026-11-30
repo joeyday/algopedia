@@ -1,0 +1,3 @@
+# Algs whose community text can't be edited, one canonical sequence per line,
+# exactly as shown on the page (for example: R U R′ U′ R′ F R2 U′ R′ U′ R U R′ F′).
+# Changing this file takes a deploy, and git keeps its history.

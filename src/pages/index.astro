@@ -2,6 +2,7 @@
 import Base from "../layouts/Base.astro";
 import { analyze } from "../lib/analyzer";
 import { analysisHtml } from "../lib/ui/analysis-html";
+import { algPath } from "../lib/alg-url";
 
 const alg = Astro.url.searchParams.get("alg") ?? "";
 const result = alg.trim() ? await analyze(alg) : undefined;
@@ -18,12 +19,13 @@ const result = alg.trim() ? await analyze(alg) : undefined;
       placeholder="R U R′ U R U2 R′" />
     <noscript><button type="submit">Analyze</button></noscript>
   </form>
-  <section id="analysis" aria-live="polite" set:html={analysisHtml(result)}></section>
+  <section id="analysis" aria-live="polite" set:html={analysisHtml(result, { pageLink: result?.ok ? algPath(result.analysis.canonical) : undefined })}></section>
 </Base>
 
 <script>
   import { analyze } from "../lib/analyzer";
   import { analysisHtml } from "../lib/ui/analysis-html";
+  import { algPath } from "../lib/alg-url";
 
   const input = document.querySelector<HTMLInputElement>("#alg")!;
   const out = document.querySelector<HTMLElement>("#analysis")!;
@@ -34,7 +36,7 @@ const result = alg.trim() ? await analyze(alg) : undefined;
     const text = input.value;
     const result = text.trim() ? await analyze(text) : undefined;
     if (mine !== seq) return; // a newer keystroke won
-    out.innerHTML = analysisHtml(result);
+    out.innerHTML = analysisHtml(result, { pageLink: result?.ok ? algPath(result.analysis.canonical) : undefined });
     const url = new URL(location.href);
     if (text.trim()) url.searchParams.set("alg", text);
     else url.searchParams.delete("alg");
@@ -44,8 +46,7 @@ const result = alg.trim() ? await analyze(alg) : undefined;
   input.form!.addEventListener("submit", (e) => e.preventDefault());
 </script>
 
-<style is:global>
-  h1 { font: 600 32px/1.2 var(--serif); margin: 28px 0 8px; }
+<style>
   .lede { color: var(--muted); margin: 0 0 24px; max-width: 60ch; }
   .entry label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.06em; }
   .entry input {
@@ -55,15 +56,4 @@ const result = alg.trim() ? await analyze(alg) : undefined;
   }
   .entry input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
   #analysis { margin-top: 24px; }
-  .canonical { font-size: 22px; margin: 0 0 12px; overflow-wrap: anywhere; }
-  .closing { color: var(--muted); }
-  .facts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 20px; }
-  .facts dt { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-  .facts dd { margin: 0; font-weight: 600; }
-  .sets { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 16px; }
-  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 16px; }
-  .set h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.04em; }
-  .diagram svg { width: 200px; height: 200px; display: block; }
-  .hint { color: var(--muted); }
-  .error { color: var(--error); }
 </style>

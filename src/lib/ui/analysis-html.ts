@@ -4,7 +4,7 @@ import type { AnalyzeResult } from "../analyzer";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function analysisHtml(result: AnalyzeResult | undefined): string {
+export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCanonical?: boolean | undefined; pageLink?: string | undefined } = {}): string {
   if (!result) return `<p class="hint">Type an alg to see what it does.</p>`;
   if (!result.ok) return `<p class="error" role="alert">${esc(result.error)}</p>`;
   const a = result.analysis;
@@ -18,12 +18,15 @@ export function analysisHtml(result: AnalyzeResult | undefined): string {
           ? "Too short to belong to an alg set: algs under 3 moves (STM) match none."
           : "Not a clean match for F2L, OLL or PLL."
       }</p>`;
+  const head = opts.showCanonical === false ? "" : `<p class="canonical"><code>${esc(a.moves)}${closing}</code></p>`;
+  const link = opts.pageLink ? `<p class="page-link"><a href="${esc(opts.pageLink)}">Go to this alg’s page →</a></p>` : "";
   return `
-    <p class="canonical"><code>${esc(a.moves)}${closing}</code></p>
+    ${head}
     <dl class="facts">
       <div><dt>Length</dt><dd>${a.stm} STM</dd></div>
       <div><dt>Alg sets</dt><dd>${a.sets.length ? a.sets.map((s) => esc(s.name)).join(", ") : "None"}</dd></div>
       <div><dt>Analyzer</dt><dd>v${a.analyzerVersion}</dd></div>
     </dl>
-    ${sets}`;
+    ${sets}
+    ${link}`;
 }

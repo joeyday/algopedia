@@ -1,0 +1,11 @@
+---
+import { diffWordsWithSpace } from "diff";
+interface Props { before: string; after: string }
+const parts = diffWordsWithSpace(Astro.props.before, Astro.props.after);
+---
+<pre class="diff">{parts.map((p) => p.added ? <ins>{p.value}</ins> : p.removed ? <del>{p.value}</del> : <span>{p.value}</span>)}</pre>
+<style>
+  .diff { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 var(--mono); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin: 0; }
+  ins { background: var(--ins); text-decoration: none; }
+  del { background: var(--del); }
+</style>

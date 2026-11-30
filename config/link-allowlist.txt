@@ -1,0 +1,6 @@
+# Sites community text may link to. A host here also allows its subdomains.
+# Links to Algopedia's own pages (paths starting with /) are always allowed.
+youtube.com
+youtu.be
+speedcubedb.com
+algdb.net

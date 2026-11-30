@@ -6,6 +6,8 @@
   --border: #e3e0d9;
   --accent: #0b6e4f;
   --error: #b42318;
+  --ins: #d6f5e3;
+  --del: #fbd9d6;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
@@ -20,6 +22,8 @@
     --border: #34332f;
     --accent: #4cc39a;
     --error: #ff8a80;
+    --ins: #1d4a35;
+    --del: #5a2522;
     color-scheme: dark;
   }
 }
@@ -32,3 +36,23 @@ body {
 }
 a { color: var(--accent); }
 code { font-family: var(--mono); }
+h1 { font: 600 32px/1.2 var(--serif); margin: 28px 0 8px; }
+button {
+  font: 600 15px var(--sans); padding: 9px 18px; border-radius: 8px; border: 0;
+  background: var(--accent); color: var(--bg); cursor: pointer;
+}
+button.link { background: none; color: var(--accent); padding: 0; font-weight: 400; text-decoration: underline; }
+.hint { color: var(--muted); }
+.error { color: var(--error); }
+
+/* Analysis (shared by the home page and alg pages) */
+.canonical { font-size: 22px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.closing { color: var(--muted); }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 20px; }
+.facts dt { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.facts dd { margin: 0; font-weight: 600; }
+.sets { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 16px; }
+.set { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px 16px; }
+.set h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.04em; }
+.diagram svg { width: 200px; height: 200px; display: block; max-width: 100%; }
+.page-link { margin-top: 20px; }
