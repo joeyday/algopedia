@@ -11,6 +11,12 @@ This is work planned for after the MVP. The MVP is analyzer layers 0 and 1 (see 
 ## Alg set definitions
 
 - **A language for alg-set predicates, editable by users.** Invent a clear, readable language for defining alg-set predicates, so they can be authored as data instead of code. Someone inventing a new method, with steps nobody has used before, should be able to submit a new predicate and start adding algs to the site under it.
+- **Case division, defined in a similar language.** Besides saying which algs belong to a set, a definition also says how the set divides into cases: which cube states count as the same case. For example, in PLL, a state and its rotation around U (pre- and post-AUF) are the same case, but a mirror is a separate case.
+  - From those rules, the site works out the cases itself, deterministically. For PLL it should arrive at the 21 known cases (22 counting solved), which is a good check that the language and the engine are right.
+  - It also works out each case's probability from how many states fall into it (for example, the H-perm comes up 1 time in 72).
+  - Each case gets a deterministic identifier, derived from the rules rather than assigned by hand, so it stays stable as long as the definition does.
+  - Editors can give a case any number of aliases (for example "Aa", "A-perm a", "A1"). This answers Layer 3's open question about a numbering and naming source: the identifier comes from the engine, and the names come from the community.
+  - Open questions: How is the identifier derived, for example from a canonical state? What happens to identifiers and aliases when a definition's rules change?
 
 ## Notation and display
 
