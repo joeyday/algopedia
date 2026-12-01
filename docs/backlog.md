@@ -26,6 +26,15 @@ This is work planned for after the MVP. The MVP is analyzer layers 0 and 1 (see 
 
 A learning set is someone's choice of one alg per case of a set, such as "Feliks's PLLs" or "the beginner's 2-look OLL". It is different from the alg set itself, which holds every alg for the step. Cubers often say "my ZBLL set" for this, the same way they say "the J-perm" for an alg. A learning set would be a list of alg pages, one per case, that anyone can follow or copy.
 
+- **Users can publish their own,** curated by hand. A published learning set is one person's subjective idea of the best alg for each case: the best fingertricks, the easiest to recognize, or whatever they think makes an alg better. Nothing on the site can rank algs that way, so these sets are a place for that judgment to live.
+- **Public learning sets get their own pages,** credited to their author, and can be browsed from the set they cover (PLL's page could list the published PLL learning sets, for example).
+- **This needs accounts,** so each set has an owner who alone can change it.
+
+Open questions:
+
+- **Must a learning set cover every case?** Someone might publish a partial set, such as "the PLLs I'd teach a beginner".
+- **How are public learning sets ranked** on a set's page, once there are many? Followers or copies may be one signal.
+
 ## Notation and display
 
 - A user preference to display `Rw` moves as `r`.
@@ -152,5 +161,6 @@ Open questions for Calvin:
   - Earlier proposal, worth revisiting then: back anonymous editors with Firebase anonymous auth, so their edits are credited to a stable anonymous ID, like Wikipedia's 2025 temporary accounts. Linking it to a real account on sign-up keeps their edit history.
   - Revisions already have an empty editor ID column ready for this.
 - **Upvoting algs.** This needs accounts, because without them anyone can vote as many times as they like.
-- **Personal alg libraries.** These could live in browser storage before accounts exist, but they wouldn't follow someone to another device.
+- **Personal alg libraries.** Users mark the algs they know and use, and maybe the ones they're learning. These could live in browser storage before accounts exist, but they wouldn't follow someone to another device.
+- **Pins.** As alg sets and algs multiply, lists will get long. Anywhere the site shows a list, a user can pin items so they stay at the top of it: the alg sets that matter to them, their favorite algs for a case, and so on. Like personal libraries, pins could start in browser storage and move to accounts.
 - **Finer-grained permissions and roles,** if open editing needs them.
