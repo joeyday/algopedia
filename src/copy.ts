@@ -94,6 +94,8 @@ export const setPage = {
   idLine: 'Set id',
   tabs: { set: 'Set', edit: 'Edit', history: 'History' },
   aboutHeading: 'About this set',
+  /** Over the list of methods that use the set. */
+  methodsHeading: 'Methods',
   emptyBody: 'Nobody has written about this set yet.',
   /** HTML. Follows emptyBody for people who can edit. */
   emptyBodyInvite: (editUrl: string) =>

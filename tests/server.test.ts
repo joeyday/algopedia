@@ -4,7 +4,7 @@ import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/serve
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
 import { sameSetRecord, setLabel, setNameClash } from '../src/lib/set-names'
 import {
-  allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, parseMethodAliases, parseSetIds, sameMethodRecord
+  allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from '../src/lib/case-names'
 
@@ -188,5 +188,22 @@ describe('method names', () => {
     expect(sameMethodRecord(r, { ...r, setIds: ['F2L', 'OLL', 'PLL'] })).toBe(true)
     expect(sameMethodRecord(r, { ...r, setIds: ['F2L', 'PLL', 'OLL'] })).toBe(false)
     expect(sameMethodRecord(r, { ...r, aliases: [] })).toBe(false)
+  })
+})
+
+describe('methods using a set', () => {
+  const methods = [
+    { name: 'Roux', setIds: ['CMLL', 'LSE'] },
+    { name: 'Petrus', setIds: ['PLL'] },
+    { name: 'ZB', setIds: ['ZBLL'] },
+    { name: 'CFOP', setIds: ['F2L', 'OLL', 'PLL'] }
+  ]
+  it('lists the methods whose sets include it, sorted by name', () => {
+    expect(methodsUsingSet(methods, 'PLL').map((m) => m.name)).toEqual(['CFOP', 'Petrus'])
+    expect(methodsUsingSet(methods, 'LSE').map((m) => m.name)).toEqual(['Roux'])
+  })
+  it('is empty for a set no method uses', () => {
+    expect(methodsUsingSet(methods, 'COLL')).toEqual([])
+    expect(methodsUsingSet([], 'PLL')).toEqual([])
   })
 })
