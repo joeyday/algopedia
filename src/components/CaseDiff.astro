@@ -14,10 +14,10 @@ const fields = [
 ---
 {fields.map((f) => (
   <section class="field">
-    <h3>{f.label}</h3>
+    <h2>{f.label}</h2>
     <Diff before={f.before} after={f.after} />
   </section>
 ))}
 <style>
-  .field h3 { font-size: 14px; letter-spacing: 0.04em; margin: 16px 0 6px; }
+  .field h2 { font-size: 14px; letter-spacing: 0.04em; margin: 16px 0 6px; }
 </style>

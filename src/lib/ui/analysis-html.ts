@@ -25,12 +25,12 @@ export function analysisHtml (result: AnalyzeResult | undefined, opts: AnalysisH
     ? `<ul class="sets">${a.sets
         .map((s) => {
           const kase = `<a href="${casePath(s.id, s.caseId)}">${esc(copy.caseLink(s.caseId, opts.caseName?.(s.id, s.caseId)))}</a>`
-          return `<li class="set"><h3><a href="${setPath(s.id)}">${esc(setLabel(s.id))}</a></h3><div class="diagram">${s.diagram}</div><p class="case">${kase}</p></li>`
+          return `<li class="set"><h2><a href="${setPath(s.id)}">${esc(setLabel(s.id))}</a></h2><div class="diagram">${s.diagram}</div><p class="case">${kase}</p></li>`
         })
         .join('')}</ul>`
     : `<p class="hint">${a.stm < 3 ? copy.tooShort : copy.noMatch}</p>`
   // Rendered here rather than stored, so it needs no analyzer version bump.
-  const pattern = `<figure class="set pattern"><figcaption><h3>${copy.patternHeading}</h3></figcaption><div class="diagram">${renderDiagram(
+  const pattern = `<figure class="set pattern"><figcaption><h2>${copy.patternHeading}</h2></figcaption><div class="diagram">${renderDiagram(
     a.netEffect, NO_MASK, 'full', copy.patternLabel(a.canonical)
   )}</div></figure>`
   const head = opts.showCanonical === false ? '' : `<p class="canonical"><code>${esc(a.moves)}${closing}</code></p>`
@@ -68,7 +68,7 @@ export function submitActionsHtml (canonical: string, status: AlgStatus | undefi
   }
   return `<p>${submitPage.unsubmitted}</p>
     <form method="post" action="${page}" class="actions">
-      <input type="hidden" name="intent" value="create" />
+      <input type="hidden" name="intent" value="create">
       <button type="submit">${submitPage.submitAlg}</button>
       <a class="secondary" href="${page}">${submitPage.viewWithoutSubmitting}</a>
     </form>`

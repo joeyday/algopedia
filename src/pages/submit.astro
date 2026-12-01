@@ -31,61 +31,61 @@ if (result?.ok) {
       placeholder={submitPage.inputPlaceholder} />
     <noscript><button type="submit">{submitPage.submit}</button></noscript>
   </form>
-  <section id="actions" class="submit-actions" aria-live="polite" hidden={!actions} set:html={actions}></section>
-  <section id="analysis" data-set-names={JSON.stringify(names)} set:html={analysisHtml(result, { setName: (id) => names[id] })}></section>
+  <div id="actions" class="submit-actions" aria-live="polite" hidden={!actions} set:html={actions}></div>
+  <div id="analysis" data-set-names={JSON.stringify(names)} set:html={analysisHtml(result, { setName: (id) => names[id] })}></div>
+
+  <script>
+    import { analyze } from '../lib/analyzer'
+    import { analysisHtml, submitActionsHtml, type AlgStatus } from '../lib/ui/analysis-html'
+
+    const input = document.querySelector<HTMLInputElement>('#alg')!
+    const out = document.querySelector<HTMLElement>('#analysis')!
+    const actions = document.querySelector<HTMLElement>('#actions')!
+    const setNames = JSON.parse(out.dataset.setNames ?? '{}') as Record<string, string>
+    const setName = (id: string) => setNames[id]
+    const known = new Map<string, AlgStatus>() // canonical → status, so retyping doesn't refetch
+    let seq = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    function showActions (html: string) {
+      actions.innerHTML = html
+      actions.hidden = !html
+    }
+
+    async function update () {
+      const mine = ++seq
+      const text = input.value
+      const result = text.trim() ? await analyze(text) : undefined
+      if (mine !== seq) return // a newer keystroke won
+      out.innerHTML = analysisHtml(result, { setName })
+      const url = new URL(location.href)
+      if (text.trim()) url.searchParams.set('alg', text)
+      else url.searchParams.delete('alg')
+      history.replaceState(null, '', url)
+
+      clearTimeout(timer)
+      if (!result?.ok) return showActions('')
+      const canonical = result.analysis.canonical
+      const cached = known.get(canonical)
+      showActions(submitActionsHtml(canonical, cached))
+      if (cached) return
+      // Wait for a pause in typing before asking the server.
+      timer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/alg-status?alg=${encodeURIComponent(canonical)}`)
+          if (!res.ok) throw new Error(String(res.status))
+          const status = (await res.json()) as AlgStatus
+          known.set(canonical, status)
+          if (mine === seq) showActions(submitActionsHtml(canonical, status))
+        } catch {
+          if (mine === seq) showActions('')
+        }
+      }, 250)
+    }
+    input.addEventListener('input', update)
+    input.form!.addEventListener('submit', (e) => e.preventDefault())
+  </script>
 </Base>
-
-<script>
-  import { analyze } from '../lib/analyzer'
-  import { analysisHtml, submitActionsHtml, type AlgStatus } from '../lib/ui/analysis-html'
-
-  const input = document.querySelector<HTMLInputElement>('#alg')!
-  const out = document.querySelector<HTMLElement>('#analysis')!
-  const actions = document.querySelector<HTMLElement>('#actions')!
-  const setNames = JSON.parse(out.dataset.setNames ?? '{}') as Record<string, string>
-  const setName = (id: string) => setNames[id]
-  const known = new Map<string, AlgStatus>() // canonical → status, so retyping doesn't refetch
-  let seq = 0
-  let timer: ReturnType<typeof setTimeout> | undefined
-
-  function showActions (html: string) {
-    actions.innerHTML = html
-    actions.hidden = !html
-  }
-
-  async function update () {
-    const mine = ++seq
-    const text = input.value
-    const result = text.trim() ? await analyze(text) : undefined
-    if (mine !== seq) return // a newer keystroke won
-    out.innerHTML = analysisHtml(result, { setName })
-    const url = new URL(location.href)
-    if (text.trim()) url.searchParams.set('alg', text)
-    else url.searchParams.delete('alg')
-    history.replaceState(null, '', url)
-
-    clearTimeout(timer)
-    if (!result?.ok) return showActions('')
-    const canonical = result.analysis.canonical
-    const cached = known.get(canonical)
-    showActions(submitActionsHtml(canonical, cached))
-    if (cached) return
-    // Wait for a pause in typing before asking the server.
-    timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/alg-status?alg=${encodeURIComponent(canonical)}`)
-        if (!res.ok) throw new Error(String(res.status))
-        const status = (await res.json()) as AlgStatus
-        known.set(canonical, status)
-        if (mine === seq) showActions(submitActionsHtml(canonical, status))
-      } catch {
-        if (mine === seq) showActions('')
-      }
-    }, 250)
-  }
-  input.addEventListener('input', update)
-  input.form!.addEventListener('submit', (e) => e.preventDefault())
-</script>
 
 <style>
   .lede { color: var(--muted); margin: 0 0 24px; max-width: 60ch; }
