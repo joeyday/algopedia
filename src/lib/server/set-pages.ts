@@ -1,0 +1,89 @@
+// Reading and writing set pages: a set's name and community text, revised
+// together as one record. Every function takes the SQL client, so admin scripts
+// can reuse them outside Astro.
+import type postgres from "postgres";
+import { ALG_SETS } from "../analyzer/sets";
+import { EMPTY_SET_RECORD, sameSetRecord, setNameClash, type SetRecord } from "../set-names";
+import type { EditorHashes } from "./algs";
+import { revisionSize } from "./case-pages";
+
+type Sql = postgres.Sql | postgres.TransactionSql;
+
+export interface SetRevisionRow extends SetRecord {
+  id: number; set_page_id: number; created_at: Date; summary: string;
+  kind: "create" | "edit" | "revert"; restores_revision_id: number | null;
+}
+
+const COLUMNS = "id, set_page_id, created_at, name, body, summary, kind, restores_revision_id";
+
+export async function findSetPage(sql: Sql, setId: string): Promise<{ id: number } | undefined> {
+  const [row] = await sql<{ id: number }[]>`select id from set_pages where set_id = ${setId}`;
+  return row;
+}
+
+export async function latestSetRevision(sql: Sql, pageId: number): Promise<SetRevisionRow | undefined> {
+  const [row] = await sql<SetRevisionRow[]>`select ${sql.unsafe(COLUMNS)} from revisions where set_page_id = ${pageId} order by id desc limit 1`;
+  return row;
+}
+
+export async function getSetRevision(sql: Sql, pageId: number, id: number): Promise<SetRevisionRow | undefined> {
+  if (!Number.isSafeInteger(id)) return undefined;
+  const [row] = await sql<SetRevisionRow[]>`select ${sql.unsafe(COLUMNS)} from revisions where set_page_id = ${pageId} and id = ${id}`;
+  return row;
+}
+
+export async function previousSetRevision(sql: Sql, pageId: number, id: number): Promise<SetRevisionRow | undefined> {
+  const [row] = await sql<SetRevisionRow[]>`select ${sql.unsafe(COLUMNS)} from revisions where set_page_id = ${pageId} and id < ${id} order by id desc limit 1`;
+  return row;
+}
+
+export async function setHistory(sql: Sql, pageId: number): Promise<(Omit<SetRevisionRow, "body"> & { size: number })[]> {
+  return sql`select id, set_page_id, created_at, name, summary, kind, restores_revision_id, ${sql.unsafe(revisionSize("revisions"))} as size
+             from revisions where set_page_id = ${pageId} order by id desc limit 500`;
+}
+
+/** The current name of every set that has one, by set id. There are only a handful of sets. */
+export async function setNames(sql: Sql): Promise<Map<string, string>> {
+  const rows = await sql<{ set_id: string; name: string | null }[]>`
+    select distinct on (s.id) s.set_id, r.name
+    from set_pages s join revisions r on r.set_page_id = s.id
+    order by s.id, r.id desc`;
+  return new Map(rows.filter((r) => r.name).map((r) => [r.set_id, r.name!]));
+}
+
+export type SaveSetResult =
+  | { ok: true; id: number }
+  | { ok: false; reason: "conflict" | "unchanged" }
+  | { ok: false; reason: "nameTaken"; name: string; setId: string };
+
+/**
+ * Write a new revision of a set's whole record, creating the set's page on its
+ * first edit. `baseRevisionId` is the revision the editor started from, or 0
+ * for a set with no record yet; if someone else saved since, it fails with
+ * "conflict". Names are unique across sets, so writers to any set take turns.
+ */
+export async function saveSetRevision(
+  sql: postgres.Sql,
+  args: {
+    setId: string; baseRevisionId: number; record: SetRecord; summary: string;
+    kind: "edit" | "revert"; restoresRevisionId?: number | undefined; editor: EditorHashes;
+  },
+): Promise<SaveSetResult> {
+  return sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended('set-names', 0))`;
+    let page = await findSetPage(tx, args.setId);
+    const latest = page ? await latestSetRevision(tx, page.id) : undefined;
+    if ((latest?.id ?? 0) !== args.baseRevisionId) return { ok: false, reason: "conflict" } as const;
+    if (sameSetRecord(latest ?? EMPTY_SET_RECORD, args.record)) return { ok: false, reason: "unchanged" } as const;
+    const names = await setNames(tx);
+    const clash = setNameClash(args.record.name, args.setId, ALG_SETS.map((s) => [s.id, names.get(s.id) ?? null] as [string, string | null]));
+    if (clash) return { ok: false, reason: "nameTaken", name: args.record.name!, setId: clash } as const;
+    page ??= (await tx<{ id: number }[]>`insert into set_pages (set_id) values (${args.setId}) returning id`)[0]!;
+    const [row] = await tx<{ id: number }[]>`
+      insert into revisions (set_page_id, name, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
+      values (${page.id}, ${args.record.name}, ${args.record.body}, ${args.summary}, ${args.kind}, ${args.restoresRevisionId ?? null},
+              ${args.editor.ipHash}, ${args.editor.prefixHash})
+      returning id`;
+    return { ok: true, id: row!.id } as const;
+  }) as Promise<SaveSetResult>;
+}

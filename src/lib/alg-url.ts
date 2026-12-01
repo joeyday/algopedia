@@ -16,5 +16,5 @@ export function slugToInput(slug: string): string {
   return slug.replaceAll("_", " ");
 }
 
-export const setPath = (setId: string) => `/set/${setId}`;
+export const setPath = (setId: string, query = "") => `/set/${setId}${query ? `?${query}` : ""}`;
 export const casePath = (setId: string, caseId: string, query = "") => `/set/${setId}/${caseId}${query ? `?${query}` : ""}`;

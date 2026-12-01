@@ -14,6 +14,8 @@ import {
   caseHistory, caseRecords, findCasePage, getCaseRevision, latestCaseRevision, previousCaseRevision, saveCaseRevision,
   type CaseRevisionRow, type SaveCaseResult,
 } from "../../../lib/server/case-pages";
+import { setNames } from "../../../lib/server/set-pages";
+import { setLabel } from "../../../lib/set-names";
 import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, nameProblem, parseAliases, type CaseRecord } from "../../../lib/case-names";
 import { disallowedLinks, renderMarkdown } from "../../../lib/server/markdown";
 import { editingDisabled, editorHashes, isProtectedCase, LIMITS, writeRefusal } from "../../../lib/server/policy";
@@ -23,13 +25,14 @@ import { algPage, casePage as copy, changeKinds, site, writeErrors } from "../..
 const set = findSet(Astro.params.set ?? "");
 if (!set) return new Response(null, { status: 404 });
 const caseId = Astro.params.case ?? "";
+const setName = setLabel(set.id, (await setNames(sql)).get(set.id));
 const algs = await algsInSet(sql, set.id, caseId);
-const card = caseCards(set, algs).cards.find((c) => c.id === caseId);
+const card = caseCards({ ...set, name: setName }, algs).cards.find((c) => c.id === caseId);
 if (!card) Astro.response.status = 404;
 
 const protectedPage = isProtectedCase(set.id, caseId);
 const canEdit = !!card && !protectedPage && !editingDisabled();
-const label = (id: string, r: CaseRecord | undefined) => r?.name ?? copy.title(set.name, id);
+const label = (id: string, r: CaseRecord | undefined) => r?.name ?? copy.title(setName, id);
 
 let error: string | undefined;
 let errorHtml: string | undefined; // only for messages built from escaped community text
@@ -122,23 +125,23 @@ if (card && (action === "diff" || action === "oldid")) {
 const rows = page && action === "history" ? await caseHistory(sql, page.id) : [];
 const editView = canEdit && (action === "edit" || !!draft);
 const shown: CaseRecord = action === "oldid" && rev ? rev : current;
-const pageName = current.name ? copy.namedTitle(set.name, current.name) : copy.title(set.name, caseId);
+const pageName = current.name ? copy.namedTitle(setName, current.name) : copy.title(setName, caseId);
 const title = site.pageTitle(!card ? copy.notFound : editView ? copy.titleEditing(pageName) : action === "history" ? copy.titleHistory(pageName) : pageName);
 const tab = (query = "") => casePath(set.id, caseId, query);
 ---
 <Base title={title}>
-  <p class="crumbs"><a href={setPath(set.id)}>{copy.backToSet(set.name)}</a></p>
+  <p class="crumbs"><a href={setPath(set.id)}>{copy.backToSet(setName)}</a></p>
   {!card ? (
     <h1>{copy.notFound}</h1>
-    <p>{copy.notFoundBody(set.name)}</p>
+    <p>{copy.notFoundBody(setName)}</p>
   ) : (
     <>
       {shown.name ? (
         <>
           <h1>{shown.name}</h1>
-          <p class="id-line">{copy.idLine(set.name)} <code>{caseId}</code></p>
+          <p class="id-line">{copy.idLine(setName)} <code>{caseId}</code></p>
         </>
-      ) : <h1>{set.name} case <code>{caseId}</code></h1>}
+      ) : <h1>{setName} case <code>{caseId}</code></h1>}
       {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(", ")}</p>}
       <nav class="tabs" aria-label="Page">
         <a href={tab()} aria-current={action === "view" ? "page" : undefined}>{copy.tabs.case}</a>
@@ -152,7 +155,7 @@ const tab = (query = "") => casePath(set.id, caseId, query);
         <form method="post" class="editor">
           <input type="hidden" name="intent" value="save" />
           <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
-          <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(set.name)}</span></label>
+          <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(setName)}</span></label>
           <input id="name" name="name" maxlength={NAME_LIMITS.nameMaxChars} value={(draft?.record ?? current).name ?? ""} autocomplete="off" />
           <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
           <textarea id="aliases" name="aliases" rows="3">{(draft?.record ?? current).aliases.join("\n")}</textarea>

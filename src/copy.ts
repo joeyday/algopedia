@@ -87,6 +87,23 @@ export const setPage = {
   noAlgs: "No algs yet",
   probability: (p: string) => `Probability ${p}`,
   algCount: (n: number) => `${n} ${n === 1 ? "alg" : "algs"}`,
+  titleEditing: (setName: string) => `${setName} (editing)`,
+  titleHistory: (setName: string) => `${setName} (history)`,
+  /** Under the heading of a set whose name isn't its id; the id is shown after it. */
+  idLine: "Set id",
+  tabs: { set: "Set", edit: "Edit", history: "History" },
+  aboutHeading: "About this set",
+  emptyBody: "Nobody has written about this set yet.",
+  /** HTML. Follows emptyBody for people who can edit. */
+  emptyBodyInvite: (editUrl: string) =>
+    `<a href="${editUrl}">Name it or write something</a>: which method it belongs to, how people learn it, where to start.`,
+  protectedNotice: "This page is protected.",
+
+  // Editing
+  nameLabel: "Name",
+  nameHint: (setId: string) => `(shown wherever the set appears; without one it’s shown as ${setId}. No other set may use it)`,
+  /** Field labels in diffs. */
+  diffLabels: { name: "Name", body: "Community text" },
 };
 
 export const casePage = {
@@ -203,6 +220,9 @@ export const writeErrors = {
   /** HTML. `caseUrl` links to the case that already uses the name. */
   nameTaken: (name: string, caseLabel: string, caseUrl: string) =>
     `Another case in this set is already called “${name}”: <a href="${caseUrl}">${caseLabel}</a>. Names must be unique within a set.`,
+  /** HTML. `setUrl` links to the set that already goes by the name. */
+  setNameTaken: (name: string, setLabel: string, setUrl: string) =>
+    `Another set already goes by “${name}”: <a href="${setUrl}">${setLabel}</a>. No two sets may share a name, and a set can’t take another set’s id.`,
 };
 
 export const recentChanges = {

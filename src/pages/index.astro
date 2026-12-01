@@ -5,9 +5,12 @@ import { enumerateCases } from "../lib/analyzer/cases";
 import { setPath } from "../lib/alg-url";
 import { sql } from "../lib/server/db";
 import { algCountsBySet } from "../lib/server/sets";
+import { setNames } from "../lib/server/set-pages";
+import { setLabel } from "../lib/set-names";
 import { setDescriptions, setsIndex as copy, SITE_NAME } from "../copy";
 
 const counts = await algCountsBySet(sql);
+const names = await setNames(sql);
 ---
 <Base title={SITE_NAME}>
   <h1>{copy.heading}</h1>
@@ -15,7 +18,7 @@ const counts = await algCountsBySet(sql);
   <ul class="set-list">
     {ALG_SETS.map((s) => (
       <li>
-        <h2><a href={setPath(s.id)}>{s.name}</a></h2>
+        <h2><a href={setPath(s.id)}>{setLabel(s.id, names.get(s.id))}</a></h2>
         <p>{setDescriptions[s.id]}</p>
         <p class="hint">{copy.caseCount(enumerateCases(s.id)?.cases.length ?? null)} · {copy.algCount(counts.get(s.id) ?? 0)}</p>
       </li>

@@ -14,6 +14,8 @@ import { connect } from "../src/lib/server/pg";
 import { hashIp } from "../src/lib/server/ip";
 import { saveCaseRevision } from "../src/lib/server/case-pages";
 import { EMPTY_CASE_RECORD, sameRecord, type CaseRecord } from "../src/lib/case-names";
+import { saveSetRevision } from "../src/lib/server/set-pages";
+import { EMPTY_SET_RECORD, sameSetRecord, type SetRecord } from "../src/lib/set-names";
 
 const { values: a } = parseArgs({
   options: { ip: { type: "string" }, range: { type: "string" }, since: { type: "string" }, until: { type: "string" }, apply: { type: "boolean", default: false } },
@@ -43,6 +45,8 @@ const algIds = await sql<{ alg_id: number; canonical: string }[]>`
   select distinct r.alg_id, a.canonical from revisions r join algs a on a.id = r.alg_id where ${filtered("r")}`;
 const casePages = await sql<{ case_page_id: number; set_id: string; case_id: string }[]>`
   select distinct r.case_page_id, c.set_id, c.case_id from revisions r join case_pages c on c.id = r.case_page_id where ${filtered("r")}`;
+const setPages = await sql<{ set_page_id: number; set_id: string }[]>`
+  select distinct r.set_page_id, s.set_id from revisions r join set_pages s on s.id = r.set_page_id where ${filtered("r")}`;
 
 let reverted = 0;
 for (const { alg_id, canonical } of algIds) {
@@ -87,6 +91,30 @@ for (const { case_page_id, set_id, case_id } of casePages) {
   console.log(`${a.apply ? "revert" : "would revert"} ${page} → ${target}`);
   reverted++;
 }
-const pages = algIds.length + casePages.length;
+// Set pages restore their whole record too: name and text.
+for (const { set_page_id, set_id } of setPages) {
+  const page = `set ${set_id}`;
+  const revs = await sql<(Rev & SetRecord)[]>`
+    select id, body, name, ip_hash, ip_prefix_hash, created_at from revisions where set_page_id = ${set_page_id} order by id desc`;
+  if (!matches(revs[0]!)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue; }
+  const good = revs.find((r) => !matches(r));
+  const record: SetRecord = good ? { name: good.name, body: good.body } : EMPTY_SET_RECORD;
+  const target = good ? `revision ${good.id}` : "no name or text (the matched edits made its record)";
+  if (sameSetRecord(record, revs[0]!)) { console.log(`same   ${page}: already matches ${target}`); continue; }
+  if (a.apply) {
+    const r = await saveSetRevision(sql, {
+      setId: set_id, baseRevisionId: revs[0]!.id, record, kind: "revert", restoresRevisionId: good?.id,
+      summary: "Bulk revert by an administrator", editor: { ipHash: null, prefixHash: null },
+    });
+    if (!r.ok) {
+      const why = r.reason === "nameTaken" ? `“${r.name}” is now used by set ${r.setId}` : r.reason;
+      console.log(`skip   ${page}: can't restore ${target} (${why}); check its history by hand`);
+      continue;
+    }
+  }
+  console.log(`${a.apply ? "revert" : "would revert"} ${page} → ${target}`);
+  reverted++;
+}
+const pages = algIds.length + casePages.length + setPages.length;
 console.log(`${pages} page(s) matched; ${a.apply ? "reverted" : "would revert"} ${reverted}.${a.apply ? "" : " Add --apply to write."}`);
 await sql.end();

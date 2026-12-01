@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { clientIp, hashIp, networkPrefix } from "../src/lib/server/ip";
 import { disallowedLinks, isAllowedLink, renderMarkdown } from "../src/lib/server/markdown";
-import { algPath, algSlug, casePath, slugToInput } from "../src/lib/alg-url";
+import { algPath, algSlug, casePath, setPath, slugToInput } from "../src/lib/alg-url";
+import { sameSetRecord, setLabel, setNameClash, setNameTooLong } from "../src/lib/set-names";
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from "../src/lib/case-names";
 
 describe("IP hashing", () => {
@@ -86,5 +87,32 @@ describe("case names", () => {
   });
   it("names case pages by path, with views as a query", () => {
     expect(casePath("PLL", "abc", "action=edit")).toBe("/set/PLL/abc?action=edit");
+  });
+});
+
+describe("set names", () => {
+  const sets: [string, string | null][] = [["PLL", "Permute the last layer"], ["CPLL", null], ["OLL", null]];
+  it("shows a set by its name, or its id when it has none", () => {
+    expect(setLabel("PLL", "Permute the last layer")).toBe("Permute the last layer");
+    expect(setLabel("CPLL", undefined)).toBe("CPLL");
+  });
+  it("keeps names unique across sets, ids included", () => {
+    expect(setNameClash("permute THE last layer", "OLL", sets)).toBe("PLL");
+    expect(setNameClash("pll", "OLL", sets)).toBe("PLL");
+    expect(setNameClash("cpll", "OLL", sets)).toBe("CPLL");
+    expect(setNameClash("Permute the last layer", "PLL", sets)).toBeUndefined();
+    expect(setNameClash("OLL", "OLL", sets)).toBeUndefined();
+    expect(setNameClash("Orient the last layer", "OLL", sets)).toBeUndefined();
+    expect(setNameClash(null, "OLL", sets)).toBeUndefined();
+  });
+  it("limits name length and compares whole records", () => {
+    expect(setNameTooLong("x".repeat(61))).toBe(true);
+    expect(setNameTooLong("x".repeat(60))).toBe(false);
+    expect(sameSetRecord({ name: "A", body: "x" }, { name: "A", body: "x" })).toBe(true);
+    expect(sameSetRecord({ name: "A", body: "x" }, { name: null, body: "x" })).toBe(false);
+  });
+  it("names set pages by path, with views as a query", () => {
+    expect(setPath("PLL")).toBe("/set/PLL");
+    expect(setPath("PLL", "action=history")).toBe("/set/PLL?action=history");
   });
 });

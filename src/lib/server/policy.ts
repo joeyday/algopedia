@@ -5,7 +5,7 @@ import protectedText from "../../../config/protected-pages.txt?raw";
 import { recentWritesFrom } from "./algs";
 import { sql } from "./db";
 import { writeErrors } from "../../copy";
-import { casePath } from "../alg-url";
+import { casePath, setPath } from "../alg-url";
 import { clientIp, hashIp, type IpHashes } from "./ip";
 
 const PROTECTED = new Set(
@@ -23,6 +23,8 @@ export const editingDisabled = () => EDITING_DISABLED;
 export const isProtected = (canonical: string) => PROTECTED.has(canonical);
 /** Case pages are listed in the protected-pages file by their path, such as /set/PLL/1x2y3z4w. */
 export const isProtectedCase = (setId: string, caseId: string) => PROTECTED.has(casePath(setId, caseId));
+/** Set pages are listed by their path too, such as /set/PLL. */
+export const isProtectedSet = (setId: string) => PROTECTED.has(setPath(setId));
 
 export function editorHashes(request: Request, clientAddress: string): IpHashes {
   return hashIp(clientIp(request, clientAddress, TRUSTED_PROXY_HOPS), IP_HASH_KEY);

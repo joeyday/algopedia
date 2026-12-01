@@ -5,10 +5,13 @@ import { analysisHtml, submitActionsHtml, type AlgStatus } from "../lib/ui/analy
 import { sql } from "../lib/server/db";
 import { algExists } from "../lib/server/algs";
 import { editingDisabled } from "../lib/server/policy";
+import { setNames } from "../lib/server/set-pages";
 import { submitPage, site } from "../copy";
 
 const alg = Astro.url.searchParams.get("alg") ?? "";
 const result = alg.trim() ? await analyze(alg) : undefined;
+// Set names are few, so the page carries them all for the browser's own analysis.
+const names = Object.fromEntries(await setNames(sql));
 let actions = "";
 if (result?.ok) {
   const canonical = result.analysis.canonical;
@@ -29,7 +32,7 @@ if (result?.ok) {
     <noscript><button type="submit">{submitPage.submit}</button></noscript>
   </form>
   <section id="actions" class="submit-actions" aria-live="polite" hidden={!actions} set:html={actions}></section>
-  <section id="analysis" set:html={analysisHtml(result)}></section>
+  <section id="analysis" data-set-names={JSON.stringify(names)} set:html={analysisHtml(result, { setName: (id) => names[id] })}></section>
 </Base>
 
 <script>
@@ -39,6 +42,8 @@ if (result?.ok) {
   const input = document.querySelector<HTMLInputElement>("#alg")!;
   const out = document.querySelector<HTMLElement>("#analysis")!;
   const actions = document.querySelector<HTMLElement>("#actions")!;
+  const setNames = JSON.parse(out.dataset.setNames ?? "{}") as Record<string, string>;
+  const setName = (id: string) => setNames[id];
   const known = new Map<string, AlgStatus>(); // canonical → status, so retyping doesn't refetch
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -53,7 +58,7 @@ if (result?.ok) {
     const text = input.value;
     const result = text.trim() ? await analyze(text) : undefined;
     if (mine !== seq) return; // a newer keystroke won
-    out.innerHTML = analysisHtml(result);
+    out.innerHTML = analysisHtml(result, { setName });
     const url = new URL(location.href);
     if (text.trim()) url.searchParams.set("alg", text);
     else url.searchParams.delete("alg");

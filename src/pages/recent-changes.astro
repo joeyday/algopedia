@@ -1,15 +1,19 @@
 ---
 import Base from "../layouts/Base.astro";
-import { algPath, casePath } from "../lib/alg-url";
-import { findSet } from "../lib/server/cases";
+import { algPath, casePath, setPath } from "../lib/alg-url";
+import { setNames } from "../lib/server/set-pages";
+import { setLabel } from "../lib/set-names";
 import { recentChanges } from "../lib/server/algs";
 import { sql } from "../lib/server/db";
 import { formatTime, sizeDelta } from "../lib/ui/format";
 import { casePage, changeKinds, recentChanges as copy, site } from "../copy";
 const LIMIT = 100;
+const names = await setNames(sql);
 const rows = (await recentChanges(sql, LIMIT)).map((r) => {
   if (r.canonical !== null) return { ...r, path: (q = "") => algPath(r.canonical!, q), isAlg: true, label: r.canonical };
-  const setName = findSet(r.set_id!)?.name ?? r.set_id!;
+  // A set is shown by the name it had in this revision, or by its id.
+  if (r.case_id === null) return { ...r, path: (q = "") => setPath(r.set_id!, q), isAlg: false, label: setLabel(r.set_id!, r.name) };
+  const setName = setLabel(r.set_id!, names.get(r.set_id!));
   // A case is shown by the name it had in this revision, or by its id.
   return { ...r, path: (q = "") => casePath(r.set_id!, r.case_id!, q), isAlg: false, label: r.name ?? casePage.title(setName, r.case_id!) };
 });

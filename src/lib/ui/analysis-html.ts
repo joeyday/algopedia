@@ -11,18 +11,21 @@ export interface AnalysisHtmlOptions {
   showCanonical?: boolean | undefined;
   /** The community name of a case, when the caller knows it (the server does; the browser doesn't). */
   caseName?: ((setId: string, caseId: string) => string | undefined) | undefined;
+  /** The community name of a set; without one the set is shown by its id. */
+  setName?: ((setId: string) => string | undefined) | undefined;
 }
 
 export function analysisHtml(result: AnalyzeResult | undefined, opts: AnalysisHtmlOptions = {}): string {
   if (!result) return `<p class="hint">${copy.emptyPrompt}</p>`;
   if (!result.ok) return `<p class="error" role="alert">${esc(result.error)}</p>`;
   const a = result.analysis;
+  const setLabel = (id: string) => opts.setName?.(id) ?? id;
   const closing = a.closingRotation ? ` <span class="closing">[${esc(a.closingRotation)}]</span>` : "";
   const sets = a.sets.length
     ? `<ul class="sets">${a.sets
         .map((s) => {
           const kase = `<a href="${casePath(s.id, s.caseId)}">${esc(copy.caseLink(s.caseId, opts.caseName?.(s.id, s.caseId)))}</a>`;
-          return `<li class="set"><h3><a href="${setPath(s.id)}">${esc(s.name)}</a></h3><div class="diagram">${s.diagram}</div><p class="case">${kase}</p></li>`;
+          return `<li class="set"><h3><a href="${setPath(s.id)}">${esc(setLabel(s.id))}</a></h3><div class="diagram">${s.diagram}</div><p class="case">${kase}</p></li>`;
         })
         .join("")}</ul>`
     : `<p class="hint">${a.stm < 3 ? copy.tooShort : copy.noMatch}</p>`;
@@ -35,7 +38,7 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: AnalysisHt
     ${head}
     <dl class="facts">
       <div><dt>${copy.lengthLabel}</dt><dd>${copy.length(a.stm)}</dd></div>
-      <div><dt>${copy.setsLabel}</dt><dd>${a.sets.length ? a.sets.map((s) => esc(s.name)).join(", ") : copy.noSets}</dd></div>
+      <div><dt>${copy.setsLabel}</dt><dd>${a.sets.length ? a.sets.map((s) => esc(setLabel(s.id))).join(", ") : copy.noSets}</dd></div>
       <div><dt>${copy.analyzerLabel}</dt><dd>${copy.analyzerVersion(a.analyzerVersion)}</dd></div>
     </dl>
     ${
