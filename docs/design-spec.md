@@ -113,7 +113,7 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 ### Layer 3: set and case pages (built 2026-11-30)
 
 - `/set` lists every set, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
-- Alg pages link each set diagram to its set and to the case the alg solves.
+- Alg pages link each set diagram to its set and to the case the alg solves, and each set in the facts list's "Alg sets" row to its set page ([#41](https://github.com/joeyday/algopedia/issues/41)).
 - Set and case pages both have community names and text (see [Set names](#set-names-built-2026-11-30) and [Case names](#case-names-built-2026-11-30)).
 - Methods sit one level above sets: the home page (`/`) lists them and `/method/CFOP` shows one (see [Methods](#methods-built-2026-12-01)).
 
@@ -176,7 +176,7 @@ The case id comes from the engine; a case's names and text come from the communi
 
 - Puzzle: 3×3×3 only.
 - Alg sets: F2L, OLL, PLL and ZBLL, plus the 2-look steps EOLL, OCLL, CPLL and EPLL.
-- **Alg pages.** Each page shows the alg and which sets it belongs to (the Sets row in its facts links each one to its set page), with a diagram of its exact case state for each set, alongside the community text.
+- **Alg pages.** Each page shows the alg and which sets it belongs to, with a diagram of its exact case state for each set, alongside the community text.
 - **Set and case pages** (added 2026-11-30, beyond the original MVP): both have community names and text; case pages also have aliases.
 
 ## Content model
