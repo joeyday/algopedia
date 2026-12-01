@@ -104,7 +104,7 @@ export const setPage = {
   nameLabel: 'Name',
   nameHint: (setId: string) => `(shown wherever the set appears; without one it’s shown as ${setId}. No other set may use it)`,
   /** Field labels in diffs. */
-  diffLabels: { name: 'Name', body: 'Community text' }
+  diffLabels: { name: 'Name', body: 'Description' }
 }
 
 export const methodsIndex = {
@@ -148,7 +148,7 @@ export const methodPage = {
   moveUp: (set: string) => `Move ${set} up`,
   moveDown: (set: string) => `Move ${set} down`,
   /** Field labels in diffs. */
-  diffLabels: { name: 'Name', aliases: 'Also known as', sets: 'Alg sets', body: 'Community text' }
+  diffLabels: { name: 'Name', aliases: 'Also known as', sets: 'Alg sets', body: 'Description' }
 }
 
 export const casePage = {
@@ -181,7 +181,7 @@ export const casePage = {
   nameHint: (setName: string) => `(the one shown wherever the case appears; no other ${setName} case may use it)`,
   aliasesHint: '(other names for it, one per line)',
   /** Field labels in diffs. */
-  diffLabels: { name: 'Name', aliases: 'Also known as', body: 'Community text' },
+  diffLabels: { name: 'Name', aliases: 'Also known as', body: 'Description' },
   noName: '(no name)'
 }
 
@@ -221,7 +221,7 @@ export const algPage = {
   protectedNotice: 'This page is protected.',
 
   // Editing
-  bodyLabel: 'Community text',
+  bodyLabel: 'Description',
   bodyHint: '(Markdown; links only to YouTube and alg databases)',
   summaryLabel: 'Edit summary',
   summaryHint: '(optional)',
