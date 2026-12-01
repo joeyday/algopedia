@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { clientIp, hashIp, networkPrefix } from '../src/lib/server/ip'
 import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/server/markdown'
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
-import { sameSetRecord, setLabel, setNameClash, setNameTooLong } from '../src/lib/set-names'
+import { sameSetRecord, setLabel, setNameClash } from '../src/lib/set-names'
 import {
-  allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, parseMethodAliases, parseSetIds, sameMethodRecord
+  allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from '../src/lib/case-names'
 
@@ -94,25 +94,50 @@ describe('case names', () => {
 })
 
 describe('set names', () => {
-  const sets: Array<[string, string | null]> = [['PLL', 'Permute the last layer'], ['CPLL', null], ['OLL', null]]
+  const sets: Array<[string, { name: string | null, aliases: string[] }]> = [
+    ['PLL', { name: 'Permute the last layer', aliases: ['Last layer perms'] }],
+    ['CPLL', { name: null, aliases: [] }],
+    ['OLL', { name: null, aliases: [] }]
+  ]
+  const mine = (name: string | null, aliases: string[] = []): { name: string | null, aliases: string[] } => ({ name, aliases })
   it('shows a set by its name, or its id when it has none', () => {
     expect(setLabel('PLL', 'Permute the last layer')).toBe('Permute the last layer')
     expect(setLabel('CPLL', undefined)).toBe('CPLL')
   })
   it('keeps names unique across sets, ids included', () => {
-    expect(setNameClash('permute THE last layer', 'OLL', sets)).toBe('PLL')
-    expect(setNameClash('pll', 'OLL', sets)).toBe('PLL')
-    expect(setNameClash('cpll', 'OLL', sets)).toBe('CPLL')
-    expect(setNameClash('Permute the last layer', 'PLL', sets)).toBeUndefined()
-    expect(setNameClash('OLL', 'OLL', sets)).toBeUndefined()
-    expect(setNameClash('Orient the last layer', 'OLL', sets)).toBeUndefined()
-    expect(setNameClash(null, 'OLL', sets)).toBeUndefined()
+    expect(setNameClash(mine('permute THE last layer'), 'OLL', sets)).toEqual({ name: 'permute THE last layer', setId: 'PLL' })
+    expect(setNameClash(mine('pll'), 'OLL', sets)?.setId).toBe('PLL')
+    expect(setNameClash(mine('cpll'), 'OLL', sets)?.setId).toBe('CPLL')
+    expect(setNameClash(mine('Permute the last layer'), 'PLL', sets)).toBeUndefined()
+    expect(setNameClash(mine('OLL'), 'OLL', sets)).toBeUndefined()
+    expect(setNameClash(mine('Orient the last layer'), 'OLL', sets)).toBeUndefined()
+    expect(setNameClash(mine(null), 'OLL', sets)).toBeUndefined()
   })
-  it('limits name length and compares whole records', () => {
-    expect(setNameTooLong('x'.repeat(61))).toBe(true)
-    expect(setNameTooLong('x'.repeat(60))).toBe(false)
-    expect(sameSetRecord({ name: 'A', body: 'x' }, { name: 'A', body: 'x' })).toBe(true)
-    expect(sameSetRecord({ name: 'A', body: 'x' }, { name: null, body: 'x' })).toBe(false)
+  it('keeps aliases unique across set names, aliases and ids', () => {
+    expect(setNameClash(mine('Orient', ['permute the LAST layer']), 'OLL', sets)).toEqual({ name: 'permute the LAST layer', setId: 'PLL' })
+    expect(setNameClash(mine('Orient', ['last  layer PERMS']), 'OLL', sets)).toEqual({ name: 'last  layer PERMS', setId: 'PLL' })
+    expect(setNameClash(mine('Orient', ['cpll']), 'OLL', sets)).toEqual({ name: 'cpll', setId: 'CPLL' })
+    expect(setNameClash(mine('Orient', ['  cPLL  ']), 'OLL', sets)).toEqual({ name: '  cPLL  ', setId: 'CPLL' })
+    expect(setNameClash(mine('Orient the last layer', ['OLL']), 'OLL', sets)).toBeUndefined()
+    expect(setNameClash(mine('Last layer perms'), 'OLL', sets)?.setId).toBe('PLL')
+    expect(setNameClash(mine('Orient', ['Last layer orientation']), 'OLL', sets)).toBeUndefined()
+    expect(setNameClash(mine('Permute the last layer', ['Last layer perms']), 'PLL', sets)).toBeUndefined()
+  })
+  it('parses aliases like a case\'s and limits them', () => {
+    expect(parseAliases('A\n a \n\nName\nB  b\n', 'Name')).toEqual(['A', 'B b'])
+    expect(nameProblem({ name: null, aliases: ['A'] })).toEqual({ kind: 'aliasesWithoutName' })
+    expect(nameProblem({ name: 'N', aliases: Array.from({ length: 31 }, (_, i) => `a${i}`) })).toEqual({ kind: 'tooManyAliases' })
+    expect(nameProblem({ name: 'N', aliases: ['x'.repeat(61)] })).toEqual({ kind: 'tooLong', name: 'x'.repeat(61) })
+    expect(nameProblem({ name: 'N', aliases: ['x'.repeat(60)] })).toBeUndefined()
+  })
+  it('compares whole records', () => {
+    const r = { name: 'A', aliases: ['B'], body: 'x' }
+    expect(sameSetRecord(r, { ...r })).toBe(true)
+    expect(sameSetRecord(r, { ...r, name: null })).toBe(false)
+    expect(sameSetRecord(r, { ...r, aliases: [] })).toBe(false)
+    expect(sameSetRecord(r, { ...r, aliases: ['C'] })).toBe(false)
+    expect(sameSetRecord({ ...r, aliases: ['B', 'C'] }, { ...r, aliases: ['C', 'B'] })).toBe(false)
+    expect(sameSetRecord(r, { ...r, body: 'y' })).toBe(false)
   })
   it('names set pages by path, with views as a query', () => {
     expect(setPath('PLL')).toBe('/set/PLL')
@@ -163,5 +188,22 @@ describe('method names', () => {
     expect(sameMethodRecord(r, { ...r, setIds: ['F2L', 'OLL', 'PLL'] })).toBe(true)
     expect(sameMethodRecord(r, { ...r, setIds: ['F2L', 'PLL', 'OLL'] })).toBe(false)
     expect(sameMethodRecord(r, { ...r, aliases: [] })).toBe(false)
+  })
+})
+
+describe('methods using a set', () => {
+  const methods = [
+    { name: 'Roux', setIds: ['CMLL', 'LSE'] },
+    { name: 'Petrus', setIds: ['PLL'] },
+    { name: 'ZB', setIds: ['ZBLL'] },
+    { name: 'CFOP', setIds: ['F2L', 'OLL', 'PLL'] }
+  ]
+  it('lists the methods whose sets include it, sorted by name', () => {
+    expect(methodsUsingSet(methods, 'PLL').map((m) => m.name)).toEqual(['CFOP', 'Petrus'])
+    expect(methodsUsingSet(methods, 'LSE').map((m) => m.name)).toEqual(['Roux'])
+  })
+  it('is empty for a set no method uses', () => {
+    expect(methodsUsingSet(methods, 'COLL')).toEqual([])
+    expect(methodsUsingSet([], 'PLL')).toEqual([])
   })
 })

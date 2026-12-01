@@ -114,7 +114,7 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 
 - `/set` lists every set, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
 - Alg pages link each set diagram to its set and to the case the alg solves, and each set in the facts list's "Alg sets" row to its set page ([#41](https://github.com/joeyday/algopedia/issues/41)).
-- Set and case pages both have community names and text (see [Set names](#set-names-built-2026-11-30) and [Case names](#case-names-built-2026-11-30)).
+- Set and case pages both have community names, aliases and text (see [Set names](#set-names-built-2026-11-30) and [Case names](#case-names-built-2026-11-30)).
 - Methods sit one level above sets: the home page (`/`) lists them and `/method/CFOP` shows one (see [Methods](#methods-built-2026-12-01)).
 
 #### Methods (built 2026-12-01)
@@ -126,16 +126,16 @@ A method (CFOP, Roux, ZB…) collects the alg sets it uses ([#39](https://github
 - **Only existing sets.** The edit form lists every set, the method's own first and in order; ticking one adds it, and dragging (or the arrow buttons, from the keyboard) orders them. Without JavaScript the ticks still work, but not the reordering. A set the method needs that the site doesn't have gets created first ([#7](https://github.com/joeyday/algopedia/issues/7)).
 - **One name and any number of aliases,** like a case: CFOP is also known as Fridrich. The page is shown by its name everywhere, and lists its aliases under the heading and on the home page, which lists every method.
 - **Pages live at the name, Wikipedia style:** `/method/CFOP`, `/method/Petrus_method`. So a name is required, and every name and alias is at most 60 characters, can't contain a slash or be only dots, and is unique across methods (no method's alias can be another's name either), compared the way case names are with an underscore counting as a space. There are at most 30 aliases. Other spellings of the name redirect to the page (301). An alias redirects there too, and so does a name or alias the method used to have (302, since an alias can be dropped and another method may then take it, and then it's theirs). A redirected page says what it was reached by: "(Redirected from Fridrich)". Renaming is an edit.
-- Listing a set's methods on its page is [#40](https://github.com/joeyday/algopedia/issues/40).
+- **A set's page lists the methods that use it** ([#40](https://github.com/joeyday/algopedia/issues/40)): under the community text, in the normal view only (not edit, history or a diff), each method linked to its page by its current name, sorted by name. Only a method's current record counts, so one that dropped the set isn't listed. A set no method uses has no such section at all.
 
 #### Set names (built 2026-11-30)
 
-A set's id and definition come from the engine; its name and text come from the community ([#2](https://github.com/joeyday/algopedia/issues/2)).
+A set's id and definition come from the engine; its name, aliases and text come from the community ([#2](https://github.com/joeyday/algopedia/issues/2), [#36](https://github.com/joeyday/algopedia/issues/36)).
 
 - **Every set can be edited.** A set's first edit creates its record (a `set_pages` row).
-- **One name per set.** It's shown wherever the set appears: the sets list, the home page's methods, the set page heading, case pages, the alg page's set headings (on the submit page too, which is sent every set's name) and recent changes. Without one, pages fall back to the set id. A named set shows its id under the heading. Aliases come later ([#36](https://github.com/joeyday/algopedia/issues/36)).
-- **A name is unique across sets,** and can't be another set's id either, since an unnamed set is shown by its id. Names are cleaned and compared the way case names are, and are at most 60 characters. Writers to any set take turns (a transaction-scoped advisory lock), and a save or restore that would reuse another set's name is refused with a link to that set.
-- **Edits are atomic.** A set revision holds the whole record, name and community text, and history, diffs and restore work on all of it.
+- **One name and any number of aliases per set,** like a case: the name is shown wherever the set appears: the sets list, the home page's methods, the set page heading, case pages, the alg page's set headings (on the submit page too, which is sent every set's name) and recent changes. Without one, pages fall back to the set id. A set whose name isn't its id shows its id under the heading, and its aliases ("Also known as") follow. Aliases need a name, as a case's do, and are at most 60 characters each, at most 30 of them, cleaned and de-duplicated (including against the set's own name). Aliases don't yet feed set URLs, redirects or search.
+- **A name or alias is unique across sets:** none may match another set's name or alias, or another set's id either, since an unnamed set is shown by its id. Names are cleaned and compared the way case names are, and are at most 60 characters. Writers to any set take turns (a transaction-scoped advisory lock), and a save or restore that would reuse another set's name, alias or id is refused with a link to that set.
+- **Edits are atomic.** A set revision holds the whole record: name, aliases and community text. History, diffs and restore work on all of it, so restoring an old revision brings its aliases back, and a diff shows an aliases field when they changed.
 - Set revisions live in the same `revisions` table as alg and case revisions, so the abuse controls cover them unchanged. A set's predicate isn't editable yet ([#7](https://github.com/joeyday/algopedia/issues/7)).
 
 #### Case names (built 2026-11-30)
@@ -177,7 +177,7 @@ The case id comes from the engine; a case's names and text come from the communi
 - Puzzle: 3×3×3 only.
 - Alg sets: F2L, OLL, PLL and ZBLL, plus the 2-look steps EOLL, OCLL, CPLL and EPLL.
 - **Alg pages.** Each page shows the alg and which sets it belongs to, with a diagram of its exact case state for each set, alongside the community text.
-- **Set and case pages** (added 2026-11-30, beyond the original MVP): both have community names and text; case pages also have aliases.
+- **Set and case pages** (added 2026-11-30, beyond the original MVP): both have community names and text; both also have aliases (sets since [#36](https://github.com/joeyday/algopedia/issues/36)).
 
 ## Content model
 
@@ -230,7 +230,7 @@ Without accounts, the levers that need a known editor aren't available: revertin
   - It works like a rollback: for each page whose latest edit matches, it restores the newest revision by anyone else. A page someone else edited afterward is skipped and reported, to check by hand.
   - It reports by default and writes only with `--apply`.
   - Algs can't be deleted yet, so an alg added by the matched editor has its text blanked.
-  - Case, set and method pages roll back their whole record (name, aliases or alg sets where there are any, and text). A case or set page whose record the matched editor created goes back to no name or text. Methods can't be deleted yet, so a method the matched editor created keeps its name and has its sets and text blanked, like an alg. A rollback that would reuse a name another page has taken since is skipped and reported.
+  - Case, set and method pages roll back their whole record (name, aliases or alg sets where there are any, and text). A case or set page whose record the matched editor created goes back to no name, aliases or text. Methods can't be deleted yet, so a method the matched editor created keeps its name and has its sets and text blanked, like an alg. A rollback that would reuse a name another page has taken since is skipped and reported.
 - **Page protection** for a single page: `config/protected-pages.txt` lists protected pages, algs by canonical sequence and sets, cases and methods by path (`/set/PLL`, `/set/PLL/<case id>`, `/method/CFOP`). A method is listed by its current name, and a protected method can't be renamed. Changing it takes a deploy, and git keeps its history.
 - **A global kill switch** for all editing, as a last resort: the `EDITING_DISABLED` environment variable on the Cloud Run service. Changing it starts a new revision within a minute or so, with no build, which matters in an emergency.
 - **The link allowlist** is `config/link-allowlist.txt`. Edits with other links are rejected with a message naming them, and community text can't contain raw HTML or images.
