@@ -1,6 +1,6 @@
-// Reading and writing set pages: a set's name and community text, revised
-// together as one record. Every function takes the SQL client, so admin scripts
-// can reuse them outside Astro.
+// Reading and writing set pages: a set's name, aliases and community text,
+// revised together as one record. Every function takes the SQL client, so admin
+// scripts can reuse them outside Astro.
 import type postgres from 'postgres'
 import { ALG_SETS } from '../analyzer/sets'
 import { EMPTY_SET_RECORD, sameSetRecord, setNameClash, type SetRecord } from '../set-names'

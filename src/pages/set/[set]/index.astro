@@ -71,7 +71,7 @@ if (Astro.request.method === 'POST') {
     const summary = String(form.get('summary') ?? '').trim()
     const bad = disallowedLinks(record.body)
     const problem = nameProblem(record)
-    if (problem?.kind === 'aliasesWithoutName') error = copy.aliasesWithoutName
+    if (problem?.kind === 'aliasesWithoutName') error = writeErrors.setAliasesWithoutName
     else if (problem?.kind === 'tooManyAliases') error = writeErrors.tooManyAliases(NAME_LIMITS.aliasesMax)
     else if (problem?.kind === 'tooLong') error = writeErrors.nameTooLong(problem.name, NAME_LIMITS.nameMaxChars)
     else if (record.body.length > LIMITS.bodyMaxChars) error = writeErrors.bodyTooLong(LIMITS.bodyMaxChars)

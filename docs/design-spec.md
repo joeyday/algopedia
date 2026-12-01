@@ -130,10 +130,10 @@ A method (CFOP, Roux, ZB…) collects the alg sets it uses ([#39](https://github
 
 #### Set names (built 2026-11-30)
 
-A set's id and definition come from the engine; its name and text come from the community ([#2](https://github.com/joeyday/algopedia/issues/2)).
+A set's id and definition come from the engine; its name, aliases and text come from the community ([#2](https://github.com/joeyday/algopedia/issues/2), [#36](https://github.com/joeyday/algopedia/issues/36)).
 
 - **Every set can be edited.** A set's first edit creates its record (a `set_pages` row).
-- **One name and any number of aliases per set,** like a case: the name is shown wherever the set appears: the sets list, the home page's methods, the set page heading, case pages, the alg page's set headings (on the submit page too, which is sent every set's name) and recent changes. Without one, pages fall back to the set id. A named set shows its id under the heading, and its aliases ("Also known as") under that. Aliases need a name, as a case's do, and are at most 60 characters each, at most 30 of them, cleaned and de-duplicated (including against the set's own name). Aliases don't yet feed set URLs, redirects or search.
+- **One name and any number of aliases per set,** like a case: the name is shown wherever the set appears: the sets list, the home page's methods, the set page heading, case pages, the alg page's set headings (on the submit page too, which is sent every set's name) and recent changes. Without one, pages fall back to the set id. A set whose name isn't its id shows its id under the heading, and its aliases ("Also known as") follow. Aliases need a name, as a case's do, and are at most 60 characters each, at most 30 of them, cleaned and de-duplicated (including against the set's own name). Aliases don't yet feed set URLs, redirects or search.
 - **A name or alias is unique across sets:** none may match another set's name or alias, or another set's id either, since an unnamed set is shown by its id. Names are cleaned and compared the way case names are, and are at most 60 characters. Writers to any set take turns (a transaction-scoped advisory lock), and a save or restore that would reuse another set's name, alias or id is refused with a link to that set.
 - **Edits are atomic.** A set revision holds the whole record: name, aliases and community text. History, diffs and restore work on all of it, so restoring an old revision brings its aliases back, and a diff shows an aliases field when they changed.
 - Set revisions live in the same `revisions` table as alg and case revisions, so the abuse controls cover them unchanged. A set's predicate isn't editable yet ([#7](https://github.com/joeyday/algopedia/issues/7)).
@@ -177,7 +177,7 @@ The case id comes from the engine; a case's names and text come from the communi
 - Puzzle: 3×3×3 only.
 - Alg sets: F2L, OLL, PLL and ZBLL, plus the 2-look steps EOLL, OCLL, CPLL and EPLL.
 - **Alg pages.** Each page shows the alg and which sets it belongs to, with a diagram of its exact case state for each set, alongside the community text.
-- **Set and case pages** (added 2026-11-30, beyond the original MVP): both have community names and text; both also have aliases (sets since #36).
+- **Set and case pages** (added 2026-11-30, beyond the original MVP): both have community names and text; both also have aliases (sets since [#36](https://github.com/joeyday/algopedia/issues/36)).
 
 ## Content model
 

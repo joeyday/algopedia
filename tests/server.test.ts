@@ -117,6 +117,8 @@ describe('set names', () => {
     expect(setNameClash(mine('Orient', ['permute the LAST layer']), 'OLL', sets)).toEqual({ name: 'permute the LAST layer', setId: 'PLL' })
     expect(setNameClash(mine('Orient', ['last  layer PERMS']), 'OLL', sets)).toEqual({ name: 'last  layer PERMS', setId: 'PLL' })
     expect(setNameClash(mine('Orient', ['cpll']), 'OLL', sets)).toEqual({ name: 'cpll', setId: 'CPLL' })
+    expect(setNameClash(mine('Orient', ['  cPLL  ']), 'OLL', sets)).toEqual({ name: '  cPLL  ', setId: 'CPLL' })
+    expect(setNameClash(mine('Orient the last layer', ['OLL']), 'OLL', sets)).toBeUndefined()
     expect(setNameClash(mine('Last layer perms'), 'OLL', sets)?.setId).toBe('PLL')
     expect(setNameClash(mine('Orient', ['Last layer orientation']), 'OLL', sets)).toBeUndefined()
     expect(setNameClash(mine('Permute the last layer', ['Last layer perms']), 'PLL', sets)).toBeUndefined()
@@ -134,6 +136,8 @@ describe('set names', () => {
     expect(sameSetRecord(r, { ...r, name: null })).toBe(false)
     expect(sameSetRecord(r, { ...r, aliases: [] })).toBe(false)
     expect(sameSetRecord(r, { ...r, aliases: ['C'] })).toBe(false)
+    expect(sameSetRecord({ ...r, aliases: ['B', 'C'] }, { ...r, aliases: ['C', 'B'] })).toBe(false)
+    expect(sameSetRecord(r, { ...r, body: 'y' })).toBe(false)
   })
   it('names set pages by path, with views as a query', () => {
     expect(setPath('PLL')).toBe('/set/PLL')
