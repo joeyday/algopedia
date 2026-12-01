@@ -1,35 +1,79 @@
 ---
+// The home page: every method, by name, with the alg sets each uses.
+// ?action=create is the form for a new method (?name=… fills in its name, as
+// from a method page that doesn't exist yet).
 import Base from '../layouts/Base.astro'
-import { ALG_SETS } from '../lib/analyzer/sets'
-import { enumerateCases } from '../lib/analyzer/cases'
+import MethodForm from '../components/MethodForm.astro'
 import { setPath } from '../lib/alg-url'
-import { sql } from '../lib/server/db'
-import { algCountsBySet } from '../lib/server/sets'
-import { setNames } from '../lib/server/set-pages'
+import { cleanName } from '../lib/case-names'
 import { setLabel } from '../lib/set-names'
-import { setDescriptions, setsIndex as copy, SITE_NAME } from '../copy'
+import { methodPath, type MethodRecord } from '../lib/method-names'
+import { sql } from '../lib/server/db'
+import { purgeOldIpHashes } from '../lib/server/algs'
+import { setNames } from '../lib/server/set-pages'
+import { currentMethods, saveMethodRevision } from '../lib/server/methods'
+import { methodFormError, methodRefusal, readMethodForm } from '../lib/server/method-form'
+import { editingDisabled, editorHashes, writeRefusal } from '../lib/server/policy'
+import { methodsIndex as copy, site, SITE_NAME } from '../copy'
 
-const counts = await algCountsBySet(sql)
+const canEdit = !editingDisabled()
+let error: string | undefined
+let errorHtml: string | undefined // only for messages built from escaped community text
+let draft: { record: MethodRecord, summary: string } | undefined
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  draft = readMethodForm(form)
+  const editor = editorHashes(Astro.request, Astro.clientAddress)
+  error = (await writeRefusal(editor, 'create')) ?? methodFormError(draft.record, draft.summary)
+  if (error === undefined) {
+    const r = await saveMethodRevision(sql, { baseRevisionId: 0, record: draft.record, summary: draft.summary, kind: 'create', editor })
+    if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(methodPath(draft.record.name), 303) }
+    const refusal = methodRefusal(r, false)
+    error = refusal.error
+    errorHtml = refusal.errorHtml
+  }
+  Astro.response.status = 400
+}
+
+const creating = canEdit && (Astro.url.searchParams.get('action') === 'create' || draft !== undefined)
+const methods = creating ? [] : await currentMethods(sql)
 const names = await setNames(sql)
+const label = (id: string): string => setLabel(id, names.get(id))
+const record: MethodRecord = draft?.record ?? { name: cleanName(Astro.url.searchParams.get('name') ?? ''), aliases: [], setIds: [], body: '' }
 ---
-<Base title={SITE_NAME}>
-  <h1>{copy.heading}</h1>
-  <p class="lede">{copy.intro}</p>
-  <ul class="set-list">
-    {ALG_SETS.map((s) => (
-      <li>
-        <h2><a href={setPath(s.id)}>{setLabel(s.id, names.get(s.id))}</a></h2>
-        <p>{setDescriptions[s.id]}</p>
-        <p class="hint">{copy.caseCount(enumerateCases(s.id)?.cases.length ?? null)} · {copy.algCount(counts.get(s.id) ?? 0)}</p>
-      </li>
-    ))}
-  </ul>
+<Base title={creating ? site.pageTitle(copy.titleCreate) : SITE_NAME}>
+  <h1>{creating ? copy.createHeading : copy.heading}</h1>
+  {error !== undefined && <p class="error" role="alert">{error}</p>}
+  {errorHtml !== undefined && <p class="error" role="alert" set:html={errorHtml}></p>}
+  {creating ? (
+    <MethodForm intent="create" record={record} summary={draft?.summary ?? ''} baseRevisionId={0} setNames={names} cancelUrl="/" />
+  ) : (
+    <>
+      <p class="lede">{copy.intro}</p>
+      {canEdit && <p><a class="button" href="/?action=create">{copy.create}</a></p>}
+      {methods.length === 0 ? <p class="hint">{copy.empty}</p> : (
+        <ul class="method-list">
+          {methods.map((m) => (
+            <li>
+              <h2><a href={methodPath(m.name)}>{m.name}</a></h2>
+              {m.aliases.length > 0 && <p class="aliases">{copy.aliases(m.aliases.join(', '))}</p>}
+              <p class="hint">
+                {m.setIds.length === 0 ? copy.noSets : m.setIds.map((id, i) => <>{i > 0 && ' → '}<a href={setPath(id)}>{label(id)}</a></>)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )}
 </Base>
 
 <style>
   .lede { color: var(--muted); max-width: 65ch; }
-  .set-list { list-style: none; padding: 0; margin: 24px 0 0; }
-  .set-list li { padding: 12px 0; border-bottom: 1px solid var(--border); }
-  .set-list h2 { font: 600 20px var(--serif); margin: 0 0 4px; }
-  .set-list p { margin: 0 0 4px; max-width: 65ch; }
+  .method-list { list-style: none; padding: 0; margin: 24px 0 0; }
+  .method-list li { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .method-list h2 { font: 600 20px var(--serif); margin: 0 0 4px; overflow-wrap: anywhere; }
+  .method-list p { margin: 0; }
+  .method-list .aliases { margin: 0 0 4px; overflow-wrap: anywhere; }
 </style>

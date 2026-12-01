@@ -121,7 +121,7 @@ const from = action === 'view' ? q.get('from') : null
 const title = method === undefined
   ? copy.notFound
   : editView ? copy.titleEditing(method.name) : action === 'history' ? copy.titleHistory(method.name) : method.name
-const createUrl = editingDisabled() || requested === undefined || requested === '' ? null : `/method?action=create&name=${encodeURIComponent(requested)}`
+const createUrl = editingDisabled() || requested === undefined || requested === '' ? null : `/?action=create&name=${encodeURIComponent(requested)}`
 ---
 <Base title={site.pageTitle(title)}>
   {method === undefined || shown === undefined ? (

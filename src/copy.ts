@@ -11,7 +11,7 @@ export const site = {
   description: 'A wiki of twisty-puzzle algorithms.',
   pageTitle: (page: string) => `${page} · ${SITE_NAME}`,
   nav: {
-    methods: 'Methods',
+    allSets: 'All alg sets',
     submit: 'Submit an algorithm',
     recentChanges: 'Recent changes',
     privacy: 'Privacy',

@@ -104,19 +104,19 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 
 ### Layer 3: set and case pages (built 2026-11-30)
 
-- `/` (the home page) lists every set; `/set` redirects there, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
+- `/set` lists every set, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
 - Alg pages link each set diagram to its set and to the case the alg solves.
 - Set and case pages both have community names and text (see [Set names](#set-names-built-2026-11-30) and [Case names](#case-names-built-2026-11-30)).
-- Methods sit one level above sets: `/method` lists them and `/method/CFOP` shows one (see [Methods](#methods-built-2026-12-01)).
+- Methods sit one level above sets: the home page (`/`) lists them and `/method/CFOP` shows one (see [Methods](#methods-built-2026-12-01)).
 
 #### Methods (built 2026-12-01)
 
 A method (CFOP, Roux, ZB…) collects the alg sets it uses ([#39](https://github.com/joeyday/algopedia/issues/39)). Algopedia is about algs, not full solutions, so a method doesn't model its steps: intuitive steps and how the method fits together go in its community text.
 
-- **Anybody can create or edit one.** Unlike sets and cases, a method doesn't come from the engine. `/method?action=create` makes one, writing its first revision ('create') with its `methods` row; a page for a method that doesn't exist offers to create it.
+- **Anybody can create or edit one.** Unlike sets and cases, a method doesn't come from the engine. `/?action=create` makes one (`/method` redirects to the home page, keeping its query), writing its first revision ('create') with its `methods` row; a page for a method that doesn't exist offers to create it.
 - **A method revision is the whole record:** its name and aliases, the ids of the alg sets it uses in order, and its community text. History, diffs and restore work on all of it, as for sets and cases.
 - **Only existing sets.** The edit form lists every set, the method's own first and in order; ticking one adds it, and dragging (or the arrow buttons, from the keyboard) orders them. Without JavaScript the ticks still work, but not the reordering. A set the method needs that the site doesn't have gets created first ([#7](https://github.com/joeyday/algopedia/issues/7)).
-- **One name and any number of aliases,** like a case: CFOP is also known as Fridrich. The page is shown by its name everywhere, and lists its aliases under the heading and on `/method`.
+- **One name and any number of aliases,** like a case: CFOP is also known as Fridrich. The page is shown by its name everywhere, and lists its aliases under the heading and on the home page, which lists every method.
 - **Pages live at the name, Wikipedia style:** `/method/CFOP`, `/method/Petrus_method`. So a name is required, and every name and alias is at most 60 characters, can't contain a slash or be only dots, and is unique across methods (no method's alias can be another's name either), compared the way case names are with an underscore counting as a space. There are at most 30 aliases. Other spellings of the name redirect to the page (301). An alias redirects there too, and so does a name or alias the method used to have (302, since an alias can be dropped and another method may then take it, and then it's theirs). A redirected page says what it was reached by: "(Redirected from Fridrich)". Renaming is an edit.
 - Listing a set's methods on its page is [#40](https://github.com/joeyday/algopedia/issues/40).
 
@@ -125,7 +125,7 @@ A method (CFOP, Roux, ZB…) collects the alg sets it uses ([#39](https://github
 A set's id and definition come from the engine; its name and text come from the community ([#2](https://github.com/joeyday/algopedia/issues/2)).
 
 - **Every set can be edited.** A set's first edit creates its record (a `set_pages` row).
-- **One name per set.** It's shown wherever the set appears: the home page, the set page heading, case pages, the alg page's set headings (on the submit page too, which is sent every set's name) and recent changes. Without one, pages fall back to the set id. A named set shows its id under the heading. Aliases come later ([#36](https://github.com/joeyday/algopedia/issues/36)).
+- **One name per set.** It's shown wherever the set appears: the sets list, the home page's methods, the set page heading, case pages, the alg page's set headings (on the submit page too, which is sent every set's name) and recent changes. Without one, pages fall back to the set id. A named set shows its id under the heading. Aliases come later ([#36](https://github.com/joeyday/algopedia/issues/36)).
 - **A name is unique across sets,** and can't be another set's id either, since an unnamed set is shown by its id. Names are cleaned and compared the way case names are, and are at most 60 characters. Writers to any set take turns (a transaction-scoped advisory lock), and a save or restore that would reuse another set's name is refused with a link to that set.
 - **Edits are atomic.** A set revision holds the whole record, name and community text, and history, diffs and restore work on all of it.
 - Set revisions live in the same `revisions` table as alg and case revisions, so the abuse controls cover them unchanged. A set's predicate isn't editable yet ([#7](https://github.com/joeyday/algopedia/issues/7)).
