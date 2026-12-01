@@ -3,7 +3,7 @@
 // it orients or permutes, never which case it solves.
 import type { CubeState, OrbitState } from './types'
 
-export type AlgSetId = 'F2L' | 'OLL' | 'EOLL' | 'OCLL' | 'PLL' | 'CPLL' | 'EPLL' | 'ZBLL' | 'COLL' | 'CMLL'
+export type AlgSetId = 'F2L' | 'ZBLS' | 'OLL' | 'EOLL' | 'OCLL' | 'PLL' | 'CPLL' | 'EPLL' | 'ZBLL' | 'COLL' | 'CMLL'
 
 /** How a diagram treats a piece, chosen by the piece's identity (home slot). */
 export type PieceMask = 'regular' | 'dim' | 'top-only'
@@ -16,6 +16,11 @@ export interface AlgSetDefinition {
   matches: (net: CubeState) => boolean
   view: 'full' | 'last-layer'
   mask: Mask
+  /**
+   * The states its cases are enumerated over: the last layer, or the last
+   * slot (FR) plus the last layer. Null when there are too many to list.
+   */
+  space: 'last-layer' | 'last-slot' | null
 }
 
 // Slot numbers follow cubing.js's 3×3×3: edges UF UR UB UL DF DR DB DL FR FL BR BL,
@@ -25,6 +30,9 @@ const CROSS_EDGES = [4, 5, 6, 7]
 // Edges in Roux’s left and right 1×2×3 blocks: DR DL FR FL BR BL.
 const BLOCK_EDGES = [5, 7, 8, 9, 10, 11]
 const E_EDGES = [8, 9, 10, 11]
+// The front-right slot, where last-slot sets insert their pair.
+const FR_EDGE = 8
+const FR_CORNER = 4
 const U_CORNERS = [0, 1, 2, 3]
 const D_CORNERS = [4, 5, 6, 7]
 
@@ -54,13 +62,30 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
       allPreserved(n.EDGES, CROSS_EDGES) &&
       (anyDisturbed(n.EDGES, E_EDGES) || anyDisturbed(n.CORNERS, D_CORNERS)),
     view: 'full',
+    space: null,
     mask: (orbit, piece) => (isUPiece(orbit, piece) ? 'dim' : 'regular')
+  },
+  {
+    // Insert the FR pair while orienting the U-layer edges. Preserves the cross
+    // and the other three slots; the U layer is unrestricted. Every last-slot
+    // F2L alg for FR is a ZBLS, of the case whose edges it happens to orient.
+    id: 'ZBLS',
+    name: 'ZBLS',
+    matches: (n) =>
+      allPreserved(n.EDGES, [...CROSS_EDGES, ...E_EDGES.filter((e) => e !== FR_EDGE)]) &&
+      allPreserved(n.CORNERS, D_CORNERS.filter((c) => c !== FR_CORNER)) &&
+      (!preserved(n.EDGES, FR_EDGE) || !preserved(n.CORNERS, FR_CORNER)),
+    view: 'full',
+    space: 'last-slot',
+    // U corners don't matter, and U edges only for their orientation.
+    mask: (orbit, piece) => (!isUPiece(orbit, piece) ? 'regular' : orbit === 'EDGES' ? 'top-only' : 'dim')
   },
   {
     id: 'OLL',
     name: 'OLL',
     matches: (n) => outsideUPreserved(n) && uOrientationChanged(n),
     view: 'last-layer',
+    space: 'last-layer',
     mask: () => 'top-only'
   },
   {
@@ -69,6 +94,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     name: 'EOLL',
     matches: (n) => outsideUPreserved(n) && eoChanged(n),
     view: 'last-layer',
+    space: 'last-layer',
     mask: (orbit) => (orbit === 'EDGES' ? 'top-only' : 'dim')
   },
   {
@@ -77,6 +103,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     name: 'OCLL',
     matches: (n) => outsideUPreserved(n) && !eoChanged(n) && coChanged(n),
     view: 'last-layer',
+    space: 'last-layer',
     mask: () => 'top-only'
   },
   {
@@ -84,6 +111,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     name: 'PLL',
     matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && uPermutationChanged(n),
     view: 'last-layer',
+    space: 'last-layer',
     mask: () => 'regular'
   },
   {
@@ -92,6 +120,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     name: 'CPLL',
     matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && cpChanged(n),
     view: 'last-layer',
+    space: 'last-layer',
     mask: (orbit) => (orbit === 'EDGES' ? 'top-only' : 'regular')
   },
   {
@@ -100,6 +129,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     name: 'EPLL',
     matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && !cpChanged(n) && epChanged(n),
     view: 'last-layer',
+    space: 'last-layer',
     mask: () => 'regular'
   },
   {
@@ -108,6 +138,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     name: 'ZBLL',
     matches: (n) => outsideUPreserved(n) && !eoChanged(n) && uPermutationChanged(n),
     view: 'last-layer',
+    space: 'last-layer',
     mask: () => 'regular'
   },
   {
@@ -116,6 +147,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     name: 'COLL',
     matches: (n) => outsideUPreserved(n) && !eoChanged(n) && (coChanged(n) || cpChanged(n)),
     view: 'last-layer',
+    space: 'last-layer',
     mask: (orbit) => (orbit === 'EDGES' ? 'top-only' : 'regular')
   },
   {
@@ -127,6 +159,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
       allPreserved(n.CORNERS, D_CORNERS) &&
       (coChanged(n) || cpChanged(n)),
     view: 'last-layer',
+    space: 'last-layer',
     mask: (orbit) => (orbit === 'EDGES' ? 'dim' : 'regular')
   }
 ]

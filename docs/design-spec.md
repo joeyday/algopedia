@@ -38,6 +38,12 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
   - It orients or permutes at least one corner or edge in the first two layers.
   - The U layer can end up in any state.
   - It is one set, not one per slot. An alg may affect several slots, and which slots it affects is derived information, like the case it solves.
+- **ZBLS (decided 2026-12-01):** insert the last F2L pair while orienting the U-layer edges.
+  - The net effect preserves the cross and the FL, BL and BR slots.
+  - It orients or permutes the FR corner or edge.
+  - The U layer can end up in any state.
+  - It is the FR slot only, as ZBLS is usually taught. An alg for another slot (`y R U R′ [y′]`, say) is still an F2L but not a ZBLS, since a `y` isn't an AUF.
+  - Edge orientation isn't in the predicate, because an alg's case state is whatever it solves: every last-slot F2L alg for FR is a ZBLS, for the case whose edges it happens to orient, just as every PLL is a ZBLL. The mask is what tells cases apart by edge orientation.
 - **OLL:**
   - The net effect fixes everything outside the U layer.
   - It changes the orientation of at least one U-layer piece.
@@ -75,6 +81,7 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 - **Minimum length (decided 2026-11-29).** An alg shorter than three moves is never a member of any alg set. Moves are counted in the slice turn metric (STM), after cancelling moves are simplified away, and rotations don't count. So `U2 U2 U` counts as one move, `M2 U2` as two, and `y R U R′ [y′]` as three. Such algs are still allowed on the site; they just match no set. The shortest real F2L algs are three-move triggers such as `R U R′`, and one- and two-move sequences only come up in intuitive steps like the cross or Roux blocks.
 - **One diagram per matching set.** For each set the alg belongs to, render a diagram of **this alg's exact case state**, masked for that set:
   - F2L: the cross and slots, with the U layer greyed out.
+  - ZBLS: the cross and slots, plus the orientation of U-layer edges; U-layer corners are greyed out.
   - OLL and OCLL: last-layer orientation only.
   - EOLL: the orientation of last-layer edges only; last-layer corners are greyed out.
   - PLL, EPLL and ZBLL: last-layer colors.
@@ -98,6 +105,7 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 - **The case id** is a short hash (cyrb53, 8 base-36 characters) of the set id and the key. It is derived, not assigned, so it is the same everywhere and stays put as long as the set's mask doesn't change. Changing a mask, or how the masked view is written, changes the ids.
 - **Canonical diagram.** The AUF variant whose masked view sorts first. It is deterministic but arbitrary: a T-perm's headlights may not face the way a given tutorial draws them. Choosing nicer canonical angles is open.
 - **Enumerating cases.** Every last-layer set's cases are listed by enumerating all 62,208 last-layer states, grouping them by AUF, and keeping the groups where any state passes the set's predicate. This reproduces the known counts, which is the check the [case-division issue](https://github.com/joeyday/algopedia/issues/8) asked for: OLL 57, PLL 21, ZBLL 493 (472 plus the 21 PLLs), COLL and CMLL 42, OCLL 7, EPLL 4, EOLL 3 and CPLL 2. It takes about half a second for all of them, once per server process.
+- **Enumerating ZBLS (added 2026-12-01).** Its states have the cross and three slots solved, with the FR pair anywhere in the U layer or its slot: over nine million of them. But its mask hides U-layer corners and U-edge permutation, so only 1,200 distinct pictures exist (where the FR edge and corner are and how they're turned, and how each U edge is oriented), and each stands for the same 7,776 full states. Enumerating those 1,200 gives 302 cases, the known ZBLS count, and a skip of 1/1193. A state with the pair solved but edges unoriented is neither a case nor the skip: ZBLS has nothing to do there.
 - **Probabilities** come from the same enumeration: a case's states divided by the step's states (every case plus the skip). H-perm comes out at 1/72, and the OLL skip at 1/216.
 - **F2L isn't enumerated.** Its cases are listed only as algs for them are added. Different slots are different cases, since a `y` isn't an AUF.
 - **Every member solves a case.** Because membership allows for AUF (see Layer 1), an alg in a set always has a case there.

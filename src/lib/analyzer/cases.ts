@@ -146,7 +146,7 @@ export interface CaseInfo {
   id: string
   key: string
   representative: CubeState
-  /** Last-layer states in this case. */
+  /** States in this case: last-layer states, or last-slot and last-layer states. */
   states: number
   /** Chance of this case, given you're at this step: states / (states of every case + the skip). */
   probability: number
@@ -155,7 +155,7 @@ export interface CaseInfo {
 export interface SetCases {
   setId: AlgSetId
   cases: CaseInfo[]
-  /** Last-layer states at this step: every case's states plus the skip's. */
+  /** States at this step: every case's states plus the skip's. */
   total: number
   /** Chance the step is already solved, up to AUF. */
   skipProbability: number
@@ -223,23 +223,70 @@ function lastLayerOrbits (): Orbit16[] {
   return llOrbits
 }
 
+// The FR slot and the U-layer slots its pair can sit in.
+const LS_EDGE_SLOTS = [0, 1, 2, 3, 8]
+const LS_CORNER_SLOTS = [0, 1, 2, 3, 4]
+/** Full states behind each last-slot state below: U edge order, U corner order and twist, halved for parity. */
+const LS_HIDDEN_STATES = (24 * 24 * 27) / 2
+
+/**
+ * One state for each way the FR pair and the U edges' orientation can look
+ * with the cross and three slots solved: 1,200 of them. U corners and U edge
+ * permutation are filled in arbitrarily (but legally), so this only suits a
+ * set whose mask and predicate ignore them, like ZBLS. Each stands for
+ * LS_HIDDEN_STATES full states.
+ */
+function * lastSlotStates (): Generator<CubeState> {
+  for (const edgeSlot of LS_EDGE_SLOTS) {
+    for (const eo of orientations(5, 2)) {
+      for (const cornerSlot of LS_CORNER_SLOTS) {
+        for (let twist = 0; twist < 3; twist++) {
+          const edges = { pieces: [...IDENTITY.EDGES.pieces], orientation: Array<number>(12).fill(0) }
+          const uEdges = [0, 1, 2, 3]
+          LS_EDGE_SLOTS.forEach((slot, i) => {
+            edges.pieces[slot] = slot === edgeSlot ? 8 : at(uEdges, 0)
+            if (slot !== edgeSlot) uEdges.shift()
+            edges.orientation[slot] = at(eo, i)
+          })
+          const corners = { pieces: [...IDENTITY.CORNERS.pieces], orientation: Array<number>(8).fill(0) }
+          const uSlots = LS_CORNER_SLOTS.filter((slot) => slot !== cornerSlot)
+          corners.pieces[cornerSlot] = 4
+          corners.orientation[cornerSlot] = twist
+          uSlots.forEach((slot, i) => { corners.pieces[slot] = i })
+          corners.orientation[at(uSlots, 0)] = (3 - twist) % 3
+          if (parity(edges.pieces) !== parity(corners.pieces)) {
+            [corners.pieces[at(uSlots, 0)], corners.pieces[at(uSlots, 1)]] = [at(corners.pieces, at(uSlots, 1)), at(corners.pieces, at(uSlots, 0))]
+          }
+          yield { EDGES: edges, CORNERS: corners, CENTERS: IDENTITY.CENTERS }
+        }
+      }
+    }
+  }
+}
+
+let lsOrbits: Orbit16[] | undefined
+function lastSlotOrbits (): Orbit16[] {
+  lsOrbits ??= [...lastSlotStates()].map((s) => ({ variants: aufVariants(s), size: LS_HIDDEN_STATES }))
+  return lsOrbits
+}
+
 const setCaseCache = new Map<AlgSetId, SetCases>()
 
 /**
- * Every case of a set whose cases all live in the last layer, worked out from
- * the set's predicate and mask alone. A case belongs to the set when any of its
- * states does. F2L returns null: its states are too many to list, so its cases
- * appear only once someone adds an alg for them.
+ * Every case of a set whose cases all live in the last layer, or the last slot
+ * and last layer, worked out from the set's predicate and mask alone. A case
+ * belongs to the set when any of its states does. F2L returns null: its states
+ * are too many to list, so its cases appear only once someone adds an alg for them.
  */
 export function enumerateCases (setId: AlgSetId): SetCases | null {
   const set = ALG_SETS.find((s) => s.id === setId)
-  if (set?.view !== 'last-layer') return null
+  if (set?.space == null) return null
   const cached = setCaseCache.get(setId)
   if (cached != null) return cached
 
   const skip = solvedKey(set)
   const byKey = new Map<string, { representative: CubeState, states: number, member: boolean }>()
-  for (const o of lastLayerOrbits()) {
+  for (const o of set.space === 'last-layer' ? lastLayerOrbits() : lastSlotOrbits()) {
     const { key, representative } = caseKeyFromVariants(o.variants, set.mask)
     const member = matchesUpToAuf(set, o.variants)
     const entry = byKey.get(key)

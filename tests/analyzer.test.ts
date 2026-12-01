@@ -79,9 +79,11 @@ describe('move count', () => {
 
 describe('alg sets', () => {
   it.each([
-    ["R U R'", ['F2L']],
-    ["y R U R'", ['F2L']],
-    ["U R U' R'", ['F2L']],
+    ["R U R'", ['F2L', 'ZBLS']],
+    ["y R U R'", ['F2L']], // a different slot: ZBLS is FR only
+    ["U R U' R'", ['F2L', 'ZBLS']],
+    ["R' F R F'", ['F2L', 'ZBLS']], // inserts the FR pair while flipping two U edges
+    ["R U R' L' U' L", ['F2L']], // two slots
     ["R U R' U R U2 R'", ['OLL', 'OCLL', 'ZBLL', 'COLL', 'CMLL']], // Sune
     ["F R U R' U' F'", ['OLL', 'EOLL', 'CMLL']],
     ["R U2 R2 U' R2 U' R2 U2 R", ['OLL', 'OCLL', 'ZBLL', 'COLL', 'CMLL']], // Pi: also permutes, so a ZBLL too
@@ -117,7 +119,7 @@ describe('alg sets', () => {
   })
 
   it('lists sets in display order', () => {
-    expect(ALG_SETS.map((s) => s.id)).toEqual(['F2L', 'OLL', 'EOLL', 'OCLL', 'PLL', 'CPLL', 'EPLL', 'ZBLL', 'COLL', 'CMLL'])
+    expect(ALG_SETS.map((s) => s.id)).toEqual(['F2L', 'ZBLS', 'OLL', 'EOLL', 'OCLL', 'PLL', 'CPLL', 'EPLL', 'ZBLL', 'COLL', 'CMLL'])
   })
 })
 
@@ -216,7 +218,8 @@ describe('cases', () => {
     ['EPLL', 4, '1/12'],
     ['ZBLL', 493, '1/1944'], // 472 ZBLL cases plus the 21 PLLs
     ['COLL', 42, '1/162'],
-    ['CMLL', 42, '1/162']
+    ['CMLL', 42, '1/162'],
+    ['ZBLS', 302, '1/1193'] // 41 F2L cases, each with its edge orientations
   ] as const)('%s has %i cases and skips %s of the time', (id, count, skip) => {
     const r = defined(enumerateCases(id))
     expect(r.cases.length).toBe(count)
@@ -245,6 +248,14 @@ describe('cases', () => {
     expect(await caseOf(sune, 'OLL')).not.toBe(await caseOf(antiSune, 'OLL'))
     expect(await caseOf(sune, 'OLL')).toBe(await caseOf(ySune, 'OLL')) // a y is an AUF for OLL
     expect(await caseOf("R U R'", 'F2L')).not.toBe(await caseOf("y R U R' [y']", 'F2L')) // different slot
+    expect(await caseOf("R U R'", 'ZBLS')).toBe(await caseOf("U R U R'", 'ZBLS')) // a pre-AUF moves the pair
+  })
+
+  it('tells ZBLS cases apart by edge orientation alone', async () => {
+    // Same F2L case, different U edges to orient; and a U-perm afterward changes nothing ZBLS sees.
+    expect(await caseOf("R U R'", 'F2L')).toBe(await caseOf("R U R' F R U R' U' F'", 'F2L'))
+    expect(await caseOf("R U R'", 'ZBLS')).not.toBe(await caseOf("R U R' F R U R' U' F'", 'ZBLS'))
+    expect(await caseOf("R U R'", 'ZBLS')).toBe(await caseOf("R U R' R2 U R U R' U' R' U' R' U R'", 'ZBLS'))
   })
 
   it('gives Sune the same COLL and OLL case whatever the edges do', async () => {

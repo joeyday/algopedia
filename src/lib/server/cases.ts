@@ -1,5 +1,5 @@
-// The cases shown on set and case pages: every case of a last-layer set, or,
-// for F2L, the cases that algs on the site solve.
+// The cases shown on set and case pages: every case of a set the analyzer can
+// enumerate, or, for F2L, the cases that algs on the site solve.
 import { ALG_SETS, type AlgSetDefinition } from '../analyzer/sets'
 import { aufVariants, caseKeyFromVariants, enumerateCases } from '../analyzer/cases'
 import { renderDiagram } from '../analyzer/diagram'
