@@ -85,7 +85,7 @@ for (const { case_page_id: casePageId, set_id: setId, case_id: caseId } of caseP
   if (latest === undefined || !matches(latest)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue }
   const good = revs.find((r) => !matches(r))
   const record: CaseRecord = (good != null) ? { name: good.name, aliases: good.aliases, body: good.body } : EMPTY_CASE_RECORD
-  const target = (good != null) ? `revision ${good.id}` : 'no name or text (the matched edits made its record)'
+  const target = (good != null) ? `revision ${good.id}` : 'no name, aliases or text (the matched edits made its record)'
   if (sameRecord(record, latest)) { console.log(`same   ${page}: already matches ${target}`); continue }
   if (a.apply) {
     const r = await saveCaseRevision(sql, {
@@ -107,16 +107,16 @@ for (const { case_page_id: casePageId, set_id: setId, case_id: caseId } of caseP
   console.log(`${a.apply ? 'revert' : 'would revert'} ${page} → ${target}`)
   reverted++
 }
-// Set pages restore their whole record too: name and text.
+// Set pages restore their whole record too: name, aliases and text.
 for (const { set_page_id: setPageId, set_id: setId } of setPages) {
   const page = `set ${setId}`
   const revs = await sql<Array<Rev & SetRecord>>`
-    select id, body, name, ip_hash, ip_prefix_hash, created_at from revisions where set_page_id = ${setPageId} order by id desc`
+    select id, body, name, aliases, ip_hash, ip_prefix_hash, created_at from revisions where set_page_id = ${setPageId} order by id desc`
   const [latest] = revs
   if (latest === undefined || !matches(latest)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue }
   const good = revs.find((r) => !matches(r))
-  const record: SetRecord = (good != null) ? { name: good.name, body: good.body } : EMPTY_SET_RECORD
-  const target = (good != null) ? `revision ${good.id}` : 'no name or text (the matched edits made its record)'
+  const record: SetRecord = (good != null) ? { name: good.name, aliases: good.aliases, body: good.body } : EMPTY_SET_RECORD
+  const target = (good != null) ? `revision ${good.id}` : 'no name, aliases or text (the matched edits made its record)'
   if (sameSetRecord(record, latest)) { console.log(`same   ${page}: already matches ${target}`); continue }
   if (a.apply) {
     const r = await saveSetRevision(sql, {
