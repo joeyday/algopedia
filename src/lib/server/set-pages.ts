@@ -8,6 +8,8 @@ import type { EditorHashes } from './algs'
 import { onlyRow } from './pg'
 import { revisionSize } from './case-pages'
 
+const NO_NAMES = { name: null, aliases: [] }
+
 type Sql = postgres.Sql | postgres.TransactionSql
 
 export interface SetRevisionRow extends SetRecord {
@@ -19,7 +21,7 @@ export interface SetRevisionRow extends SetRecord {
   restores_revision_id: number | null
 }
 
-const COLUMNS = 'id, set_page_id, created_at, name, body, summary, kind, restores_revision_id'
+const COLUMNS = 'id, set_page_id, created_at, name, aliases, body, summary, kind, restores_revision_id'
 
 export async function findSetPage (sql: Sql, setId: string): Promise<{ id: number } | undefined> {
   const [row] = await sql<Array<{ id: number }>>`select id from set_pages where set_id = ${setId}`
@@ -42,19 +44,24 @@ export async function previousSetRevision (sql: Sql, pageId: number, id: number)
   return row
 }
 
-export async function setHistory (sql: Sql, pageId: number): Promise<Array<Omit<SetRevisionRow, 'body'> & { size: number }>> {
+export async function setHistory (sql: Sql, pageId: number): Promise<Array<Omit<SetRevisionRow, 'body' | 'aliases'> & { size: number }>> {
   return await sql`select id, set_page_id, created_at, name, summary, kind, restores_revision_id, ${sql.unsafe(revisionSize('revisions'))} as size
              from revisions where set_page_id = ${pageId} order by id desc limit 500`
 }
 
-/** The current name of every set that has one, by set id. There are only a handful of sets. */
-export async function setNames (sql: Sql): Promise<Map<string, string>> {
-  const rows = await sql<Array<{ set_id: string, name: string | null }>>`
-    select distinct on (s.id) s.set_id, r.name
+/** The current name and aliases of every set that has a record, by set id. There are only a handful of sets. */
+export async function setRecords (sql: Sql): Promise<Map<string, Pick<SetRecord, 'name' | 'aliases'>>> {
+  const rows = await sql<Array<{ set_id: string, name: string | null, aliases: string[] }>>`
+    select distinct on (s.id) s.set_id, r.name, r.aliases
     from set_pages s join revisions r on r.set_page_id = s.id
     order by s.id, r.id desc`
+  return new Map(rows.map((r) => [r.set_id, { name: r.name, aliases: r.aliases }]))
+}
+
+/** The current name of every set that has one, by set id. */
+export async function setNames (sql: Sql): Promise<Map<string, string>> {
   const names = new Map<string, string>()
-  for (const r of rows) if (r.name !== null) names.set(r.set_id, r.name)
+  for (const [id, r] of await setRecords(sql)) if (r.name !== null) names.set(id, r.name)
   return names
 }
 
@@ -67,7 +74,7 @@ export type SaveSetResult =
  * Write a new revision of a set's whole record, creating the set's page on its
  * first edit. `baseRevisionId` is the revision the editor started from, or 0
  * for a set with no record yet; if someone else saved since, it fails with
- * "conflict". Names are unique across sets, so writers to any set take turns.
+ * "conflict". Names and aliases are unique across sets, so writers to any set take turns.
  */
 export async function saveSetRevision (
   sql: postgres.Sql,
@@ -87,13 +94,13 @@ export async function saveSetRevision (
     const latest = (page != null) ? await latestSetRevision(tx, page.id) : undefined
     if ((latest?.id ?? 0) !== args.baseRevisionId) return { ok: false, reason: 'conflict' } as const
     if (sameSetRecord(latest ?? EMPTY_SET_RECORD, args.record)) return { ok: false, reason: 'unchanged' } as const
-    const names = await setNames(tx)
-    const clash = setNameClash(args.record.name, args.setId, ALG_SETS.map((s) => [s.id, names.get(s.id) ?? null] as [string, string | null]))
-    if (clash !== undefined && args.record.name !== null) return { ok: false, reason: 'nameTaken', name: args.record.name, setId: clash } as const
+    const records = await setRecords(tx)
+    const clash = setNameClash(args.record, args.setId, ALG_SETS.map((s) => [s.id, records.get(s.id) ?? NO_NAMES] as const))
+    if (clash !== undefined) return { ok: false, reason: 'nameTaken', name: clash.name, setId: clash.setId } as const
     page ??= onlyRow(await tx<Array<{ id: number }>>`insert into set_pages (set_id) values (${args.setId}) returning id`)
     const row = onlyRow(await tx<Array<{ id: number }>>`
-      insert into revisions (set_page_id, name, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
-      values (${page.id}, ${args.record.name}, ${args.record.body}, ${args.summary}, ${args.kind}, ${args.restoresRevisionId ?? null},
+      insert into revisions (set_page_id, name, aliases, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
+      values (${page.id}, ${args.record.name}, ${args.record.aliases}, ${args.record.body}, ${args.summary}, ${args.kind}, ${args.restoresRevisionId ?? null},
               ${args.editor.ipHash}, ${args.editor.prefixHash})
       returning id`)
     return { ok: true, id: row.id } as const

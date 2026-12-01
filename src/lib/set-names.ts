@@ -1,41 +1,44 @@
-// Set names: one name per set, unique across sets (see "Set names" in
-// docs/design-spec.md). Names are plain text, cleaned and compared the same way
-// as case names.
-import { NAME_LIMITS, nameKey } from './case-names'
+// Set names: one name and any number of aliases per set, unique across sets
+// (see "Set names" in docs/design-spec.md). Names are plain text, cleaned,
+// limited and compared the same way as case names.
+import { allNames, nameKey } from './case-names'
 
 /** A set's community record: what one revision of a set page holds. */
 export interface SetRecord {
   /** The name shown wherever the set appears; null when it has none. */
   name: string | null
+  /** Other names for it. Need a name, as a case's do. */
+  aliases: string[]
   body: string
 }
 
-export const EMPTY_SET_RECORD: SetRecord = { name: null, body: '' }
+export const EMPTY_SET_RECORD: SetRecord = { name: null, aliases: [], body: '' }
 
 /** How a set is shown: by its name, or by its id when it has none. */
 export const setLabel = (setId: string, name: string | null | undefined): string => name ?? setId
 
-/** The name itself, if it's too long. */
-export function setNameTooLong (name: string | null): boolean {
-  return name !== null && [...name].length > NAME_LIMITS.nameMaxChars
-}
-
 /**
- * The other set that already goes by `name`, if any. A set name can't match
- * another set's name, or another set's id, since an unnamed set is shown by its id.
+ * The first of `mine` (name or alias) that another set already goes by, with
+ * that set's id. A name or alias can't match another set's name or alias, or
+ * another set's id, since an unnamed set is shown by its id.
  */
 export function setNameClash (
-  name: string | null,
+  mine: Pick<SetRecord, 'name' | 'aliases'>,
   setId: string,
-  others: Iterable<[setId: string, name: string | null]>
-): string | undefined {
-  if (name === null) return undefined
-  const key = nameKey(name)
-  for (const [id, other] of others) {
+  others: Iterable<[setId: string, record: Pick<SetRecord, 'name' | 'aliases'>]>
+): { name: string, setId: string } | undefined {
+  const taken = new Map<string, string>()
+  for (const [id, r] of others) {
     if (id === setId) continue
-    if (nameKey(id) === key || (other !== null && nameKey(other) === key)) return id
+    taken.set(nameKey(id), id)
+    for (const n of allNames(r)) taken.set(nameKey(n), id)
+  }
+  for (const n of allNames(mine)) {
+    const id = taken.get(nameKey(n))
+    if (id !== undefined) return { name: n, setId: id }
   }
   return undefined
 }
 
-export const sameSetRecord = (a: SetRecord, b: SetRecord): boolean => a.name === b.name && a.body === b.body
+export const sameSetRecord = (a: SetRecord, b: SetRecord): boolean =>
+  a.name === b.name && a.body === b.body && a.aliases.length === b.aliases.length && a.aliases.every((x, i) => x === b.aliases[i])

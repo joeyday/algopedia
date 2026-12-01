@@ -101,10 +101,14 @@ export const setPage = {
   protectedNotice: 'This page is protected.',
 
   // Editing
+  // PLACEHOLDER: Joey to word this
+  aliasesWithoutName: 'PLACEHOLDER: a set needs a name before it can have other names.',
   nameLabel: 'Name',
   nameHint: (setId: string) => `(shown wherever the set appears; without one it’s shown as ${setId}. No other set may use it)`,
+  aliasesLabel: 'Also known as',
+  aliasesHint: '(other names for it, one per line)',
   /** Field labels in diffs. */
-  diffLabels: { name: 'Name', body: 'Description' }
+  diffLabels: { name: 'Name', aliases: 'Also known as', body: 'Description' }
 }
 
 export const methodsIndex = {
