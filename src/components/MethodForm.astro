@@ -1,0 +1,123 @@
+---
+// The form for creating or editing a method: its name and aliases, the alg
+// sets it uses and its community text. Every set is listed, the method's own first and in
+// order; a set is used when it's ticked. Without JavaScript the ticks still
+// work, and with it the list can be reordered by dragging or with the arrow
+// buttons, since the form sends the ticked sets in list order.
+import { ALG_SETS } from '../lib/analyzer/sets'
+import { NAME_LIMITS } from '../lib/case-names'
+import { setLabel } from '../lib/set-names'
+import type { MethodRecord } from '../lib/method-names'
+import { LIMITS } from '../lib/server/policy'
+import { algPage, methodPage as copy } from '../copy'
+interface Props {
+  intent: 'create' | 'save'
+  record: MethodRecord
+  summary: string
+  baseRevisionId: number
+  setNames: Map<string, string>
+  cancelUrl: string
+}
+const { intent, record, summary, baseRevisionId, setNames, cancelUrl } = Astro.props
+const rows = [
+  ...record.setIds.filter((id) => ALG_SETS.some((s) => s.id === id)).map((id) => ({ id, used: true })),
+  ...ALG_SETS.filter((s) => !record.setIds.includes(s.id)).map((s) => ({ id: s.id, used: false }))
+].map((r) => ({ ...r, label: setLabel(r.id, setNames.get(r.id)) }))
+---
+<form method="post" class="editor">
+  <input type="hidden" name="intent" value={intent} />
+  <input type="hidden" name="base_revision_id" value={baseRevisionId} />
+  <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint}</span></label>
+  <input id="name" name="name" required maxlength={NAME_LIMITS.nameMaxChars} value={record.name} autocomplete="off" />
+  <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
+  <textarea id="aliases" name="aliases" rows="3">{record.aliases.join('\n')}</textarea>
+  <fieldset>
+    <legend>{copy.setsLabel} <span class="hint">{copy.setsHint}</span></legend>
+    <ol class="set-order">
+      {rows.map((r) => (
+        <li data-set={r.id}>
+          <span class="handle" hidden>⠿</span>
+          <label><input type="checkbox" name="set" value={r.id} checked={r.used} /> {r.label}{r.label !== r.id && <> <code class="hint">{r.id}</code></>}</label>
+          <span class="move" hidden>
+            <button type="button" class="link" data-move="up" aria-label={copy.moveUp(r.label)}>↑</button>
+            <button type="button" class="link" data-move="down" aria-label={copy.moveDown(r.label)}>↓</button>
+          </span>
+        </li>
+      ))}
+    </ol>
+  </fieldset>
+  <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
+  <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{record.body}</textarea>
+  <label for="summary">{algPage.summaryLabel} <span class="hint">{algPage.summaryHint}</span></label>
+  <input id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={summary} autocomplete="off" />
+  <p class="hint" set:html={algPage.licenseNotice}></p>
+  <div class="buttons"><button type="submit">{algPage.save}</button><a href={cancelUrl}>{algPage.cancel}</a></div>
+  <slot />
+</form>
+
+<script>
+  // Reordering: drag a row by its handle (mouse, pen or touch alike, through
+  // pointer events), or use its arrow buttons from the keyboard.
+  for (const list of document.querySelectorAll<HTMLOListElement>('.set-order')) {
+    for (const el of list.querySelectorAll<HTMLElement>('.handle, .move')) el.hidden = false
+    // Screen readers skip the handles; the arrow buttons do the same job.
+    for (const el of list.querySelectorAll('.handle')) el.setAttribute('aria-hidden', 'true')
+
+    list.addEventListener('click', (e) => {
+      const button = (e.target as Element).closest<HTMLButtonElement>('button[data-move]')
+      const row = button?.closest('li')
+      if (button == null || row == null) return
+      if (button.dataset.move === 'up' && row.previousElementSibling != null) row.previousElementSibling.before(row)
+      if (button.dataset.move === 'down' && row.nextElementSibling != null) row.nextElementSibling.after(row)
+      button.focus()
+    })
+
+    list.addEventListener('pointerdown', (e) => {
+      const handle = (e.target as Element).closest<HTMLElement>('.handle')
+      const row = handle?.closest('li')
+      if (handle == null || row == null) return
+      e.preventDefault()
+      handle.setPointerCapture(e.pointerId)
+      row.classList.add('dragging')
+      const move = (m: PointerEvent): void => {
+        // Move the row past any neighbour whose middle the pointer has crossed.
+        const before = row.previousElementSibling
+        const after = row.nextElementSibling
+        if (before != null && m.clientY < middle(before)) before.before(row)
+        else if (after != null && m.clientY > middle(after)) after.after(row)
+      }
+      const end = (): void => {
+        row.classList.remove('dragging')
+        handle.removeEventListener('pointermove', move)
+        handle.removeEventListener('pointerup', end)
+        handle.removeEventListener('pointercancel', end)
+      }
+      handle.addEventListener('pointermove', move)
+      handle.addEventListener('pointerup', end)
+      handle.addEventListener('pointercancel', end)
+    })
+  }
+
+  function middle (el: Element): number {
+    const r = el.getBoundingClientRect()
+    return r.top + r.height / 2
+  }
+</script>
+
+<style>
+  .editor > label, .editor legend { display: block; font-weight: 600; margin: 16px 0 6px; padding: 0; }
+  .editor textarea, .editor input:not([type="checkbox"]) { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .set-order { list-style: none; padding: 0; margin: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .set-order li { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--border); }
+  .set-order li:first-child { border-top: 0; }
+  .set-order li.dragging { background: var(--bg); outline: 2px solid var(--accent); outline-offset: -2px; }
+  .set-order label { flex: 1; font-weight: 400; margin: 0; }
+  .set-order li:has(input:not(:checked)) label { color: var(--muted); }
+  .handle { cursor: grab; touch-action: none; user-select: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 4px; }
+  .dragging .handle { cursor: grabbing; }
+  .move { display: flex; gap: 4px; }
+  .move[hidden], .handle[hidden] { display: none; }
+  .move button { text-decoration: none; padding: 2px 6px; }
+  .buttons { display: flex; align-items: center; gap: 16px; margin-top: 4px; }
+</style>

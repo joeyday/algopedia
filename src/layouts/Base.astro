@@ -15,7 +15,7 @@ const { title, description = site.description } = Astro.props
   <body>
     <header class="site">
       <a href="/" class="wordmark">{SITE_NAME}</a>
-      <nav><a href="/recent-changes">{site.nav.recentChanges}</a><a href="/submit" class="cta">{site.nav.submit}</a></nav>
+      <nav><a href="/method">{site.nav.methods}</a><a href="/recent-changes">{site.nav.recentChanges}</a><a href="/submit" class="cta">{site.nav.submit}</a></nav>
     </header>
     <main><slot /></main>
     <footer class="site">

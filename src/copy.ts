@@ -11,6 +11,7 @@ export const site = {
   description: 'A wiki of twisty-puzzle algorithms.',
   pageTitle: (page: string) => `${page} · ${SITE_NAME}`,
   nav: {
+    methods: 'Methods',
     submit: 'Submit an algorithm',
     recentChanges: 'Recent changes',
     privacy: 'Privacy',
@@ -104,6 +105,50 @@ export const setPage = {
   nameHint: (setId: string) => `(shown wherever the set appears; without one it’s shown as ${setId}. No other set may use it)`,
   /** Field labels in diffs. */
   diffLabels: { name: 'Name', body: 'Community text' }
+}
+
+export const methodsIndex = {
+  heading: 'Methods',
+  intro: 'A solving method strings alg sets together, one step after another. Each method page lists the sets it uses, in order; how its intuitive steps work goes in its text.',
+  empty: 'No methods yet.',
+  noSets: 'No alg sets yet',
+  aliases: (names: string) => `Also known as ${names}`,
+  create: 'Create a method',
+  createHeading: 'Create a method',
+  titleCreate: 'Create a method'
+}
+
+export const methodPage = {
+  titleEditing: (name: string) => `${name} (editing)`,
+  titleHistory: (name: string) => `${name} (history)`,
+  tabs: { method: 'Method', edit: 'Edit', history: 'History' },
+  setsHeading: 'Alg sets',
+  noSets: 'This method doesn’t list any alg sets yet.',
+  aboutHeading: 'About this method',
+  emptyBody: 'Nobody has written about this method yet.',
+  /** HTML. Follows emptyBody for people who can edit. */
+  emptyBodyInvite: (editUrl: string) =>
+    `<a href="${editUrl}">Write something</a>: its steps, which of them are intuitive, who uses it and where to learn it.`,
+  protectedNotice: 'This page is protected.',
+  /** Under the heading when someone followed a link to an alias or an old name. */
+  redirectedFrom: (oldName: string) => `(Redirected from ${oldName})`,
+  allMethods: 'All methods',
+  notFound: 'No such method',
+  /** HTML */
+  notFoundBody: (name: string, createUrl: string | null) =>
+    `No method is called “${name}”.${createUrl !== null ? ` <a href="${createUrl}">Create it</a>.` : ''}`,
+
+  // Editing
+  nameLabel: 'Name',
+  nameHint: '(also its address; no other method may use it)',
+  aliasesLabel: 'Also known as',
+  aliasesHint: '(other names for it, one per line; each also leads to this page)',
+  setsLabel: 'Alg sets',
+  setsHint: '(tick the ones it uses, and drag them into the order it uses them)',
+  moveUp: (set: string) => `Move ${set} up`,
+  moveDown: (set: string) => `Move ${set} down`,
+  /** Field labels in diffs. */
+  diffLabels: { name: 'Name', aliases: 'Also known as', sets: 'Alg sets', body: 'Community text' }
 }
 
 export const casePage = {
@@ -201,7 +246,7 @@ export const algPage = {
 export const writeErrors = {
   editingOff: 'Editing is turned off for now. Please try again later.',
   tooManyEdits: 'You’ve made a lot of changes in the last few minutes. Please wait a bit and try again.',
-  tooManyNewAlgs: 'You’ve added a lot of algs in the last hour. Please wait a bit and try again.',
+  tooManyNewAlgs: 'You’ve added a lot of new pages in the last hour. Please wait a bit and try again.',
   unsubmitted: `This alg isn’t on ${SITE_NAME} yet.`,
   protected: 'This page is protected, so it can’t be edited right now.',
   bodyTooLong: (limit: number) => `The text is too long (the limit is ${limit.toLocaleString()} characters).`,
@@ -222,7 +267,12 @@ export const writeErrors = {
     `Another case in this set is already called “${name}”: <a href="${caseUrl}">${caseLabel}</a>. Names must be unique within a set.`,
   /** HTML. `setUrl` links to the set that already goes by the name. */
   setNameTaken: (name: string, setLabel: string, setUrl: string) =>
-    `Another set already goes by “${name}”: <a href="${setUrl}">${setLabel}</a>. No two sets may share a name, and a set can’t take another set’s id.`
+    `Another set already goes by “${name}”: <a href="${setUrl}">${setLabel}</a>. No two sets may share a name, and a set can’t take another set’s id.`,
+  methodNameMissing: 'A method needs a name.',
+  methodNameBadPath: (name: string) => `“${name}” can’t be a method name: every name of a method is also an address, so it can’t contain a slash or be only dots.`,
+  /** HTML. `methodUrl` links to the method that already goes by the name. */
+  methodNameTaken: (name: string, otherName: string, methodUrl: string) =>
+    `Another method already goes by “${name}”: <a href="${methodUrl}">${otherName}</a>. No two methods may share a name or an alias.`
 }
 
 export const recentChanges = {

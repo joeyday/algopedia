@@ -2,5 +2,6 @@
 # - an alg by its canonical sequence, exactly as shown on the page
 #   (for example: R U R′ U′ R′ F R2 U′ R′ U′ R U R′ F′);
 # - a set by its path (for example: /set/PLL);
-# - a case by its path, set id then case id (for example: /set/PLL/1x2y3z4w).
+# - a case by its path, set id then case id (for example: /set/PLL/1x2y3z4w);
+# - a method by the path of its current name (for example: /method/CFOP).
 # Changing this file takes a deploy, and git keeps its history.

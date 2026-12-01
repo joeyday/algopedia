@@ -3,6 +3,9 @@ import { clientIp, hashIp, networkPrefix } from '../src/lib/server/ip'
 import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/server/markdown'
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
 import { sameSetRecord, setLabel, setNameClash, setNameTooLong } from '../src/lib/set-names'
+import {
+  allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, parseMethodAliases, parseSetIds, sameMethodRecord
+} from '../src/lib/method-names'
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from '../src/lib/case-names'
 
 describe('IP hashing', () => {
@@ -114,5 +117,51 @@ describe('set names', () => {
   it('names set pages by path, with views as a query', () => {
     expect(setPath('PLL')).toBe('/set/PLL')
     expect(setPath('PLL', 'action=history')).toBe('/set/PLL?action=history')
+  })
+})
+
+describe('method names', () => {
+  it('puts a method page at its name, spaces as underscores', () => {
+    expect(methodPath('CFOP')).toBe('/method/CFOP')
+    expect(methodPath('Petrus method', 'action=edit')).toBe('/method/Petrus_method?action=edit')
+    expect(methodPath('100% Roux')).toBe('/method/100%25_Roux')
+    expect(methodNameFromSlug('Petrus_method')).toBe('Petrus method')
+    expect(methodNameFromSlug('100%25_Roux')).toBe('100% Roux')
+    expect(methodNameFromSlug('%E0%A4%A')).toBeUndefined()
+  })
+  it('redirects other spellings to the canonical one', () => {
+    expect(isCanonicalSlug('Petrus_method', 'Petrus method')).toBe(true)
+    expect(isCanonicalSlug('Petrus%5Fmethod', 'Petrus method')).toBe(true)
+    expect(isCanonicalSlug('petrus_method', 'Petrus method')).toBe(false)
+    expect(isCanonicalSlug('Petrus%20method', 'Petrus method')).toBe(false)
+    expect(isCanonicalSlug('%E0%A4%A', 'Petrus method')).toBe(false)
+  })
+  it('keeps names and aliases unique across methods, case, spaces and underscores aside', () => {
+    expect(methodKey('ZB  method')).toBe(methodKey('zb_Method'))
+    const methods: Array<[number, { name: string, aliases: string[] }]> = [[1, { name: 'CFOP', aliases: ['Fridrich'] }], [2, { name: 'Roux', aliases: [] }]]
+    expect(methodNameClash({ name: 'cfop', aliases: [] }, 2, methods)).toEqual({ name: 'cfop', id: 1 })
+    expect(methodNameClash({ name: 'Roux', aliases: ['fridrich'] }, 2, methods)).toEqual({ name: 'fridrich', id: 1 })
+    expect(methodNameClash({ name: 'Fridrich method', aliases: ['Fridrich'] }, 1, methods)).toBeUndefined()
+    expect(methodNameClash({ name: 'ZZ', aliases: ['Zbigniew'] }, undefined, methods)).toBeUndefined()
+  })
+  it('reads aliases one per line, dropping repeats of the name', () => {
+    expect(parseMethodAliases('Fridrich\n\n  CFOP \nfridrich\nFridrich_method\nFridrich method', 'CFOP')).toEqual(['Fridrich', 'Fridrich_method'])
+    expect(allMethodNames({ name: 'CFOP', aliases: ['Fridrich'] })).toEqual(['CFOP', 'Fridrich'])
+  })
+  it('needs names that work as paths', () => {
+    const named = (name: string, aliases: string[] = []): { name: string, aliases: string[] } => ({ name, aliases })
+    expect(methodNameProblem(named(''))).toEqual({ kind: 'missing' })
+    expect(methodNameProblem(named('x'.repeat(61)))).toEqual({ kind: 'tooLong', name: 'x'.repeat(61) })
+    expect(methodNameProblem(named('CFOP/Fridrich'))).toEqual({ kind: 'badPath', name: 'CFOP/Fridrich' })
+    expect(methodNameProblem(named('CFOP', ['..']))).toEqual({ kind: 'badPath', name: '..' })
+    expect(methodNameProblem(named('CFOP', Array.from({ length: 31 }, (_, i) => `a${i}`)))).toEqual({ kind: 'tooManyAliases' })
+    expect(methodNameProblem(named('Roux', ['Roux method']))).toBeUndefined()
+  })
+  it('keeps known sets once each, in order, and compares whole records', () => {
+    expect(parseSetIds(['OLL', 'PLL', 'Nope', 'OLL', 'F2L'], new Set(['F2L', 'OLL', 'PLL']))).toEqual(['OLL', 'PLL', 'F2L'])
+    const r = { name: 'CFOP', aliases: ['Fridrich'], setIds: ['F2L', 'OLL', 'PLL'], body: '' }
+    expect(sameMethodRecord(r, { ...r, setIds: ['F2L', 'OLL', 'PLL'] })).toBe(true)
+    expect(sameMethodRecord(r, { ...r, setIds: ['F2L', 'PLL', 'OLL'] })).toBe(false)
+    expect(sameMethodRecord(r, { ...r, aliases: [] })).toBe(false)
   })
 })

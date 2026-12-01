@@ -107,6 +107,18 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 - `/` (the home page) lists every set; `/set` redirects there, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
 - Alg pages link each set diagram to its set and to the case the alg solves.
 - Set and case pages both have community names and text (see [Set names](#set-names-built-2026-11-30) and [Case names](#case-names-built-2026-11-30)).
+- Methods sit one level above sets: `/method` lists them and `/method/CFOP` shows one (see [Methods](#methods-built-2026-12-01)).
+
+#### Methods (built 2026-12-01)
+
+A method (CFOP, Roux, ZB…) collects the alg sets it uses ([#39](https://github.com/joeyday/algopedia/issues/39)). Algopedia is about algs, not full solutions, so a method doesn't model its steps: intuitive steps and how the method fits together go in its community text.
+
+- **Anybody can create or edit one.** Unlike sets and cases, a method doesn't come from the engine. `/method?action=create` makes one, writing its first revision ('create') with its `methods` row; a page for a method that doesn't exist offers to create it.
+- **A method revision is the whole record:** its name and aliases, the ids of the alg sets it uses in order, and its community text. History, diffs and restore work on all of it, as for sets and cases.
+- **Only existing sets.** The edit form lists every set, the method's own first and in order; ticking one adds it, and dragging (or the arrow buttons, from the keyboard) orders them. Without JavaScript the ticks still work, but not the reordering. A set the method needs that the site doesn't have gets created first ([#7](https://github.com/joeyday/algopedia/issues/7)).
+- **One name and any number of aliases,** like a case: CFOP is also known as Fridrich. The page is shown by its name everywhere, and lists its aliases under the heading and on `/method`.
+- **Pages live at the name, Wikipedia style:** `/method/CFOP`, `/method/Petrus_method`. So a name is required, and every name and alias is at most 60 characters, can't contain a slash or be only dots, and is unique across methods (no method's alias can be another's name either), compared the way case names are with an underscore counting as a space. There are at most 30 aliases. Other spellings of the name redirect to the page (301). An alias redirects there too, and so does a name or alias the method used to have (302, since an alias can be dropped and another method may then take it, and then it's theirs). A redirected page says what it was reached by: "(Redirected from Fridrich)". Renaming is an edit.
+- Listing a set's methods on its page is [#40](https://github.com/joeyday/algopedia/issues/40).
 
 #### Set names (built 2026-11-30)
 
@@ -201,7 +213,7 @@ Each alg page has two parts:
 Without accounts, the levers that need a known editor aren't available: reverting everything one editor did, per-editor rate limits, and requiring an account to add a new alg. The analyzer's output can't be edited, so the only thing open to vandalism is community text, and every edit can be reverted. The main threat is link spam from bots rather than vandals. Small wikis with no accounts have run for decades with levers like these (see [Research notes: wikis with no accounts](#research-notes-wikis-with-no-accounts-2026-11-29)). The MVP builds these levers:
 
 - **Links in community text** are allowed only to a short list of sites (for example YouTube and the import sources), and every link is marked `rel="ugc nofollow"`. This removes most of what spammers want.
-- **Rate limits** per IP address: 60 changes per 10 minutes, and 120 new algs per hour. They're counted from the revisions table by IP hash, so they need no extra storage.
+- **Rate limits** per IP address: 60 changes per 10 minutes, and 120 new pages (algs or methods) per hour. They're counted from the revisions table by IP hash, so they need no extra storage.
 - **A recent-changes feed.**
 
 **Admin-only tools, with no web UI (decided 2026-11-30).** Opening these to everyone would hand them to vandals too, because with no accounts a vandal and a patroller look the same. So in the MVP only Joey can use them, through the back end:
@@ -210,8 +222,8 @@ Without accounts, the levers that need a known editor aren't available: revertin
   - It works like a rollback: for each page whose latest edit matches, it restores the newest revision by anyone else. A page someone else edited afterward is skipped and reported, to check by hand.
   - It reports by default and writes only with `--apply`.
   - Algs can't be deleted yet, so an alg added by the matched editor has its text blanked.
-  - Case and set pages roll back their whole record (name, aliases where there are any, and text). A page whose record the matched editor created goes back to no name or text. A rollback that would reuse a name another case or set has taken since is skipped and reported.
-- **Page protection** for a single page: `config/protected-pages.txt` lists protected pages, algs by canonical sequence and sets and cases by path (`/set/PLL`, `/set/PLL/<case id>`). Changing it takes a deploy, and git keeps its history.
+  - Case, set and method pages roll back their whole record (name, aliases or alg sets where there are any, and text). A case or set page whose record the matched editor created goes back to no name or text. Methods can't be deleted yet, so a method the matched editor created keeps its name and has its sets and text blanked, like an alg. A rollback that would reuse a name another page has taken since is skipped and reported.
+- **Page protection** for a single page: `config/protected-pages.txt` lists protected pages, algs by canonical sequence and sets, cases and methods by path (`/set/PLL`, `/set/PLL/<case id>`, `/method/CFOP`). A method is listed by its current name, and a protected method can't be renamed. Changing it takes a deploy, and git keeps its history.
 - **A global kill switch** for all editing, as a last resort: the `EDITING_DISABLED` environment variable on the Cloud Run service. Changing it starts a new revision within a minute or so, with no build, which matters in an emergency.
 - **The link allowlist** is `config/link-allowlist.txt`. Edits with other links are rejected with a message naming them, and community text can't contain raw HTML or images.
 - **IP hashes are cleared** after 30 days by a query run on every write, so no scheduled job is needed.

@@ -24,14 +24,17 @@ export function nameKey (name: string): string {
   return cleanName(name).normalize('NFKC').toLowerCase()
 }
 
-/** Aliases from the edit form, one per line: cleaned, blanks dropped, duplicates and the canonical name removed. */
-export function parseAliases (text: string, name: string | null): string[] {
-  const seen = new Set(name !== null ? [nameKey(name)] : [])
+/**
+ * Aliases from the edit form, one per line: cleaned, blanks dropped, duplicates
+ * and the canonical name removed. `key` says which names count as the same.
+ */
+export function parseAliases (text: string, name: string | null, key: (name: string) => string = nameKey): string[] {
+  const seen = new Set(name !== null ? [key(name)] : [])
   const out: string[] = []
   for (const line of text.split('\n')) {
     const alias = cleanName(line)
-    if (alias === '' || seen.has(nameKey(alias))) continue
-    seen.add(nameKey(alias))
+    if (alias === '' || seen.has(key(alias))) continue
+    seen.add(key(alias))
     out.push(alias)
   }
   return out

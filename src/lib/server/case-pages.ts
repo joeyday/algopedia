@@ -17,9 +17,10 @@ export interface CaseRevisionRow extends CaseRecord {
   restores_revision_id: number | null
 }
 
-/** A revision's size for history and recent changes: its text plus its names. Works for alg revisions too. */
+/** A revision's size for history and recent changes: its text plus its names and set ids. Works for every kind of page. */
 export const revisionSize = (t: string): string =>
-  `(length(${t}.body) + coalesce(length(${t}.name), 0) + coalesce(length(array_to_string(${t}.aliases, '')), 0))::int`
+  `(length(${t}.body) + coalesce(length(${t}.name), 0) + coalesce(length(array_to_string(${t}.aliases, '')), 0) +
+    coalesce(length(array_to_string(${t}.set_ids, '')), 0))::int`
 
 const COLUMNS = 'id, case_page_id, created_at, name, aliases, body, summary, kind, restores_revision_id'
 

@@ -1,0 +1,232 @@
+---
+// A method page lives at its current name: /method/CFOP. Other spellings of the
+// name redirect there, and so do its aliases and its old names and aliases,
+// unless another method has taken them since. Views follow the other pages:
+// ?action=edit, ?action=history, ?oldid=N and ?diff=N. An edit revises the
+// whole record (name, aliases, alg sets and community text) at once, so
+// renaming is just an edit.
+import Base from '../../layouts/Base.astro'
+import MethodDiff from '../../components/MethodDiff.astro'
+import MethodForm from '../../components/MethodForm.astro'
+import { setPath } from '../../lib/alg-url'
+import { findSet } from '../../lib/server/cases'
+import { setLabel } from '../../lib/set-names'
+import { isCanonicalSlug, methodNameFromSlug, methodPath, type MethodRecord } from '../../lib/method-names'
+import { sql } from '../../lib/server/db'
+import { purgeOldIpHashes } from '../../lib/server/algs'
+import { setNames } from '../../lib/server/set-pages'
+import {
+  findMethod, getMethodRevision, methodHistory, previousMethodRevision, saveMethodRevision, type MethodRevisionRow
+} from '../../lib/server/methods'
+import { methodFormError, methodRefusal, readMethodForm } from '../../lib/server/method-form'
+import { renderMarkdown } from '../../lib/server/markdown'
+import { editingDisabled, editorHashes, isProtectedMethod, writeRefusal } from '../../lib/server/policy'
+import { escapeHtml, formatTime, sizeDelta } from '../../lib/ui/format'
+import { algPage, changeKinds, methodPage as copy, setDescriptions, site, writeErrors } from '../../copy'
+
+// The raw path segment, so a percent-encoded name decodes exactly once. Not
+// Astro.url, whose pathname comes partly decoded (%25 turns into %).
+const slug = new URL(Astro.request.url).pathname.replace(/^\/method\//, '').replace(/\/$/, '')
+const requested = methodNameFromSlug(slug)
+const found = requested !== undefined && requested !== '' ? await findMethod(sql, requested) : undefined
+
+if (found === undefined) {
+  Astro.response.status = 404
+} else if (Astro.request.method === 'GET') {
+  const canonical = methodPath(found.method.name)
+  if (found.kind !== 'current') {
+    // A 302, since an alias can be dropped and another method may take the name later.
+    const query = Astro.url.search !== '' ? Astro.url.search : `?from=${encodeURIComponent(found.via)}`
+    return Astro.redirect(`${canonical}${query}`, 302)
+  }
+  // Another spelling of the name, such as /method/cfop: compared decoded, since clients encode differently.
+  if (!isCanonicalSlug(slug, found.method.name)) return Astro.redirect(`${canonical}${Astro.url.search}`, 301)
+}
+
+const method = found?.method
+const protectedPage = method !== undefined && isProtectedMethod(method.name)
+const canEdit = !protectedPage && !editingDisabled()
+
+let error: string | undefined
+let errorHtml: string | undefined // only for messages built from escaped community text
+let draft: { record: MethodRecord, summary: string, base: number } | undefined
+let conflict = false // someone else saved while this person was editing
+
+// ---- Writes ----
+if (Astro.request.method === 'POST' && method !== undefined) {
+  const form = await Astro.request.formData()
+  const intent = String(form.get('intent') ?? '')
+  const editor = editorHashes(Astro.request, Astro.clientAddress)
+  const refusal = await writeRefusal(editor, 'edit')
+  const base = Number(form.get('base_revision_id'))
+  const refuse = (r: Parameters<typeof methodRefusal>[0], restoring: boolean): void => {
+    const m = methodRefusal(r, restoring)
+    error = m.error
+    errorHtml = m.errorHtml
+  }
+
+  if (refusal !== undefined) {
+    error = refusal
+  } else if (protectedPage) {
+    error = writeErrors.protected
+  } else if (intent === 'save') {
+    const { record, summary } = readMethodForm(form)
+    error = methodFormError(record, summary)
+    if (error === undefined) {
+      const r = await saveMethodRevision(sql, { methodId: method.id, baseRevisionId: base, record, summary, kind: 'edit', editor })
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(methodPath(record.name), 303) }
+      conflict = r.reason === 'conflict'
+      refuse(r, false)
+    }
+    draft = { record, summary, base: conflict ? method.revisionId : base }
+  } else if (intent === 'restore') {
+    const target = await getMethodRevision(sql, method.id, Number(form.get('revision_id')))
+    if (target === undefined) {
+      error = writeErrors.revisionMissing
+    } else {
+      // Sets the engine no longer has are dropped from the restored record.
+      const record: MethodRecord = { name: target.name, aliases: target.aliases, setIds: target.setIds.filter((id) => findSet(id) !== undefined), body: target.body }
+      const r = await saveMethodRevision(sql, {
+        methodId: method.id,
+        baseRevisionId: base,
+        kind: 'revert',
+        restoresRevisionId: target.id,
+        record,
+        summary: algPage.restoredSummary(target.id),
+        editor
+      })
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(methodPath(record.name, 'action=history'), 303) }
+      refuse(r, true)
+    }
+  }
+  if (error !== undefined || errorHtml !== undefined) Astro.response.status = 400
+}
+
+// ---- Reads ----
+const q = Astro.url.searchParams
+const action = q.get('action') ?? (q.has('diff') ? 'diff' : q.has('oldid') ? 'oldid' : 'view')
+let rev: MethodRevisionRow | undefined
+let prev: MethodRevisionRow | undefined
+if (method !== undefined && (action === 'diff' || action === 'oldid')) {
+  rev = await getMethodRevision(sql, method.id, Number(q.get(action)))
+  if (rev !== undefined && action === 'diff') prev = await previousMethodRevision(sql, method.id, rev.id)
+  if (rev === undefined) Astro.response.status = 404
+}
+const rows = method !== undefined && action === 'history' ? await methodHistory(sql, method.id) : []
+const editView = method !== undefined && canEdit && (action === 'edit' || draft !== undefined)
+const shown: MethodRecord | undefined = action === 'oldid' && rev !== undefined ? rev : method
+const names = await setNames(sql)
+const tab = (query = ''): string => methodPath(method?.name ?? '', query)
+const from = action === 'view' ? q.get('from') : null
+const title = method === undefined
+  ? copy.notFound
+  : editView ? copy.titleEditing(method.name) : action === 'history' ? copy.titleHistory(method.name) : method.name
+const createUrl = editingDisabled() || requested === undefined || requested === '' ? null : `/method?action=create&name=${encodeURIComponent(requested)}`
+---
+<Base title={site.pageTitle(title)}>
+  {method === undefined || shown === undefined ? (
+    <>
+      <h1>{copy.notFound}</h1>
+      <p set:html={copy.notFoundBody(escapeHtml(requested ?? ''), createUrl)}></p>
+      <p><a href="/method">{copy.allMethods}</a></p>
+    </>
+  ) : (
+    <>
+      <h1>{shown.name}</h1>
+      {from !== null && <p class="from hint">{copy.redirectedFrom(from)}</p>}
+      {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}
+      <nav class="tabs" aria-label="Page">
+        <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.method}</a>
+        {canEdit && <a href={tab('action=edit')} aria-current={editView ? 'page' : undefined}>{copy.tabs.edit}</a>}
+        <a href={tab('action=history')} aria-current={action === 'history' || action === 'diff' || action === 'oldid' ? 'page' : undefined}>{copy.tabs.history}</a>
+      </nav>
+      {error !== undefined && <p class="error" role="alert">{error}</p>}
+      {errorHtml !== undefined && <p class="error" role="alert" set:html={errorHtml}></p>}
+
+      {editView ? (
+        <MethodForm intent="save" record={draft?.record ?? method} summary={draft?.summary ?? ''} baseRevisionId={draft?.base ?? method.revisionId} setNames={names} cancelUrl={tab()}>
+          {draft !== undefined && conflict && (<><h2>{algPage.currentVersionHeading}</h2><MethodDiff before={method} after={draft.record} /></>)}
+        </MethodForm>
+      ) : action === 'history' ? (
+        <section>
+          <h2 class="visually-hidden">{algPage.historyHeading}</h2>
+          <ol class="history">
+            {rows.map((r, i) => (
+              <li>
+                <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
+                {' · '}<a href={tab(`diff=${r.id}`)}>{changeKinds[r.kind]}</a>
+                {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
+                {r.summary !== '' && <> · <span class="summary">{r.summary}</span></>}
+                {i > 0 && canEdit && (
+                  <form method="post" class="inline">
+                    <input type="hidden" name="intent" value="restore" />
+                    <input type="hidden" name="revision_id" value={r.id} />
+                    <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
+                    <button type="submit" class="link">{algPage.restoreButton}</button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : action === 'diff' || action === 'oldid' ? (
+        rev === undefined ? <p class="error">{writeErrors.revisionMissing}</p> : (
+          <section>
+            <p class="hint">
+              {algPage.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
+              {action === 'diff' ? <a href={tab(`oldid=${rev.id}`)}>{algPage.viewThisVersion}</a> : <a href={tab(`diff=${rev.id}`)}>{algPage.whatChanged}</a>}
+            </p>
+            {action === 'diff' ? <MethodDiff before={prev} after={rev} /> : (
+              <>
+                <h2>{copy.setsHeading}</h2>
+                <p>{rev.setIds.length === 0 ? <span class="hint">{copy.noSets}</span> : rev.setIds.map((id, i) => <>{i > 0 && ' → '}{setLabel(id, names.get(id))}</>)}</p>
+                <h2>{copy.aboutHeading}</h2>
+                {rev.body.trim() !== '' ? <div class="prose" set:html={renderMarkdown(rev.body)}></div> : <p class="hint">{copy.emptyBody}</p>}
+              </>
+            )}
+          </section>
+        )
+      ) : (
+        <>
+          <h2>{copy.setsHeading}</h2>
+          {method.setIds.length === 0 ? <p class="hint">{copy.noSets}</p> : (
+            <ol class="method-sets">
+              {method.setIds.filter((id) => findSet(id) !== undefined).map((id) => (
+                <li>
+                  <a href={setPath(id)}>{setLabel(id, names.get(id))}</a>
+                  {setDescriptions[id] !== undefined && <span class="hint"> {setDescriptions[id]}</span>}
+                </li>
+              ))}
+            </ol>
+          )}
+          <h2>{copy.aboutHeading}</h2>
+          {method.body.trim() !== '' ? <div class="prose" set:html={renderMarkdown(method.body)}></div> : (
+            <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</p>
+          )}
+          {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
+          <p><a href="/method">{copy.allMethods}</a></p>
+        </>
+      )}
+    </>
+  )}
+</Base>
+
+<style>
+  h1 { overflow-wrap: anywhere; }
+  .from { margin: -4px 0 8px; }
+  .aliases { margin: 0 0 12px; overflow-wrap: anywhere; }
+  h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }
+  .tabs a { padding: 6px 12px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .method-sets { padding-left: 24px; max-width: 65ch; }
+  .method-sets li { margin: 6px 0; }
+  .method-sets a { font-weight: 600; }
+  .history { list-style: none; padding: 0; margin: 0; }
+  .history li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .history .size { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .summary { font-style: italic; }
+  form.inline { display: inline; margin-left: 8px; }
+  .prose { max-width: 65ch; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>

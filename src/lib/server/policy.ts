@@ -6,6 +6,7 @@ import { recentWritesFrom } from './algs'
 import { sql } from './db'
 import { writeErrors } from '../../copy'
 import { casePath, setPath } from '../alg-url'
+import { methodPath } from '../method-names'
 import { clientIp, hashIp, type IpHashes } from './ip'
 
 const PROTECTED = new Set(
@@ -25,6 +26,8 @@ export const isProtected = (canonical: string): boolean => PROTECTED.has(canonic
 export const isProtectedCase = (setId: string, caseId: string): boolean => PROTECTED.has(casePath(setId, caseId))
 /** Set pages are listed by their path too, such as /set/PLL. */
 export const isProtectedSet = (setId: string): boolean => PROTECTED.has(setPath(setId))
+/** Methods by the path of their current name, such as /method/CFOP; a protected method can't be renamed. */
+export const isProtectedMethod = (name: string): boolean => PROTECTED.has(methodPath(name))
 
 export function editorHashes (request: Request, clientAddress: string): IpHashes {
   return hashIp(clientIp(request, clientAddress, TRUSTED_PROXY_HOPS), IP_HASH_KEY)
