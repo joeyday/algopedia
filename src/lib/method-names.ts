@@ -23,6 +23,11 @@ export function methodKey (name: string): string {
   return nameKey(name.replaceAll('_', ' '))
 }
 
+/** The methods that use a set, by name. The given methods' current records are what count, so a method that dropped the set isn't listed. */
+export function methodsUsingSet<M extends Pick<MethodRecord, 'name' | 'setIds'>> (methods: readonly M[], setId: string): M[] {
+  return methods.filter((m) => m.setIds.includes(setId)).sort((a, b) => a.name.localeCompare(b.name))
+}
+
 /** A method page's URL: its name with spaces as underscores, like /method/CFOP or /method/Petrus_method. */
 export function methodPath (name: string, query = ''): string {
   return `/method/${encodeURIComponent(name.replaceAll(' ', '_'))}${query !== '' ? `?${query}` : ''}`
