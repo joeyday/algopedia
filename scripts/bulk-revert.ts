@@ -12,6 +12,8 @@
 import { parseArgs } from "node:util";
 import { connect } from "../src/lib/server/pg";
 import { hashIp } from "../src/lib/server/ip";
+import { saveCaseRevision } from "../src/lib/server/case-pages";
+import { EMPTY_CASE_RECORD, sameRecord, type CaseRecord } from "../src/lib/case-names";
 
 const { values: a } = parseArgs({
   options: { ip: { type: "string" }, range: { type: "string" }, since: { type: "string" }, until: { type: "string" }, apply: { type: "boolean", default: false } },
@@ -24,19 +26,23 @@ const since = a.since ? new Date(a.since) : null;
 const until = a.until ? new Date(a.until) : null;
 
 const sql = connect(process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL!, { max: 1 });
-type Rev = { id: number; alg_id: number; body: string; ip_hash: Buffer | null; ip_prefix_hash: Buffer | null; created_at: Date };
+type Rev = { id: number; body: string; ip_hash: Buffer | null; ip_prefix_hash: Buffer | null; created_at: Date };
 const matches = (r: Rev) =>
   (!ipHash || r.ip_hash?.equals(ipHash)) &&
   (!prefixHash || r.ip_prefix_hash?.equals(prefixHash)) &&
   (!since || r.created_at >= since) &&
   (!until || r.created_at < until);
 
+const filtered = (alias: string) => sql`
+  (${ipHash}::bytea is null or ${sql(alias)}.ip_hash = ${ipHash})
+  and (${prefixHash}::bytea is null or ${sql(alias)}.ip_prefix_hash = ${prefixHash})
+  and (${since}::timestamptz is null or ${sql(alias)}.created_at >= ${since})
+  and (${until}::timestamptz is null or ${sql(alias)}.created_at < ${until})`;
+
 const algIds = await sql<{ alg_id: number; canonical: string }[]>`
-  select distinct r.alg_id, a.canonical from revisions r join algs a on a.id = r.alg_id
-  where (${ipHash}::bytea is null or r.ip_hash = ${ipHash})
-    and (${prefixHash}::bytea is null or r.ip_prefix_hash = ${prefixHash})
-    and (${since}::timestamptz is null or r.created_at >= ${since})
-    and (${until}::timestamptz is null or r.created_at < ${until})`;
+  select distinct r.alg_id, a.canonical from revisions r join algs a on a.id = r.alg_id where ${filtered("r")}`;
+const casePages = await sql<{ case_page_id: number; set_id: string; case_id: string }[]>`
+  select distinct r.case_page_id, c.set_id, c.case_id from revisions r join case_pages c on c.id = r.case_page_id where ${filtered("r")}`;
 
 let reverted = 0;
 for (const { alg_id, canonical } of algIds) {
@@ -55,5 +61,32 @@ for (const { alg_id, canonical } of algIds) {
   }
   reverted++;
 }
-console.log(`${algIds.length} page(s) matched; ${a.apply ? "reverted" : "would revert"} ${reverted}.${a.apply ? "" : " Add --apply to write."}`);
+
+// Case pages roll back the same way, restoring the whole record: name, aliases
+// and text. A case first edited by the matched editor goes back to no record.
+for (const { case_page_id, set_id, case_id } of casePages) {
+  const page = `${set_id} case ${case_id}`;
+  const revs = await sql<(Rev & CaseRecord)[]>`
+    select id, body, name, aliases, ip_hash, ip_prefix_hash, created_at from revisions where case_page_id = ${case_page_id} order by id desc`;
+  if (!matches(revs[0]!)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue; }
+  const good = revs.find((r) => !matches(r));
+  const record: CaseRecord = good ? { name: good.name, aliases: good.aliases, body: good.body } : EMPTY_CASE_RECORD;
+  const target = good ? `revision ${good.id}` : "no name or text (the matched edits made its record)";
+  if (sameRecord(record, revs[0]!)) { console.log(`same   ${page}: already matches ${target}`); continue; }
+  if (a.apply) {
+    const r = await saveCaseRevision(sql, {
+      setId: set_id, caseId: case_id, baseRevisionId: revs[0]!.id, record, kind: "revert", restoresRevisionId: good?.id,
+      summary: "Bulk revert by an administrator", editor: { ipHash: null, prefixHash: null },
+    });
+    if (!r.ok) {
+      const why = r.reason === "nameTaken" ? `“${r.name}” is now used by ${set_id} case ${r.caseId}` : r.reason;
+      console.log(`skip   ${page}: can't restore ${target} (${why}); check its history by hand`);
+      continue;
+    }
+  }
+  console.log(`${a.apply ? "revert" : "would revert"} ${page} → ${target}`);
+  reverted++;
+}
+const pages = algIds.length + casePages.length;
+console.log(`${pages} page(s) matched; ${a.apply ? "reverted" : "would revert"} ${reverted}.${a.apply ? "" : " Add --apply to write."}`);
 await sql.end();

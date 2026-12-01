@@ -46,8 +46,8 @@ export const analysis = {
   noSets: "None",
   analyzerLabel: "Analyzer",
   analyzerVersion: (v: number) => `v${v}`,
-  /** Under each set's diagram: a link to the case this alg solves. */
-  caseLink: (caseId: string) => `Case ${caseId}`,
+  /** Under each set's diagram: a link to the case this alg solves, by its name when it has one. */
+  caseLink: (caseId: string, name?: string) => name ?? `Case ${caseId}`,
   /** Above the three-quarter view of the cube after doing the alg on a solved cube. */
   patternHeading: "On a solved cube",
   /** Toggle for that view on algs that belong to a set, where it starts hidden. */
@@ -81,7 +81,7 @@ export const setPage = {
   /** e.g. "57 cases. The step is already done 1 time in 216." */
   summary: (cases: number, skip: string) => `${cases} cases. The step is already done (a skip) ${skip} of the time.`,
   f2lSummary: "F2L has too many states to list every case, so its cases appear here as algs for them are added.",
-  howCasesWork: "Two states are the same case when a U turn before and after makes their diagrams match. Mirrors are different cases. Case ids are worked out from the set’s definition, so they stay the same as long as it does; names will come later.",
+  howCasesWork: "Two states are the same case when a U turn before and after makes their diagrams match. Mirrors are different cases. Case ids are worked out from the set’s definition, so they stay the same as long as it does. Anyone can give a case a name.",
   withAlgsHeading: "Cases with algs",
   withoutAlgsHeading: "Cases with no algs yet",
   noAlgs: "No algs yet",
@@ -91,14 +91,36 @@ export const setPage = {
 
 export const casePage = {
   title: (setName: string, caseId: string) => `${setName} case ${caseId}`,
+  /** When the case has a name, e.g. "T-perm (PLL)". */
+  namedTitle: (setName: string, name: string) => `${name} (${setName})`,
+  titleEditing: (page: string) => `${page} (editing)`,
+  titleHistory: (page: string) => `${page} (history)`,
+  /** Under the heading of a named case; the id is shown after it. */
+  idLine: (setName: string) => `${setName} case`,
+  aliasesLabel: "Also known as",
+  tabs: { case: "Case", edit: "Edit", history: "History" },
   diagramNote: "This is one way of holding the case; any U turn of it is the same case.",
   probability: (p: string) => `Comes up ${p} of the time at this step.`,
+  aboutHeading: "About this case",
+  emptyBody: "Nobody has written about this case yet.",
+  /** HTML. Follows emptyBody for people who can edit. */
+  emptyBodyInvite: (editUrl: string) =>
+    `<a href="${editUrl}">Name it or write something</a>: how to recognize it, what it’s called, which algs people use.`,
+  protectedNotice: "This page is protected.",
   algsHeading: "Algs for this case",
   algsNote: "Each alg is shown with its own case state, since algs can start from different U turns of the case.",
   noAlgs: "No algs for this case have been added yet.",
   backToSet: (setName: string) => `All ${setName} cases`,
   notFound: "No such case",
   notFoundBody: (setName: string) => `${setName} has no case with that id.`,
+
+  // Editing
+  nameLabel: "Name",
+  nameHint: (setName: string) => `(the one shown wherever the case appears; no other ${setName} case may use it)`,
+  aliasesHint: "(other names for it, one per line)",
+  /** Field labels in diffs. */
+  diffLabels: { name: "Name", aliases: "Also known as", body: "Community text" },
+  noName: "(no name)",
 };
 
 /** Shown when the alg someone typed can’t be read. Quoted parts are what they typed. */
@@ -175,6 +197,12 @@ export const writeErrors = {
   revisionMissing: "That revision doesn’t exist.",
   historyConflict: "The page changed since you loaded its history. Check the history again.",
   alreadyCurrent: "That revision’s text is already the current text.",
+  aliasesWithoutName: "Give the case a name before adding other names for it.",
+  nameTooLong: (name: string, limit: number) => `“${name}” is too long for a name (the limit is ${limit} characters).`,
+  tooManyAliases: (limit: number) => `That’s too many other names (the limit is ${limit}).`,
+  /** HTML. `caseUrl` links to the case that already uses the name. */
+  nameTaken: (name: string, caseLabel: string, caseUrl: string) =>
+    `Another case in this set is already called “${name}”: <a href="${caseUrl}">${caseLabel}</a>. Names must be unique within a set.`,
 };
 
 export const recentChanges = {

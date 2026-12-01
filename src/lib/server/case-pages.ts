@@ -1,0 +1,104 @@
+// Reading and writing case pages: a case's canonical name, aliases and
+// community text, revised together as one record. Every function takes the SQL
+// client, so admin scripts can reuse them outside Astro.
+import type postgres from "postgres";
+import { EMPTY_CASE_RECORD, nameClash, sameRecord, type CaseRecord } from "../case-names";
+import type { EditorHashes } from "./algs";
+
+type Sql = postgres.Sql | postgres.TransactionSql;
+
+export interface CaseRevisionRow extends CaseRecord {
+  id: number; case_page_id: number; created_at: Date; summary: string;
+  kind: "create" | "edit" | "revert"; restores_revision_id: number | null;
+}
+
+/** A revision's size for history and recent changes: its text plus its names. Works for alg revisions too. */
+export const revisionSize = (t: string) =>
+  `(length(${t}.body) + coalesce(length(${t}.name), 0) + coalesce(length(array_to_string(${t}.aliases, '')), 0))::int`;
+
+const COLUMNS = "id, case_page_id, created_at, name, aliases, body, summary, kind, restores_revision_id";
+
+export async function findCasePage(sql: Sql, setId: string, caseId: string): Promise<{ id: number } | undefined> {
+  const [row] = await sql<{ id: number }[]>`select id from case_pages where set_id = ${setId} and case_id = ${caseId}`;
+  return row;
+}
+
+export async function latestCaseRevision(sql: Sql, pageId: number): Promise<CaseRevisionRow | undefined> {
+  const [row] = await sql<CaseRevisionRow[]>`select ${sql.unsafe(COLUMNS)} from revisions where case_page_id = ${pageId} order by id desc limit 1`;
+  return row;
+}
+
+export async function getCaseRevision(sql: Sql, pageId: number, id: number): Promise<CaseRevisionRow | undefined> {
+  if (!Number.isSafeInteger(id)) return undefined;
+  const [row] = await sql<CaseRevisionRow[]>`select ${sql.unsafe(COLUMNS)} from revisions where case_page_id = ${pageId} and id = ${id}`;
+  return row;
+}
+
+export async function previousCaseRevision(sql: Sql, pageId: number, id: number): Promise<CaseRevisionRow | undefined> {
+  const [row] = await sql<CaseRevisionRow[]>`select ${sql.unsafe(COLUMNS)} from revisions where case_page_id = ${pageId} and id < ${id} order by id desc limit 1`;
+  return row;
+}
+
+export async function caseHistory(sql: Sql, pageId: number): Promise<(Omit<CaseRevisionRow, "body" | "aliases"> & { size: number })[]> {
+  return sql`select id, case_page_id, created_at, name, summary, kind, restores_revision_id, ${sql.unsafe(revisionSize("revisions"))} as size
+             from revisions where case_page_id = ${pageId} order by id desc limit 500`;
+}
+
+/** The current record of every case in the set that has one, by case id. */
+export async function caseRecords(sql: Sql, setId: string): Promise<Map<string, CaseRecord>> {
+  const rows = await sql<(CaseRecord & { case_id: string })[]>`
+    select distinct on (c.id) c.case_id, r.name, r.aliases, r.body
+    from case_pages c join revisions r on r.case_page_id = c.id
+    where c.set_id = ${setId} order by c.id, r.id desc`;
+  return new Map(rows.map(({ case_id, ...r }) => [case_id, r]));
+}
+
+/** Current canonical names of the given cases, keyed by `${setId}/${caseId}`. Cases with no name are left out. */
+export async function caseNames(sql: Sql, cases: { setId: string; caseId: string }[]): Promise<Map<string, string>> {
+  if (!cases.length) return new Map();
+  const rows = await sql<{ set_id: string; case_id: string; name: string | null }[]>`
+    select distinct on (c.id) c.set_id, c.case_id, r.name
+    from case_pages c join revisions r on r.case_page_id = c.id
+    where (c.set_id, c.case_id) in (select * from unnest(${cases.map((c) => c.setId)}::text[], ${cases.map((c) => c.caseId)}::text[]))
+    order by c.id, r.id desc`;
+  return new Map(rows.filter((r) => r.name).map((r) => [`${r.set_id}/${r.case_id}`, r.name!]));
+}
+
+export type SaveCaseResult =
+  | { ok: true; id: number }
+  | { ok: false; reason: "conflict" | "unchanged" }
+  | { ok: false; reason: "nameTaken"; name: string; caseId: string };
+
+/**
+ * Write a new revision of a case's whole record, creating the case's page on
+ * its first edit. `baseRevisionId` is the revision the editor started from, or
+ * 0 for a case with no record yet; if someone else saved since, it fails with
+ * "conflict". Names must be unique within the set, so writers to one set take
+ * turns.
+ */
+export async function saveCaseRevision(
+  sql: postgres.Sql,
+  args: {
+    setId: string; caseId: string; baseRevisionId: number; record: CaseRecord; summary: string;
+    kind: "edit" | "revert"; restoresRevisionId?: number | undefined; editor: EditorHashes;
+  },
+): Promise<SaveCaseResult> {
+  return sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtextextended(${"case-names:" + args.setId}, 0))`;
+    let page = await findCasePage(tx, args.setId, args.caseId);
+    const latest = page ? await latestCaseRevision(tx, page.id) : undefined;
+    if ((latest?.id ?? 0) !== args.baseRevisionId) return { ok: false, reason: "conflict" } as const;
+    if (sameRecord(latest ?? EMPTY_CASE_RECORD, args.record)) return { ok: false, reason: "unchanged" } as const;
+    const others = [...(await caseRecords(tx, args.setId))].filter(([id]) => id !== args.caseId);
+    const clash = nameClash(args.record, others);
+    if (clash) return { ok: false, reason: "nameTaken", ...clash } as const;
+    page ??= (await tx<{ id: number }[]>`insert into case_pages (set_id, case_id) values (${args.setId}, ${args.caseId}) returning id`)[0]!;
+    const { name, aliases, body } = args.record;
+    const [row] = await tx<{ id: number }[]>`
+      insert into revisions (case_page_id, name, aliases, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
+      values (${page.id}, ${name}, ${aliases}::text[], ${body}, ${args.summary}, ${args.kind}, ${args.restoresRevisionId ?? null},
+              ${args.editor.ipHash}, ${args.editor.prefixHash})
+      returning id`;
+    return { ok: true, id: row!.id } as const;
+  }) as Promise<SaveCaseResult>;
+}

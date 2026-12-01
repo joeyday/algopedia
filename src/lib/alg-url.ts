@@ -17,4 +17,4 @@ export function slugToInput(slug: string): string {
 }
 
 export const setPath = (setId: string) => `/set/${setId}`;
-export const casePath = (setId: string, caseId: string) => `/set/${setId}/${caseId}`;
+export const casePath = (setId: string, caseId: string, query = "") => `/set/${setId}/${caseId}${query ? `?${query}` : ""}`;

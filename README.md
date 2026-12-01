@@ -41,6 +41,6 @@ Each deployed environment is its own GCP project, and each has a long-lived git 
 - `src/lib/analyzer/` is the analyzer (layers 0 and 1), shared by the server and the browser. It is the only code that uses cubing.js.
 - `src/lib/ui/` renders analysis as HTML for both sides.
 - `src/lib/server/` holds server-only code: the database, IP hashing, Markdown and the write policy.
-- `src/pages/` holds the Astro pages. `alg/[alg].astro` is the alg page, with view, edit, history and diff.
+- `src/pages/` holds the Astro pages. `alg/[alg].astro` is the alg page and `set/[set]/[case].astro` the case page, each with view, edit, history and diff.
 - `config/` holds the protected-page list and the link allowlist.
 - `scripts/gen-facelets.mjs` regenerates `src/lib/analyzer/facelets.ts` from cubing.js's own net, so sticker positions always match its piece numbering. A test checks the committed table is current.

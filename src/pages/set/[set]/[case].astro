@@ -1,10 +1,24 @@
 ---
+// One route per case, in the style of an alg page: ?action=edit,
+// ?action=history, ?oldid=N and ?diff=N. Every case the engine lists can be
+// edited; its first edit creates its record. An edit revises the whole record
+// (canonical name, aliases and community text) at once.
 import Base from "../../../layouts/Base.astro";
-import { algPath, setPath } from "../../../lib/alg-url";
+import CaseDiff from "../../../components/CaseDiff.astro";
+import { algPath, casePath, setPath } from "../../../lib/alg-url";
 import { sql } from "../../../lib/server/db";
 import { algsInSet } from "../../../lib/server/sets";
 import { caseCards, findSet } from "../../../lib/server/cases";
-import { casePage as copy, site } from "../../../copy";
+import { purgeOldIpHashes } from "../../../lib/server/algs";
+import {
+  caseHistory, caseRecords, findCasePage, getCaseRevision, latestCaseRevision, previousCaseRevision, saveCaseRevision,
+  type CaseRevisionRow, type SaveCaseResult,
+} from "../../../lib/server/case-pages";
+import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, nameProblem, parseAliases, type CaseRecord } from "../../../lib/case-names";
+import { disallowedLinks, renderMarkdown } from "../../../lib/server/markdown";
+import { editingDisabled, editorHashes, isProtectedCase, LIMITS, writeRefusal } from "../../../lib/server/policy";
+import { escapeHtml, formatTime, sizeDelta } from "../../../lib/ui/format";
+import { algPage, casePage as copy, changeKinds, site, writeErrors } from "../../../copy";
 
 const set = findSet(Astro.params.set ?? "");
 if (!set) return new Response(null, { status: 404 });
@@ -12,35 +26,209 @@ const caseId = Astro.params.case ?? "";
 const algs = await algsInSet(sql, set.id, caseId);
 const card = caseCards(set, algs).cards.find((c) => c.id === caseId);
 if (!card) Astro.response.status = 404;
+
+const protectedPage = isProtectedCase(set.id, caseId);
+const canEdit = !!card && !protectedPage && !editingDisabled();
+const label = (id: string, r: CaseRecord | undefined) => r?.name ?? copy.title(set.name, id);
+
+let error: string | undefined;
+let errorHtml: string | undefined; // only for messages built from escaped community text
+let draft: { record: CaseRecord; summary: string; base: number } | undefined;
+let conflict = false; // someone else saved while this person was editing
+
+/** The message for a refused save or restore. */
+async function refusalMessage(r: Exclude<SaveCaseResult, { ok: true }>, restoring: boolean): Promise<void> {
+  if (r.reason === "nameTaken") {
+    const other = (await caseRecords(sql, set!.id)).get(r.caseId);
+    errorHtml = writeErrors.nameTaken(escapeHtml(r.name), escapeHtml(label(r.caseId, other)), casePath(set!.id, r.caseId));
+  } else if (r.reason === "conflict") {
+    error = restoring ? writeErrors.historyConflict : writeErrors.editConflict;
+  } else {
+    error = restoring ? writeErrors.alreadyCurrent : writeErrors.noChange;
+  }
+}
+
+// ---- Writes ----
+if (card && Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const intent = String(form.get("intent") ?? "");
+  const editor = editorHashes(Astro.request, Astro.clientAddress);
+  const refusal = await writeRefusal(editor, "edit");
+  const base = Number(form.get("base_revision_id"));
+
+  if (refusal) {
+    error = refusal;
+  } else if (protectedPage) {
+    error = writeErrors.protected;
+  } else if (intent === "save") {
+    const name = cleanName(String(form.get("name") ?? "")) || null;
+    const record: CaseRecord = {
+      name,
+      aliases: parseAliases(String(form.get("aliases") ?? "").replace(/\r\n/g, "\n"), name),
+      body: String(form.get("body") ?? "").replace(/\r\n/g, "\n"),
+    };
+    const summary = String(form.get("summary") ?? "").trim();
+    const problem = nameProblem(record);
+    const bad = disallowedLinks(record.body);
+    if (problem?.kind === "aliasesWithoutName") error = writeErrors.aliasesWithoutName;
+    else if (problem?.kind === "tooManyAliases") error = writeErrors.tooManyAliases(NAME_LIMITS.aliasesMax);
+    else if (problem?.kind === "tooLong") error = writeErrors.nameTooLong(problem.name, NAME_LIMITS.nameMaxChars);
+    else if (record.body.length > LIMITS.bodyMaxChars) error = writeErrors.bodyTooLong(LIMITS.bodyMaxChars);
+    else if (summary.length > LIMITS.summaryMaxChars) error = writeErrors.summaryTooLong(LIMITS.summaryMaxChars);
+    else if (bad.length) error = writeErrors.disallowedLinks(bad.join(", "));
+    else {
+      const r = await saveCaseRevision(sql, { setId: set.id, caseId, baseRevisionId: base, record, summary, kind: "edit", editor });
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(set.id, caseId), 303); }
+      conflict = r.reason === "conflict";
+      await refusalMessage(r, false);
+    }
+    let latestId = base;
+    if (conflict) {
+      const page = await findCasePage(sql, set.id, caseId);
+      latestId = (page && (await latestCaseRevision(sql, page.id))?.id) ?? 0;
+    }
+    draft = { record, summary, base: latestId };
+  } else if (intent === "restore") {
+    const page = await findCasePage(sql, set.id, caseId);
+    const target = page && (await getCaseRevision(sql, page.id, Number(form.get("revision_id"))));
+    if (!target) error = writeErrors.revisionMissing;
+    else {
+      const r = await saveCaseRevision(sql, {
+        setId: set.id, caseId, baseRevisionId: base, kind: "revert", restoresRevisionId: target.id,
+        record: { name: target.name, aliases: target.aliases, body: target.body },
+        summary: algPage.restoredSummary(target.id), editor,
+      });
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(set.id, caseId, "action=history"), 303); }
+      await refusalMessage(r, true);
+    }
+  }
+  if (error || errorHtml) Astro.response.status = 400;
+}
+
+// ---- Reads ----
+const q = Astro.url.searchParams;
+const action = q.get("action") ?? (q.has("diff") ? "diff" : q.has("oldid") ? "oldid" : "view");
+const page = card ? await findCasePage(sql, set.id, caseId) : undefined;
+const latest = page ? await latestCaseRevision(sql, page.id) : undefined;
+const current: CaseRecord = latest ?? EMPTY_CASE_RECORD;
+
+let rev: CaseRevisionRow | undefined;
+let prev: CaseRevisionRow | undefined;
+if (card && (action === "diff" || action === "oldid")) {
+  rev = page && (await getCaseRevision(sql, page.id, Number(q.get(action))));
+  if (rev && action === "diff") prev = await previousCaseRevision(sql, page!.id, rev.id);
+  if (!rev) Astro.response.status = 404;
+}
+const rows = page && action === "history" ? await caseHistory(sql, page.id) : [];
+const editView = canEdit && (action === "edit" || !!draft);
+const shown: CaseRecord = action === "oldid" && rev ? rev : current;
+const pageName = current.name ? copy.namedTitle(set.name, current.name) : copy.title(set.name, caseId);
+const title = site.pageTitle(!card ? copy.notFound : editView ? copy.titleEditing(pageName) : action === "history" ? copy.titleHistory(pageName) : pageName);
+const tab = (query = "") => casePath(set.id, caseId, query);
 ---
-<Base title={site.pageTitle(card ? copy.title(set.name, caseId) : copy.notFound)}>
+<Base title={title}>
   <p class="crumbs"><a href={setPath(set.id)}>{copy.backToSet(set.name)}</a></p>
   {!card ? (
     <h1>{copy.notFound}</h1>
     <p>{copy.notFoundBody(set.name)}</p>
   ) : (
     <>
-      <h1>{set.name} case <code>{caseId}</code></h1>
-      <div class="case-head">
-        <div class="diagram big" set:html={card.diagram}></div>
-        <div>
-          {card.probability && <p>{copy.probability(card.probability)}</p>}
-          <p class="hint">{copy.diagramNote}</p>
-        </div>
-      </div>
-      <h2>{copy.algsHeading}</h2>
-      {algs.length === 0 ? <p class="hint">{copy.noAlgs}</p> : (
+      {shown.name ? (
         <>
-          <p class="hint">{copy.algsNote}</p>
-          <ul class="alg-list">
-            {algs.map((a) => (
-              <li>
-                <div class="diagram small" set:html={a.membership.diagram}></div>
-                <a href={algPath(a.canonical)}><code>{a.canonical}</code></a>
-                <span class="hint">{a.stm} STM</span>
-              </li>
-            ))}
-          </ul>
+          <h1>{shown.name}</h1>
+          <p class="id-line">{copy.idLine(set.name)} <code>{caseId}</code></p>
+        </>
+      ) : <h1>{set.name} case <code>{caseId}</code></h1>}
+      {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(", ")}</p>}
+      <nav class="tabs" aria-label="Page">
+        <a href={tab()} aria-current={action === "view" ? "page" : undefined}>{copy.tabs.case}</a>
+        {canEdit && <a href={tab("action=edit")} aria-current={editView ? "page" : undefined}>{copy.tabs.edit}</a>}
+        <a href={tab("action=history")} aria-current={action === "history" || action === "diff" || action === "oldid" ? "page" : undefined}>{copy.tabs.history}</a>
+      </nav>
+      {error && <p class="error" role="alert">{error}</p>}
+      {errorHtml && <p class="error" role="alert" set:html={errorHtml}></p>}
+
+      {editView ? (
+        <form method="post" class="editor">
+          <input type="hidden" name="intent" value="save" />
+          <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
+          <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(set.name)}</span></label>
+          <input id="name" name="name" maxlength={NAME_LIMITS.nameMaxChars} value={(draft?.record ?? current).name ?? ""} autocomplete="off" />
+          <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
+          <textarea id="aliases" name="aliases" rows="3">{(draft?.record ?? current).aliases.join("\n")}</textarea>
+          <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
+          <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{(draft?.record ?? current).body}</textarea>
+          <label for="summary">{algPage.summaryLabel} <span class="hint">{algPage.summaryHint}</span></label>
+          <input id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={draft?.summary ?? ""} autocomplete="off" />
+          <p class="hint" set:html={algPage.licenseNotice}></p>
+          <div class="buttons"><button type="submit">{algPage.save}</button><a href={tab()}>{algPage.cancel}</a></div>
+          {draft && conflict && (<><h2>{algPage.currentVersionHeading}</h2><CaseDiff before={current} after={draft.record} /></>)}
+        </form>
+      ) : action === "history" ? (
+        <section>
+          <h2 class="visually-hidden">{algPage.historyHeading}</h2>
+          {rows.length === 0 ? <p class="hint">{copy.emptyBody}</p> : (
+            <ol class="history">
+              {rows.map((r, i) => (
+                <li>
+                  <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
+                  {" · "}<a href={tab(`diff=${r.id}`)}>{changeKinds[r.kind]}</a>
+                  {" · "}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
+                  {r.summary && <> · <span class="summary">{r.summary}</span></>}
+                  {i > 0 && canEdit && (
+                    <form method="post" class="inline">
+                      <input type="hidden" name="intent" value="restore" />
+                      <input type="hidden" name="revision_id" value={r.id} />
+                      <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
+                      <button type="submit" class="link">{algPage.restoreButton}</button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      ) : rev ? (
+        <section>
+          <p class="hint">
+            {algPage.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
+            {action === "diff" ? <a href={tab(`oldid=${rev.id}`)}>{algPage.viewThisVersion}</a> : <a href={tab(`diff=${rev.id}`)}>{algPage.whatChanged}</a>}
+          </p>
+          {action === "diff" ? <CaseDiff before={prev ?? EMPTY_CASE_RECORD} after={rev} /> : (
+            rev.body.trim() ? <div class="prose" set:html={renderMarkdown(rev.body)}></div> : <p class="hint">{copy.emptyBody}</p>
+          )}
+        </section>
+      ) : action === "diff" || action === "oldid" ? (
+        <p class="error">{writeErrors.revisionMissing}</p>
+      ) : (
+        <>
+          <div class="case-head">
+            <div class="diagram big" set:html={card.diagram}></div>
+            <div>
+              {card.probability && <p>{copy.probability(card.probability)}</p>}
+              <p class="hint">{copy.diagramNote}</p>
+            </div>
+          </div>
+          <h2>{copy.aboutHeading}</h2>
+          {current.body.trim() ? <div class="prose" set:html={renderMarkdown(current.body)}></div> : (
+            <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab("action=edit"))} /></>}</p>
+          )}
+          {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
+          <h2>{copy.algsHeading}</h2>
+          {algs.length === 0 ? <p class="hint">{copy.noAlgs}</p> : (
+            <>
+              <p class="hint">{copy.algsNote}</p>
+              <ul class="alg-list">
+                {algs.map((a) => (
+                  <li>
+                    <div class="diagram small" set:html={a.membership.diagram}></div>
+                    <a href={algPath(a.canonical)}><code>{a.canonical}</code></a>
+                    <span class="hint">{a.stm} STM</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </>
       )}
     </>
@@ -49,8 +237,24 @@ if (!card) Astro.response.status = 404;
 
 <style>
   .crumbs { margin: 20px 0 0; font-size: 14px; }
+  h1 { overflow-wrap: anywhere; }
   h1 code { font-weight: 600; }
+  .id-line { margin: -4px 0 8px; color: var(--muted); }
+  .aliases { margin: 0 0 12px; overflow-wrap: anywhere; }
   h2 { font: 600 20px var(--serif); margin: 32px 0 8px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }
+  .tabs a { padding: 6px 12px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .editor label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  .editor textarea, .editor input { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
+  .buttons { display: flex; align-items: center; gap: 16px; }
+  .history { list-style: none; padding: 0; margin: 0; }
+  .history li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .history .size { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .summary { font-style: italic; }
+  form.inline { display: inline; margin-left: 8px; }
+  .prose { max-width: 65ch; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .case-head { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
   .case-head p { margin: 0 0 8px; max-width: 45ch; }
   .alg-list { list-style: none; padding: 0; margin: 0; }

@@ -1,12 +1,18 @@
 ---
 import Base from "../layouts/Base.astro";
-import { algPath } from "../lib/alg-url";
+import { algPath, casePath } from "../lib/alg-url";
+import { findSet } from "../lib/server/cases";
 import { recentChanges } from "../lib/server/algs";
 import { sql } from "../lib/server/db";
 import { formatTime, sizeDelta } from "../lib/ui/format";
-import { changeKinds, recentChanges as copy, site } from "../copy";
+import { casePage, changeKinds, recentChanges as copy, site } from "../copy";
 const LIMIT = 100;
-const rows = await recentChanges(sql, LIMIT);
+const rows = (await recentChanges(sql, LIMIT)).map((r) => {
+  if (r.canonical !== null) return { ...r, path: (q = "") => algPath(r.canonical!, q), isAlg: true, label: r.canonical };
+  const setName = findSet(r.set_id!)?.name ?? r.set_id!;
+  // A case is shown by the name it had in this revision, or by its id.
+  return { ...r, path: (q = "") => casePath(r.set_id!, r.case_id!, q), isAlg: false, label: r.name ?? casePage.title(setName, r.case_id!) };
+});
 ---
 <Base title={site.pageTitle(copy.heading)}>
   <h1>{copy.heading}</h1>
@@ -16,8 +22,8 @@ const rows = await recentChanges(sql, LIMIT);
       {rows.map((r) => (
         <li>
           <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
-          {" · "}<a href={algPath(r.canonical)}><code>{r.canonical}</code></a>
-          {" · "}<a href={algPath(r.canonical, `diff=${r.id}`)}>{changeKinds[r.kind]}</a>
+          {" · "}<a href={r.path()}>{r.isAlg ? <code>{r.label}</code> : r.label}</a>
+          {" · "}<a href={r.path(`diff=${r.id}`)}>{changeKinds[r.kind]}</a>
           {" · "}<span class="size">{sizeDelta(r.size, r.prev_size)}</span>
           {r.summary && <> · <i>{r.summary}</i></>}
         </li>

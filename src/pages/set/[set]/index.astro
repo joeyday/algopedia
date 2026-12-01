@@ -4,6 +4,7 @@ import { casePath } from "../../../lib/alg-url";
 import { sql } from "../../../lib/server/db";
 import { algsInSet } from "../../../lib/server/sets";
 import { caseCards, findSet } from "../../../lib/server/cases";
+import { caseRecords } from "../../../lib/server/case-pages";
 import { setDescriptions, setPage as copy, site } from "../../../copy";
 
 const set = findSet(Astro.params.set ?? "");
@@ -13,6 +14,7 @@ if (!set) {
   return new Response(null, { status: 404 });
 }
 const { cards, skip } = caseCards(set, await algsInSet(sql, set.id));
+const records = await caseRecords(sql, set.id);
 const withAlgs = cards.filter((c) => c.algs.length);
 const without = cards.filter((c) => !c.algs.length);
 ---
@@ -29,7 +31,7 @@ const without = cards.filter((c) => !c.algs.length);
         <ul class="sets cases">
           {(list as typeof cards).map((c) => (
             <li class="set">
-              <h3><a href={casePath(set.id, c.id)}><code>{c.id}</code></a></h3>
+              <h3><a href={casePath(set.id, c.id)}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></h3>
               <a class="diagram" href={casePath(set.id, c.id)} set:html={c.diagram}></a>
               <p class="case-facts">
                 {c.probability && <>{copy.probability(c.probability)}<br /></>}

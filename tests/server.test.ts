@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { clientIp, hashIp, networkPrefix } from "../src/lib/server/ip";
 import { disallowedLinks, isAllowedLink, renderMarkdown } from "../src/lib/server/markdown";
-import { algPath, algSlug, slugToInput } from "../src/lib/alg-url";
+import { algPath, algSlug, casePath, slugToInput } from "../src/lib/alg-url";
+import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from "../src/lib/case-names";
 
 describe("IP hashing", () => {
   it("uses /24 and /64 prefixes", () => {
@@ -53,5 +54,37 @@ describe("alg URLs", () => {
     expect(algSlug("y R U R′ [y′]")).toBe("y_R_U_R'_[y']");
     expect(algPath("y R U R′ [y′]")).toBe("/alg/y_R_U_R'_%5By'%5D");
     expect(slugToInput("y_R_U_R'_[y']")).toBe("y R U R' [y']");
+  });
+});
+
+describe("case names", () => {
+  it("cleans names and compares them loosely", () => {
+    expect(cleanName("  T\u0000 perm\n ")).toBe("T perm");
+    expect(nameKey("H-PERM")).toBe(nameKey(" h-perm "));
+    expect(nameKey("T perm")).not.toBe(nameKey("T-perm"));
+  });
+  it("parses aliases one per line, dropping blanks, duplicates and the canonical name", () => {
+    expect(parseAliases("Tperm\n\n  t-perm \nTPERM\nT\n", "T-perm")).toEqual(["Tperm", "T"]);
+    expect(parseAliases("", null)).toEqual([]);
+  });
+  it("finds problems in a record's own names", () => {
+    expect(nameProblem({ name: null, aliases: ["T"] })).toEqual({ kind: "aliasesWithoutName" });
+    expect(nameProblem({ name: "x".repeat(61), aliases: [] })).toEqual({ kind: "tooLong", name: "x".repeat(61) });
+    expect(nameProblem({ name: "T-perm", aliases: Array.from({ length: 31 }, (_, i) => `a${i}`) })).toEqual({ kind: "tooManyAliases" });
+    expect(nameProblem({ name: "T-perm", aliases: ["T"] })).toBeUndefined();
+    expect(nameProblem(EMPTY_CASE_RECORD)).toBeUndefined();
+  });
+  it("keeps names unique within a set, canonical or alias", () => {
+    const others: [string, { name: string | null; aliases: string[] }][] = [["abc", { name: "H-perm", aliases: ["H"] }], ["def", { name: null, aliases: [] }]];
+    expect(nameClash({ name: "Z-perm", aliases: ["h"] }, others)).toEqual({ name: "h", caseId: "abc" });
+    expect(nameClash({ name: "h-perm", aliases: [] }, others)).toEqual({ name: "h-perm", caseId: "abc" });
+    expect(nameClash({ name: "Z-perm", aliases: ["Z"] }, others)).toBeUndefined();
+  });
+  it("compares whole records", () => {
+    expect(sameRecord({ name: "T", aliases: ["a"], body: "x" }, { name: "T", aliases: ["a"], body: "x" })).toBe(true);
+    expect(sameRecord({ name: "T", aliases: ["a"], body: "x" }, { name: "T", aliases: [], body: "x" })).toBe(false);
+  });
+  it("names case pages by path, with views as a query", () => {
+    expect(casePath("PLL", "abc", "action=edit")).toBe("/set/PLL/abc?action=edit");
   });
 });

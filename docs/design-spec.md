@@ -106,7 +106,17 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 
 - `/` (the home page) lists every set; `/set` redirects there, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
 - Alg pages link each set diagram to its set and to the case the alg solves.
-- Set and case pages are generated only for now: no community text and no names. Case names come later as community-edited aliases (see [#1](https://github.com/joeyday/algopedia/issues/1)).
+- Set pages are generated only for now; their community text is [#2](https://github.com/joeyday/algopedia/issues/2). Case pages have community names and text (see [Case names](#case-names-built-2026-11-30)).
+
+#### Case names (built 2026-11-30)
+
+The case id comes from the engine; a case's names and text come from the community ([#1](https://github.com/joeyday/algopedia/issues/1)).
+
+- **Every case the engine lists can be edited,** including cases no alg on the site solves yet. There's no submit step: a case's first edit creates its record (a `case_pages` row). F2L cases are listed only once an alg solves them, so only those can be edited.
+- **One canonical name and any number of aliases.** The canonical name is shown wherever the case appears: the case page heading, the set page's list of cases, the alg page's link to the case it solves, and recent changes. Without one, pages fall back to the case id. Aliases need a canonical name. Different conventions can each claim the canonical name; for now only one is canonical and the others are aliases.
+- **A name is unique within its set,** canonical or alias, but the same name can appear in different sets (an H-perm in PLL and in EPLL). Names compare ignoring case and extra spaces, so "H-perm" and "h-PERM" clash. Writers to one set take turns (a transaction-scoped advisory lock), and a save or restore that would reuse another case's name is refused with a link to that case. Names are plain text, at most 60 characters, with at most 30 aliases.
+- **Edits are atomic.** A case revision holds the whole record: canonical name, aliases and community text. History, diffs and restore work on the whole record, so restoring an old revision brings back its names too. Diffs show each field that changed.
+- Case revisions live in the same `revisions` table as alg revisions (each revision belongs to exactly one page), so the abuse controls cover them unchanged.
 
 ### Later layers (see [GitHub Issues](https://github.com/joeyday/algopedia/issues))
 
@@ -137,7 +147,7 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 - Puzzle: 3×3×3 only.
 - Alg sets: F2L, OLL, PLL and ZBLL, plus the 2-look steps EOLL, OCLL, CPLL and EPLL.
 - **Alg pages.** Each page shows the alg and which sets it belongs to, with a diagram of its exact case state for each set, alongside the community text.
-- **Set and case pages** (added 2026-11-30, beyond the original MVP): generated only, with case ids but no case names yet.
+- **Set and case pages** (added 2026-11-30, beyond the original MVP): set pages are generated only; case pages also have community names and text.
 
 ## Content model
 
@@ -190,7 +200,8 @@ Without accounts, the levers that need a known editor aren't available: revertin
   - It works like a rollback: for each page whose latest edit matches, it restores the newest revision by anyone else. A page someone else edited afterward is skipped and reported, to check by hand.
   - It reports by default and writes only with `--apply`.
   - Algs can't be deleted yet, so an alg added by the matched editor has its text blanked.
-- **Page protection** for a single page: `config/protected-pages.txt` lists protected pages. Changing it takes a deploy, and git keeps its history.
+  - Case pages roll back their whole record (name, aliases and text). A case whose record the matched editor created goes back to no name or text. A rollback that would reuse a name another case has taken since is skipped and reported.
+- **Page protection** for a single page: `config/protected-pages.txt` lists protected pages, algs by canonical sequence and cases by path (`/set/PLL/<case id>`). Changing it takes a deploy, and git keeps its history.
 - **A global kill switch** for all editing, as a last resort: the `EDITING_DISABLED` environment variable on the Cloud Run service. Changing it starts a new revision within a minute or so, with no build, which matters in an emergency.
 - **The link allowlist** is `config/link-allowlist.txt`. Edits with other links are rejected with a message naming them, and community text can't contain raw HTML or images.
 - **IP hashes are cleared** after 30 days by a query run on every write, so no scheduled job is needed.

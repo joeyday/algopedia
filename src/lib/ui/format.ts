@@ -13,3 +13,7 @@ export function fraction(part: number, whole: number): string {
   const g = gcd(part, whole) || 1;
   return `${part / g}/${whole / g}`;
 }
+
+/** Text made safe to put inside HTML, for copy entries marked HTML that take community text. */
+export const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

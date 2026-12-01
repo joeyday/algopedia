@@ -1,0 +1,23 @@
+---
+// What changed between two versions of a case's record: its name, its aliases
+// and its community text, each shown only when it changed.
+import Diff from "./Diff.astro";
+import type { CaseRecord } from "../lib/case-names";
+import { casePage as copy } from "../copy";
+interface Props { before: CaseRecord; after: CaseRecord }
+const { before, after } = Astro.props;
+const fields = [
+  { label: copy.diffLabels.name, before: before.name ?? "", after: after.name ?? "" },
+  { label: copy.diffLabels.aliases, before: before.aliases.join("\n"), after: after.aliases.join("\n") },
+  { label: copy.diffLabels.body, before: before.body, after: after.body },
+].filter((f) => f.before !== f.after);
+---
+{fields.map((f) => (
+  <section class="field">
+    <h3>{f.label}</h3>
+    <Diff before={f.before} after={f.after} />
+  </section>
+))}
+<style>
+  .field h3 { font-size: 14px; letter-spacing: 0.04em; margin: 16px 0 6px; }
+</style>

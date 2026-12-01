@@ -2,6 +2,7 @@
 // client, so admin scripts can reuse them outside Astro.
 import type postgres from "postgres";
 import { ANALYZER_VERSION, analyze, type Analysis } from "../analyzer";
+import { revisionSize } from "./case-pages";
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
@@ -10,7 +11,12 @@ export interface RevisionRow {
   id: number; alg_id: number; created_at: Date; body: string; summary: string;
   kind: "create" | "edit" | "revert"; restores_revision_id: number | null;
 }
-export interface RecentChange extends Omit<RevisionRow, "body"> { canonical: string; size: number; prev_size: number | null }
+/** A change to any page: an alg (`canonical` set) or a case (`set_id` and `case_id` set). */
+export interface RecentChange extends Omit<RevisionRow, "body" | "alg_id"> {
+  alg_id: number | null; canonical: string | null;
+  case_page_id: number | null; set_id: string | null; case_id: string | null; name: string | null;
+  size: number; prev_size: number | null;
+}
 export interface EditorHashes { ipHash: Buffer | null; prefixHash: Buffer | null }
 
 const REVISION_COLUMNS = "id, alg_id, created_at, body, summary, kind, restores_revision_id";
@@ -75,11 +81,15 @@ export async function history(sql: Sql, algId: number): Promise<(Omit<RevisionRo
 }
 
 export async function recentChanges(sql: Sql, limit = 100): Promise<RecentChange[]> {
+  const size = (t: string) => sql.unsafe(revisionSize(t));
   return sql<RecentChange[]>`
-    select r.id, r.alg_id, r.created_at, r.summary, r.kind, r.restores_revision_id, a.canonical,
-           length(r.body)::int as size,
-           (select length(p.body)::int from revisions p where p.alg_id = r.alg_id and p.id < r.id order by p.id desc limit 1) as prev_size
-    from revisions r join algs a on a.id = r.alg_id
+    select r.id, r.alg_id, r.case_page_id, r.created_at, r.summary, r.kind, r.restores_revision_id,
+           a.canonical, c.set_id, c.case_id, r.name, ${size("r")} as size,
+           case when r.alg_id is not null
+             then (select ${size("p")} from revisions p where p.alg_id = r.alg_id and p.id < r.id order by p.id desc limit 1)
+             else (select ${size("p")} from revisions p where p.case_page_id = r.case_page_id and p.id < r.id order by p.id desc limit 1)
+           end as prev_size
+    from revisions r left join algs a on a.id = r.alg_id left join case_pages c on c.id = r.case_page_id
     order by r.id desc limit ${limit}`;
 }
 

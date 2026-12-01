@@ -13,6 +13,7 @@ import {
   createAlg, findAlg, getRevision, history, latestRevision, previousRevision, purgeOldIpHashes, saveRevision,
   type AlgRow, type RevisionRow,
 } from "../../lib/server/algs";
+import { caseNames } from "../../lib/server/case-pages";
 import { disallowedLinks, renderMarkdown } from "../../lib/server/markdown";
 import { editingDisabled, editorHashes, isProtected, LIMITS, writeRefusal } from "../../lib/server/policy";
 
@@ -95,6 +96,8 @@ if (alg && (action === "diff" || action === "oldid")) {
   if (rev && action === "diff") prev = await previousRevision(sql, alg.id, rev.id);
   if (!rev) Astro.response.status = 404;
 }
+const names = shownAnalysis ? await caseNames(sql, shownAnalysis.sets.map((s) => ({ setId: s.id, caseId: s.caseId }))) : new Map();
+const caseName = (setId: string, caseId: string) => names.get(`${setId}/${caseId}`);
 const rows = alg && action === "history" ? await history(sql, alg.id) : [];
 const editView = action === "edit" || !!draft;
 const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.titleEditing(canonical) : action === "history" ? copy.titleHistory(canonical) : canonical);
@@ -118,7 +121,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
 
       {!alg ? (
         <section>
-          <div class="analysis" set:html={analysisHtml({ ok: true, analysis }, { showCanonical: false })}></div>
+          <div class="analysis" set:html={analysisHtml({ ok: true, analysis }, { showCanonical: false, caseName })}></div>
           <div class="missing">
             <p>{copy.unsubmitted}</p>
             {editingDisabled() ? <p class="hint">{copy.submittingDisabled}</p> : (
@@ -172,7 +175,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
         <p class="error">{writeErrors.revisionMissing}</p>
       ) : (
         <section>
-          <div class="analysis" set:html={analysisHtml({ ok: true, analysis: shownAnalysis! }, { showCanonical: false })}></div>
+          <div class="analysis" set:html={analysisHtml({ ok: true, analysis: shownAnalysis! }, { showCanonical: false, caseName })}></div>
           <h2>{copy.aboutHeading}</h2>
           {latest?.body.trim() ? <div class="prose" set:html={renderMarkdown(latest.body)}></div> : (
             <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(algPath(canonical, "action=edit"))} /></>}</p>

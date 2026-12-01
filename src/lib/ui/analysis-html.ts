@@ -7,7 +7,13 @@ import { algPath, casePath, setPath } from "../alg-url";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCanonical?: boolean | undefined } = {}): string {
+export interface AnalysisHtmlOptions {
+  showCanonical?: boolean | undefined;
+  /** The community name of a case, when the caller knows it (the server does; the browser doesn't). */
+  caseName?: ((setId: string, caseId: string) => string | undefined) | undefined;
+}
+
+export function analysisHtml(result: AnalyzeResult | undefined, opts: AnalysisHtmlOptions = {}): string {
   if (!result) return `<p class="hint">${copy.emptyPrompt}</p>`;
   if (!result.ok) return `<p class="error" role="alert">${esc(result.error)}</p>`;
   const a = result.analysis;
@@ -15,7 +21,7 @@ export function analysisHtml(result: AnalyzeResult | undefined, opts: { showCano
   const sets = a.sets.length
     ? `<ul class="sets">${a.sets
         .map((s) => {
-          const kase = `<a href="${casePath(s.id, s.caseId)}">${esc(copy.caseLink(s.caseId))}</a>`;
+          const kase = `<a href="${casePath(s.id, s.caseId)}">${esc(copy.caseLink(s.caseId, opts.caseName?.(s.id, s.caseId)))}</a>`;
           return `<li class="set"><h3><a href="${setPath(s.id)}">${esc(s.name)}</a></h3><div class="diagram">${s.diagram}</div><p class="case">${kase}</p></li>`;
         })
         .join("")}</ul>`
