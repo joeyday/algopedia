@@ -169,9 +169,9 @@ describe('method names', () => {
 describe('methods using a set', () => {
   const methods = [
     { name: 'Roux', setIds: ['CMLL', 'LSE'] },
-    { name: 'CFOP', setIds: ['F2L', 'OLL', 'PLL'] },
+    { name: 'Petrus', setIds: ['PLL'] },
     { name: 'ZB', setIds: ['ZBLL'] },
-    { name: 'Petrus', setIds: ['PLL'] }
+    { name: 'CFOP', setIds: ['F2L', 'OLL', 'PLL'] }
   ]
   it('lists the methods whose sets include it, sorted by name', () => {
     expect(methodsUsingSet(methods, 'PLL').map((m) => m.name)).toEqual(['CFOP', 'Petrus'])

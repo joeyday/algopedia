@@ -22,7 +22,7 @@ import { EMPTY_SET_RECORD, setLabel, setNameTooLong, type SetRecord } from '../.
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
-import { algPage, changeKinds, methodsIndex, setDescriptions, setPage as copy, site, writeErrors } from '../../../copy'
+import { algPage, changeKinds, setDescriptions, setPage as copy, site, writeErrors } from '../../../copy'
 
 const set = findSet(Astro.params.set ?? '')
 if (!set) {
@@ -128,12 +128,16 @@ const name = setLabel(set.id, current.name)
 const title = site.pageTitle(editView ? copy.titleEditing(name) : action === 'history' ? copy.titleHistory(name) : copy.title(name))
 const tab = (query = '') => setPath(set.id, query)
 
-const showCases = action === 'view'
+// The normal view: what the template shows when it isn't the edit form, history or an old revision.
+// Not just action === 'view', since ?action=edit without edit rights (or an unknown action) falls
+// through to it, and a failed save re-shows the form without ?action=edit.
+const showView = !editView && action !== 'history' && action !== 'diff' && action !== 'oldid'
+const showCases = showView
 const { cards, skip } = showCases ? caseCards({ ...set, name }, await algsInSet(sql, set.id)) : { cards: [], skip: null }
 const records = showCases ? await caseRecords(sql, set.id) : new Map()
 const withAlgs = cards.filter((c) => c.algs.length)
 const without = cards.filter((c) => !c.algs.length)
-const usedBy = action === 'view' ? methodsUsingSet(await currentMethods(sql), set.id) : []
+const usedBy = showView ? methodsUsingSet(await currentMethods(sql), set.id) : []
 const shownName = setLabel(set.id, shown.name)
 ---
 <Base title={title} description={setDescriptions[set.id]}>
@@ -208,7 +212,7 @@ const shownName = setLabel(set.id, shown.name)
       {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
       {usedBy.length > 0 && (
         <section>
-          <h2>{methodsIndex.heading}</h2>
+          <h2>{copy.methodsHeading}</h2>
           <ul class="used-by">
             {usedBy.map((m) => <li><a href={methodPath(m.name)}>{m.name}</a></li>)}
           </ul>
@@ -256,7 +260,7 @@ const shownName = setLabel(set.id, shown.name)
   form.inline { display: inline; margin-left: 8px; }
   .prose { max-width: 65ch; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .used-by { padding-left: 24px; max-width: 65ch; }
+  .used-by { padding-left: 24px; max-width: 65ch; overflow-wrap: anywhere; }
   .used-by li { margin: 6px 0; }
   .used-by a { font-weight: 600; }
   .cases .set { padding: 10px 12px 12px; }
