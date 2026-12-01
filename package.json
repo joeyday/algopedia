@@ -12,7 +12,7 @@
     "preview": "astro preview",
     "test": "vitest run",
     "check": "astro check && tsc --noEmit",
-    "lint": "ts-standard",
+    "lint": "eslint",
     "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
     "db:migrate:prod": "DATABASE_URL_DIRECT=\"$(gcloud secrets versions access latest --secret=database-url-direct --project=algopedia)\" tsx scripts/migrate.ts",
     "db:refresh": "neonctl branches reset dev --parent --project-id polished-dream-18637550",
@@ -23,9 +23,12 @@
     "@astrojs/check": "0.9.12",
     "@types/markdown-it": "14.2.0",
     "@types/node": "22.20.7",
-    "ts-standard": "12.0.2",
+    "eslint": "10.15.0",
+    "eslint-plugin-astro": "3.2.1",
+    "neostandard": "0.14.1",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
+    "typescript-eslint": "8.73.0",
     "vitest": "5.1.2"
   },
   "dependencies": {

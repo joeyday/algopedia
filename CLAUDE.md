@@ -4,8 +4,8 @@ Joey is the owner. He's a long-time software engineer and is opinionated about c
 
 ## Code style
 
-- **Standard style.** Joey writes JavaScript in [Standard](https://standardjs.com) style: no semicolons, 2-space indent, single quotes, a space before function parentheses, and so on. For TypeScript the equivalent is [`ts-standard`](https://github.com/standard/ts-standard).
-- **The existing code doesn't follow it yet.** It uses double quotes and semicolons. Don't mix styles within a file, and don't reformat files piecemeal as a side effect of other work. Converting the codebase should be its own change: add `ts-standard` as a dev dependency with a `lint` script, run `ts-standard --fix`, and land that as a standalone commit. Ask Joey before doing it, since it touches every file. Once it's done, keep `npm run lint` passing and add it to CI alongside `test` and `check`.
+- **Standard style.** Joey writes JavaScript in [Standard](https://standardjs.com) style: no semicolons, 2-space indent, single quotes, a space before function parentheses, and so on. It's enforced with [`neostandard`](https://github.com/neostandard/neostandard) (the maintained successor to `standard` and `ts-standard`) plus `eslint-plugin-astro`, so `.astro` frontmatter and `<script>` blocks are covered too. `eslint.config.js` also adds back the type-aware TypeScript rules `ts-standard` had, such as `strict-boolean-expressions` and explicit return types.
+- **Keep `npm run lint` passing.** CI runs it alongside `test` and `check`. `npx eslint --fix` handles most style errors, but check its type-assertion and `async` fixes by hand, since those can change behavior.
 - **Valid HTML and CSS.** Pages should pass the W3C validators (the [Nu HTML Checker](https://validator.w3.org/nu/) and the [CSS validator](https://jigsaw.w3.org/css-validator/)). Joey isn't always diligent about checking this himself, so do it for him where practical.
 
 ## Colors and theming
