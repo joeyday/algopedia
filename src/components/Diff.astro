@@ -1,7 +1,7 @@
 ---
-import { diffWordsWithSpace } from "diff";
-interface Props { before: string; after: string }
-const parts = diffWordsWithSpace(Astro.props.before, Astro.props.after);
+import { diffWordsWithSpace } from 'diff'
+interface Props { before: string, after: string }
+const parts = diffWordsWithSpace(Astro.props.before, Astro.props.after)
 ---
 <pre class="diff">{parts.map((p) => p.added ? <ins>{p.value}</ins> : p.removed ? <del>{p.value}</del> : <span>{p.value}</span>)}</pre>
 <style>

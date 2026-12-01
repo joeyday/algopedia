@@ -1,25 +1,25 @@
 ---
-import Base from "../layouts/Base.astro";
-import { analyze } from "../lib/analyzer";
-import { analysisHtml, submitActionsHtml, type AlgStatus } from "../lib/ui/analysis-html";
-import { sql } from "../lib/server/db";
-import { algExists } from "../lib/server/algs";
-import { editingDisabled } from "../lib/server/policy";
-import { setNames } from "../lib/server/set-pages";
-import { submitPage, site } from "../copy";
+import Base from '../layouts/Base.astro'
+import { analyze } from '../lib/analyzer'
+import { analysisHtml, submitActionsHtml, type AlgStatus } from '../lib/ui/analysis-html'
+import { sql } from '../lib/server/db'
+import { algExists } from '../lib/server/algs'
+import { editingDisabled } from '../lib/server/policy'
+import { setNames } from '../lib/server/set-pages'
+import { submitPage, site } from '../copy'
 
-const alg = Astro.url.searchParams.get("alg") ?? "";
-const result = alg.trim() ? await analyze(alg) : undefined;
+const alg = Astro.url.searchParams.get('alg') ?? ''
+const result = alg.trim() ? await analyze(alg) : undefined
 // Set names are few, so the page carries them all for the browser's own analysis.
-const names = Object.fromEntries(await setNames(sql));
-let actions = "";
+const names = Object.fromEntries(await setNames(sql))
+let actions = ''
 if (result?.ok) {
-  const canonical = result.analysis.canonical;
+  const canonical = result.analysis.canonical
   const status: AlgStatus = {
     exists: await algExists(sql, canonical),
-    canSubmit: !editingDisabled(),
-  };
-  actions = submitActionsHtml(canonical, status);
+    canSubmit: !editingDisabled()
+  }
+  actions = submitActionsHtml(canonical, status)
 }
 ---
 <Base title={site.pageTitle(submitPage.heading)}>
@@ -36,55 +36,55 @@ if (result?.ok) {
 </Base>
 
 <script>
-  import { analyze } from "../lib/analyzer";
-  import { analysisHtml, submitActionsHtml, type AlgStatus } from "../lib/ui/analysis-html";
+  import { analyze } from '../lib/analyzer'
+  import { analysisHtml, submitActionsHtml, type AlgStatus } from '../lib/ui/analysis-html'
 
-  const input = document.querySelector<HTMLInputElement>("#alg")!;
-  const out = document.querySelector<HTMLElement>("#analysis")!;
-  const actions = document.querySelector<HTMLElement>("#actions")!;
-  const setNames = JSON.parse(out.dataset.setNames ?? "{}") as Record<string, string>;
-  const setName = (id: string) => setNames[id];
-  const known = new Map<string, AlgStatus>(); // canonical → status, so retyping doesn't refetch
-  let seq = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const input = document.querySelector<HTMLInputElement>('#alg')!
+  const out = document.querySelector<HTMLElement>('#analysis')!
+  const actions = document.querySelector<HTMLElement>('#actions')!
+  const setNames = JSON.parse(out.dataset.setNames ?? '{}') as Record<string, string>
+  const setName = (id: string) => setNames[id]
+  const known = new Map<string, AlgStatus>() // canonical → status, so retyping doesn't refetch
+  let seq = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
 
-  function showActions(html: string) {
-    actions.innerHTML = html;
-    actions.hidden = !html;
+  function showActions (html: string) {
+    actions.innerHTML = html
+    actions.hidden = !html
   }
 
-  async function update() {
-    const mine = ++seq;
-    const text = input.value;
-    const result = text.trim() ? await analyze(text) : undefined;
-    if (mine !== seq) return; // a newer keystroke won
-    out.innerHTML = analysisHtml(result, { setName });
-    const url = new URL(location.href);
-    if (text.trim()) url.searchParams.set("alg", text);
-    else url.searchParams.delete("alg");
-    history.replaceState(null, "", url);
+  async function update () {
+    const mine = ++seq
+    const text = input.value
+    const result = text.trim() ? await analyze(text) : undefined
+    if (mine !== seq) return // a newer keystroke won
+    out.innerHTML = analysisHtml(result, { setName })
+    const url = new URL(location.href)
+    if (text.trim()) url.searchParams.set('alg', text)
+    else url.searchParams.delete('alg')
+    history.replaceState(null, '', url)
 
-    clearTimeout(timer);
-    if (!result?.ok) return showActions("");
-    const canonical = result.analysis.canonical;
-    const cached = known.get(canonical);
-    showActions(submitActionsHtml(canonical, cached));
-    if (cached) return;
+    clearTimeout(timer)
+    if (!result?.ok) return showActions('')
+    const canonical = result.analysis.canonical
+    const cached = known.get(canonical)
+    showActions(submitActionsHtml(canonical, cached))
+    if (cached) return
     // Wait for a pause in typing before asking the server.
     timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/alg-status?alg=${encodeURIComponent(canonical)}`);
-        if (!res.ok) throw new Error(String(res.status));
-        const status = (await res.json()) as AlgStatus;
-        known.set(canonical, status);
-        if (mine === seq) showActions(submitActionsHtml(canonical, status));
+        const res = await fetch(`/api/alg-status?alg=${encodeURIComponent(canonical)}`)
+        if (!res.ok) throw new Error(String(res.status))
+        const status = (await res.json()) as AlgStatus
+        known.set(canonical, status)
+        if (mine === seq) showActions(submitActionsHtml(canonical, status))
       } catch {
-        if (mine === seq) showActions("");
+        if (mine === seq) showActions('')
       }
-    }, 250);
+    }, 250)
   }
-  input.addEventListener("input", update);
-  input.form!.addEventListener("submit", (e) => e.preventDefault());
+  input.addEventListener('input', update)
+  input.form!.addEventListener('submit', (e) => e.preventDefault())
 </script>
 
 <style>

@@ -1,101 +1,101 @@
-import { describe, expect, it } from "vitest";
-import { analyze, type Analysis } from "../src/lib/analyzer";
-import { loadKPuzzle, stateOfTransformation } from "../src/lib/analyzer/cube";
-import { FACE_COLORS, NO_MASK, renderDiagram, stickers } from "../src/lib/analyzer/diagram";
-import { FACELETS } from "../src/lib/analyzer/facelets";
-import { ALG_SETS } from "../src/lib/analyzer/sets";
-import { aufVariants, caseIdOf, compose, enumerateCases, invert } from "../src/lib/analyzer/cases";
-import { fraction } from "../src/lib/ui/format";
-import { faceletTable } from "../scripts/gen-facelets.mjs";
+import { describe, expect, it } from 'vitest'
+import { analyze, type Analysis } from '../src/lib/analyzer'
+import { loadKPuzzle, stateOfTransformation } from '../src/lib/analyzer/cube'
+import { FACE_COLORS, NO_MASK, renderDiagram, stickers } from '../src/lib/analyzer/diagram'
+import { FACELETS } from '../src/lib/analyzer/facelets'
+import { ALG_SETS } from '../src/lib/analyzer/sets'
+import { aufVariants, caseIdOf, compose, enumerateCases, invert } from '../src/lib/analyzer/cases'
+import { fraction } from '../src/lib/ui/format'
+import { faceletTable } from '../scripts/gen-facelets.mjs'
 
-async function ok(input: string): Promise<Analysis> {
-  const r = await analyze(input);
-  if (!r.ok) throw new Error(`${input}: ${r.error}`);
-  return r.analysis;
+async function ok (input: string): Promise<Analysis> {
+  const r = await analyze(input)
+  if (!r.ok) throw new Error(`${input}: ${r.error}`)
+  return r.analysis
 }
-const setsOf = async (input: string) => (await ok(input)).sets.map((s) => s.id);
+const setsOf = async (input: string) => (await ok(input)).sets.map((s) => s.id)
 
-describe("notation", () => {
+describe('notation', () => {
   it.each([
-    ["R U R' U'", "R U R′ U′"],
-    ["R U R’ U′", "R U R′ U′"],
-    ["r U r'", "Rw U Rw′"],
-    ["r U", "Rw U [x′]"],
-    ["R2' U2", "R2 U2"],
-    ["R3", "R′"],
-    ["[R, U]", "R U R′ U′"],
-    ["(R U R' U')2", "R U R′ U′ R U R′ U′"],
-    ["R U R'  // a comment", "R U R′"],
-  ])("%s → %s", async (input, canonical) => {
-    expect((await ok(input)).canonical).toBe(canonical);
-  });
+    ["R U R' U'", 'R U R′ U′'],
+    ['R U R’ U′', 'R U R′ U′'],
+    ["r U r'", 'Rw U Rw′'],
+    ['r U', 'Rw U [x′]'],
+    ["R2' U2", 'R2 U2'],
+    ['R3', 'R′'],
+    ['[R, U]', 'R U R′ U′'],
+    ["(R U R' U')2", 'R U R′ U′ R U R′ U′'],
+    ["R U R'  // a comment", 'R U R′']
+  ])('%s → %s', async (input, canonical) => {
+    expect((await ok(input)).canonical).toBe(canonical)
+  })
 
-  it.each(["", "Q", "2R", "R4", "y", "x y2", "R U [R]", "R U R' ["])("rejects %j", async (input) => {
-    expect((await analyze(input)).ok).toBe(false);
-  });
-});
+  it.each(['', 'Q', '2R', 'R4', 'y', 'x y2', 'R U [R]', "R U R' ["])('rejects %j', async (input) => {
+    expect((await analyze(input)).ok).toBe(false)
+  })
+})
 
-describe("closing rotation", () => {
+describe('closing rotation', () => {
   it.each([
-    ["y R U R'", "y R U R′ [y′]"],
-    ["R U R' y", "R U R′"],
-    ["y R U R' y", "y R U R′ [y′]"],
-    ["y R U R' y'", "y R U R′ [y′]"],
-    ["y R U R' [y]", "y R U R′ [y′]"], // a wrong typed closing rotation is recomputed
-    ["R U Rw'", "R U Rw′ [x]"],
-    ["M U", "M U [x]"],
-    ["E R", "E R [y]"],
-    ["S R", "S R [z′]"],
-    ["x' y2 R", "x′ y2 R [y2 x]"], // fewest moves, then y before x before z
-  ])("%s → %s", async (input, canonical) => {
-    expect((await ok(input)).canonical).toBe(canonical);
-  });
+    ["y R U R'", 'y R U R′ [y′]'],
+    ["R U R' y", 'R U R′'],
+    ["y R U R' y", 'y R U R′ [y′]'],
+    ["y R U R' y'", 'y R U R′ [y′]'],
+    ["y R U R' [y]", 'y R U R′ [y′]'], // a wrong typed closing rotation is recomputed
+    ["R U Rw'", 'R U Rw′ [x]'],
+    ['M U', 'M U [x]'],
+    ['E R', 'E R [y]'],
+    ['S R', 'S R [z′]'],
+    ["x' y2 R", 'x′ y2 R [y2 x]'] // fewest moves, then y before x before z
+  ])('%s → %s', async (input, canonical) => {
+    expect((await ok(input)).canonical).toBe(canonical)
+  })
 
-  it("always leaves the centers home", async () => {
-    for (const input of ["Rw U Fw", "x y z R", "M E S", "Uw2 Dw' Bw"]) {
-      const a = await ok(input);
-      expect(a.netEffect.CENTERS.pieces).toEqual([0, 1, 2, 3, 4, 5]);
+  it('always leaves the centers home', async () => {
+    for (const input of ['Rw U Fw', 'x y z R', 'M E S', "Uw2 Dw' Bw"]) {
+      const a = await ok(input)
+      expect(a.netEffect.CENTERS.pieces).toEqual([0, 1, 2, 3, 4, 5])
     }
-  });
-});
+  })
+})
 
-describe("move count", () => {
+describe('move count', () => {
   it.each([
-    ["U2 U2 U", 1],
-    ["M2 U2", 2],
+    ['U2 U2 U', 1],
+    ['M2 U2', 2],
     ["y R U R'", 3],
-    ["R U R' U R U2 R' R U R' U R U2 R'", 11],
-  ])("%s is %i STM", async (input, stm) => {
-    expect((await ok(input)).stm).toBe(stm);
-  });
-});
+    ["R U R' U R U2 R' R U R' U R U2 R'", 11]
+  ])('%s is %i STM', async (input, stm) => {
+    expect((await ok(input)).stm).toBe(stm)
+  })
+})
 
-describe("alg sets", () => {
+describe('alg sets', () => {
   it.each([
-    ["R U R'", ["F2L"]],
-    ["y R U R'", ["F2L"]],
-    ["U R U' R'", ["F2L"]],
-    ["R U R' U R U2 R'", ["OLL", "OCLL", "ZBLL", "COLL", "CMLL"]], // Sune
-    ["F R U R' U' F'", ["OLL", "EOLL", "CMLL"]],
-    ["R U2 R2 U' R2 U' R2 U2 R", ["OLL", "OCLL", "ZBLL", "COLL", "CMLL"]], // Pi: also permutes, so a ZBLL too
-    ["R' D' R D R' D' R D U D' R' D R D' R' D R U'", ["OLL", "OCLL", "ZBLL", "COLL", "CMLL"]], // pure twist: a ZBLL after an AUF
-    ["F R U R' U' R U R' U' F'", ["OLL", "EOLL", "CMLL"]],
-    ["R U R' U' R' F R2 U' R' U' R U R' F'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // T-perm
-    ["R U R' F' R U R' U' R' F R2 U' R'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // J-perm, no final AUF
-    ["F' Rw U R' U' Rw' F R U2 Rw U R' U' Rw' F R F'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // Joey's E-perm
-    ["x' R U' R' D R U R' D' R U R' D R U' R' D'", ["PLL", "CPLL", "ZBLL", "COLL", "CMLL"]], // common E-perm
-    ["R2 U R U R' U' R' U' R' U R'", ["PLL", "EPLL", "ZBLL"]], // Ua-perm
-    ["M2 U M2 U2 M2 U M2", ["PLL", "EPLL", "ZBLL"]], // H-perm
-    ["R' U' R U' R' U2 R U R U R' U R U2 R' U'", ["PLL", "EPLL", "ZBLL"]], // anti-Sune + Sune: an edge 3-cycle
-    ["M' U' M2 U' M2 U' M' U2 M2", ["PLL", "EPLL", "ZBLL"]], // Z-perm ending a U away from solved
-    ["M2 U M2 U2 M2 U M2 U2", ["PLL", "EPLL", "ZBLL"]], // H-perm + U2: corners need only an AUF
-    ["U2 U2 U", []], // too short
-    ["M2 U2", []], // too short, and breaks the cross
-    ["F R F", []], // breaks the cross
-    ["R U R' U' R U R' U' R U R' U' R U R' U' R U R' U' R U R' U'", []], // identity
-  ])("%s → %j", async (input, sets) => {
-    expect(await setsOf(input)).toEqual(sets);
-  });
+    ["R U R'", ['F2L']],
+    ["y R U R'", ['F2L']],
+    ["U R U' R'", ['F2L']],
+    ["R U R' U R U2 R'", ['OLL', 'OCLL', 'ZBLL', 'COLL', 'CMLL']], // Sune
+    ["F R U R' U' F'", ['OLL', 'EOLL', 'CMLL']],
+    ["R U2 R2 U' R2 U' R2 U2 R", ['OLL', 'OCLL', 'ZBLL', 'COLL', 'CMLL']], // Pi: also permutes, so a ZBLL too
+    ["R' D' R D R' D' R D U D' R' D R D' R' D R U'", ['OLL', 'OCLL', 'ZBLL', 'COLL', 'CMLL']], // pure twist: a ZBLL after an AUF
+    ["F R U R' U' R U R' U' F'", ['OLL', 'EOLL', 'CMLL']],
+    ["R U R' U' R' F R2 U' R' U' R U R' F'", ['PLL', 'CPLL', 'ZBLL', 'COLL', 'CMLL']], // T-perm
+    ["R U R' F' R U R' U' R' F R2 U' R'", ['PLL', 'CPLL', 'ZBLL', 'COLL', 'CMLL']], // J-perm, no final AUF
+    ["F' Rw U R' U' Rw' F R U2 Rw U R' U' Rw' F R F'", ['PLL', 'CPLL', 'ZBLL', 'COLL', 'CMLL']], // Joey's E-perm
+    ["x' R U' R' D R U R' D' R U R' D R U' R' D'", ['PLL', 'CPLL', 'ZBLL', 'COLL', 'CMLL']], // common E-perm
+    ["R2 U R U R' U' R' U' R' U R'", ['PLL', 'EPLL', 'ZBLL']], // Ua-perm
+    ['M2 U M2 U2 M2 U M2', ['PLL', 'EPLL', 'ZBLL']], // H-perm
+    ["R' U' R U' R' U2 R U R U R' U R U2 R' U'", ['PLL', 'EPLL', 'ZBLL']], // anti-Sune + Sune: an edge 3-cycle
+    ["M' U' M2 U' M2 U' M' U2 M2", ['PLL', 'EPLL', 'ZBLL']], // Z-perm ending a U away from solved
+    ['M2 U M2 U2 M2 U M2 U2', ['PLL', 'EPLL', 'ZBLL']], // H-perm + U2: corners need only an AUF
+    ['U2 U2 U', []], // too short
+    ['M2 U2', []], // too short, and breaks the cross
+    ['F R F', []], // breaks the cross
+    ["R U R' U' R U R' U' R U R' U' R U R' U' R U R' U' R U R' U'", []] // identity
+  ])('%s → %j', async (input, sets) => {
+    expect(await setsOf(input)).toEqual(sets)
+  })
 
   it.each([
     ["M2 R U R' U R U2 R' M2", true], // allows DF/DB permutation
@@ -104,159 +104,159 @@ describe("alg sets", () => {
     ["M U M'", false], // corners need only an AUF
     ["M U M' U'", false], // edges only
     ["R U R'", false], // disturbs a block corner and edge
-    ["R U R' U R U2 R' D", false], // disturbs the blocks
-  ])("CMLL block preservation: %s → %s", async (input, matches) => {
-    expect((await setsOf(input)).includes("CMLL")).toBe(matches);
-  });
+    ["R U R' U R U2 R' D", false] // disturbs the blocks
+  ])('CMLL block preservation: %s → %s', async (input, matches) => {
+    expect((await setsOf(input)).includes('CMLL')).toBe(matches)
+  })
 
-  it("lists sets in display order", () => {
-    expect(ALG_SETS.map((s) => s.id)).toEqual(["F2L", "OLL", "EOLL", "OCLL", "PLL", "CPLL", "EPLL", "ZBLL", "COLL", "CMLL"]);
-  });
-});
+  it('lists sets in display order', () => {
+    expect(ALG_SETS.map((s) => s.id)).toEqual(['F2L', 'OLL', 'EOLL', 'OCLL', 'PLL', 'CPLL', 'EPLL', 'ZBLL', 'COLL', 'CMLL'])
+  })
+})
 
-describe("diagrams", () => {
+describe('diagrams', () => {
   it("facelet table matches cubing.js's net", async () => {
-    expect(await faceletTable()).toEqual(FACELETS);
-  });
+    expect(await faceletTable()).toEqual(FACELETS)
+  })
 
-  const regular = () => "regular" as const;
+  const regular = () => 'regular' as const
   const face = (all: ReturnType<typeof stickers>, f: string) =>
-    [0, 1, 2].map((r) => [0, 1, 2].map((c) => all.find((s) => s.face === f && s.row === r && s.col === c)!.fill));
+    [0, 1, 2].map((r) => [0, 1, 2].map((c) => all.find((s) => s.face === f && s.row === r && s.col === c)!.fill))
 
-  it("draws the pattern an alg makes on a solved cube", async () => {
-    const a = await ok("R2 L2 U2 D2 F2 B2");
-    const { U, D } = FACE_COLORS;
-    expect(face(stickers(a.netEffect, NO_MASK), "U")).toEqual([[U, D, U], [D, U, D], [U, D, U]]);
-    const svg = renderDiagram(a.netEffect, NO_MASK, "full", "checkerboard");
-    expect(svg.match(/<polygon /g)).toHaveLength(27);
-  });
+  it('draws the pattern an alg makes on a solved cube', async () => {
+    const a = await ok('R2 L2 U2 D2 F2 B2')
+    const { U, D } = FACE_COLORS
+    expect(face(stickers(a.netEffect, NO_MASK), 'U')).toEqual([[U, D, U], [D, U, D], [U, D, U]])
+    const svg = renderDiagram(a.netEffect, NO_MASK, 'full', 'checkerboard')
+    expect(svg.match(/<polygon /g)).toHaveLength(27)
+  })
 
-  it("shows a solved cube with uniform faces", async () => {
-    const kp = await loadKPuzzle();
-    const all = stickers(stateOfTransformation(kp.identityTransformation()), regular);
-    for (const f of ["U", "F", "R", "B", "L", "D"]) expect(new Set(face(all, f).flat()).size).toBe(1);
-  });
+  it('shows a solved cube with uniform faces', async () => {
+    const kp = await loadKPuzzle()
+    const all = stickers(stateOfTransformation(kp.identityTransformation()), regular)
+    for (const f of ['U', 'F', 'R', 'B', 'L', 'D']) expect(new Set(face(all, f).flat()).size).toBe(1)
+  })
 
   it("after R, green is in U's right column (yellow top, green front)", async () => {
-    const kp = await loadKPuzzle();
-    const all = stickers(stateOfTransformation(kp.algToTransformation("R")), regular);
-    const u = face(all, "U");
-    expect(u.map((row) => row[2])).toEqual(["#009b48", "#009b48", "#009b48"]);
-    expect(u.map((row) => row[0])).toEqual(["#ffd500", "#ffd500", "#ffd500"]);
-    expect(face(all, "R")[0]).toEqual(["#ff5800", "#ff5800", "#ff5800"]); // orange on the right
-  });
+    const kp = await loadKPuzzle()
+    const all = stickers(stateOfTransformation(kp.algToTransformation('R')), regular)
+    const u = face(all, 'U')
+    expect(u.map((row) => row[2])).toEqual(['#009b48', '#009b48', '#009b48'])
+    expect(u.map((row) => row[0])).toEqual(['#ffd500', '#ffd500', '#ffd500'])
+    expect(face(all, 'R')[0]).toEqual(['#ff5800', '#ff5800', '#ff5800']) // orange on the right
+  })
 
   it("Sune's OLL diagram has one oriented corner", async () => {
-    const svg = (await ok("R U R' U R U2 R'")).sets[0]!.diagram;
-    expect(svg.match(/#ffd500/g)!.length).toBe(9); // 4 edges + center + 1 corner on top, 3 corners on the sides
-  });
+    const svg = (await ok("R U R' U R U2 R'")).sets[0]!.diagram
+    expect(svg.match(/#ffd500/g)!.length).toBe(9) // 4 edges + center + 1 corner on top, 3 corners on the sides
+  })
 
-  it("COLL shows corner colors and edge orientation, hiding edge permutation", async () => {
-    const a = await ok("R U R' U R U2 R'");
-    const coll = ALG_SETS.find((s) => s.id === "COLL")!;
-    const all = stickers(a.caseState, coll.mask);
-    for (const f of ["F", "R", "B", "L"]) {
-      const row = face(all, f)[0]!;
-      expect(row[1]).toBe("#9a9a9a");
-      expect(row[0]).not.toBe("#9a9a9a");
-      expect(row[2]).not.toBe("#9a9a9a");
+  it('COLL shows corner colors and edge orientation, hiding edge permutation', async () => {
+    const a = await ok("R U R' U R U2 R'")
+    const coll = ALG_SETS.find((s) => s.id === 'COLL')!
+    const all = stickers(a.caseState, coll.mask)
+    for (const f of ['F', 'R', 'B', 'L']) {
+      const row = face(all, f)[0]!
+      expect(row[1]).toBe('#9a9a9a')
+      expect(row[0]).not.toBe('#9a9a9a')
+      expect(row[2]).not.toBe('#9a9a9a')
     }
-    const u = face(all, "U");
+    const u = face(all, 'U')
     expect([u[0]![1], u[1]![0], u[1]![1], u[1]![2], u[2]![1]])
-      .toEqual(Array(5).fill("#ffd500"));
-    expect(a.sets.find((s) => s.id === "COLL")!.diagram).toContain("COLL case state");
-  });
+      .toEqual(Array(5).fill('#ffd500'))
+    expect(a.sets.find((s) => s.id === 'COLL')!.diagram).toContain('COLL case state')
+  })
 
-  it("CMLL shows corner colors with edges and the U center greyed out", async () => {
-    const a = await ok("M2 R U R' U R U2 R' M2");
-    const cmll = ALG_SETS.find((s) => s.id === "CMLL")!;
-    const all = stickers(a.caseState, cmll.mask);
-    for (const f of ["F", "R", "B", "L"]) {
-      const row = face(all, f)[0]!;
-      expect(row[1]).toBe("#9a9a9a");
-      expect(row[0]).not.toBe("#9a9a9a");
-      expect(row[2]).not.toBe("#9a9a9a");
+  it('CMLL shows corner colors with edges and the U center greyed out', async () => {
+    const a = await ok("M2 R U R' U R U2 R' M2")
+    const cmll = ALG_SETS.find((s) => s.id === 'CMLL')!
+    const all = stickers(a.caseState, cmll.mask)
+    for (const f of ['F', 'R', 'B', 'L']) {
+      const row = face(all, f)[0]!
+      expect(row[1]).toBe('#9a9a9a')
+      expect(row[0]).not.toBe('#9a9a9a')
+      expect(row[2]).not.toBe('#9a9a9a')
     }
-    const u = face(all, "U");
+    const u = face(all, 'U')
     expect([u[0]![1], u[1]![0], u[1]![1], u[1]![2], u[2]![1]])
-      .toEqual(Array(5).fill("#9a9a9a"));
-    expect(a.sets.find((s) => s.id === "CMLL")!.diagram).toContain("CMLL case state");
-  });
+      .toEqual(Array(5).fill('#9a9a9a'))
+    expect(a.sets.find((s) => s.id === 'CMLL')!.diagram).toContain('CMLL case state')
+  })
 
-  it("two angles of the same case draw different diagrams", async () => {
-    const a = (await ok("R U R'")).sets[0]!.diagram;
-    const b = (await ok("y R U R'")).sets[0]!.diagram;
-    expect(a).not.toBe(b);
-  });
-});
+  it('two angles of the same case draw different diagrams', async () => {
+    const a = (await ok("R U R'")).sets[0]!.diagram
+    const b = (await ok("y R U R'")).sets[0]!.diagram
+    expect(a).not.toBe(b)
+  })
+})
 
-describe("cases", () => {
-  it("composes and inverts like cubing.js, and U matches its U move", async () => {
-    const kp = await loadKPuzzle();
-    const t = (alg: string) => stateOfTransformation(kp.algToTransformation(alg));
-    const strip = (s: ReturnType<typeof t>) => ({ EDGES: s.EDGES, CORNERS: s.CORNERS });
-    expect(strip(compose(t("R U R' F"), t("D2 L")))).toEqual(strip(t("R U R' F D2 L")));
-    expect(strip(invert(t("R U R' F")))).toEqual(strip(t("F' R U' R'")));
-    expect(strip(aufVariants(t("R"))[4]!)).toEqual(strip(t("U R")));
-  });
+describe('cases', () => {
+  it('composes and inverts like cubing.js, and U matches its U move', async () => {
+    const kp = await loadKPuzzle()
+    const t = (alg: string) => stateOfTransformation(kp.algToTransformation(alg))
+    const strip = (s: ReturnType<typeof t>) => ({ EDGES: s.EDGES, CORNERS: s.CORNERS })
+    expect(strip(compose(t("R U R' F"), t('D2 L')))).toEqual(strip(t("R U R' F D2 L")))
+    expect(strip(invert(t("R U R' F")))).toEqual(strip(t("F' R U' R'")))
+    expect(strip(aufVariants(t('R'))[4]!)).toEqual(strip(t('U R')))
+  })
 
   it.each([
-    ["OLL", 57, "1/216"],
-    ["EOLL", 3, "1/8"],
-    ["OCLL", 7, "1/27"],
-    ["PLL", 21, "1/72"],
-    ["CPLL", 2, "1/6"],
-    ["EPLL", 4, "1/12"],
-    ["ZBLL", 493, "1/1944"], // 472 ZBLL cases plus the 21 PLLs
-    ["COLL", 42, "1/162"],
-    ["CMLL", 42, "1/162"],
-  ] as const)("%s has %i cases and skips %s of the time", (id, count, skip) => {
-    const r = enumerateCases(id)!;
-    expect(r.cases.length).toBe(count);
-    expect(fraction(Math.round(r.skipProbability * r.total), r.total)).toBe(skip);
-  });
+    ['OLL', 57, '1/216'],
+    ['EOLL', 3, '1/8'],
+    ['OCLL', 7, '1/27'],
+    ['PLL', 21, '1/72'],
+    ['CPLL', 2, '1/6'],
+    ['EPLL', 4, '1/12'],
+    ['ZBLL', 493, '1/1944'], // 472 ZBLL cases plus the 21 PLLs
+    ['COLL', 42, '1/162'],
+    ['CMLL', 42, '1/162']
+  ] as const)('%s has %i cases and skips %s of the time', (id, count, skip) => {
+    const r = enumerateCases(id)!
+    expect(r.cases.length).toBe(count)
+    expect(fraction(Math.round(r.skipProbability * r.total), r.total)).toBe(skip)
+  })
 
   it("finds the H-perm 1 time in 72 and doesn't enumerate F2L", async () => {
-    const h = (await ok("M2 U M2 U2 M2 U M2")).sets.find((s) => s.id === "PLL")!;
-    const r = enumerateCases("PLL")!;
-    const c = r.cases.find((x) => x.id === h.caseId)!;
-    expect(fraction(c.states, r.total)).toBe("1/72");
-    expect(enumerateCases("F2L")).toBeNull();
-  });
+    const h = (await ok('M2 U M2 U2 M2 U M2')).sets.find((s) => s.id === 'PLL')!
+    const r = enumerateCases('PLL')!
+    const c = r.cases.find((x) => x.id === h.caseId)!
+    expect(fraction(c.states, r.total)).toBe('1/72')
+    expect(enumerateCases('F2L')).toBeNull()
+  })
 
-  const caseOf = async (alg: string, set: string) => (await ok(alg)).sets.find((s) => s.id === set)?.caseId;
+  const caseOf = async (alg: string, set: string) => (await ok(alg)).sets.find((s) => s.id === set)?.caseId
 
-  it("ignores pre- and post-AUF", async () => {
-    const t = await caseOf("R U R' U' R' F R2 U' R' U' R U R' F'", "PLL");
-    expect(t).toBeTruthy();
-    expect(await caseOf("U R U R' U' R' F R2 U' R' U' R U R' F' U2", "PLL")).toBe(t);
-    expect(await caseOf("U' R U R' U' R' F R2 U' R' U' R U R' F'", "PLL")).toBe(t);
-  });
+  it('ignores pre- and post-AUF', async () => {
+    const t = await caseOf("R U R' U' R' F R2 U' R' U' R U R' F'", 'PLL')
+    expect(t).toBeTruthy()
+    expect(await caseOf("U R U R' U' R' F R2 U' R' U' R U R' F' U2", 'PLL')).toBe(t)
+    expect(await caseOf("U' R U R' U' R' F R2 U' R' U' R U R' F'", 'PLL')).toBe(t)
+  })
 
-  it("tells mirrors and different angles apart only where the set does", async () => {
-    const sune = "R U R' U R U2 R'", antiSune = "L' U' L U' L' U2 L", ySune = "y R U R' U R U2 R' [y']";
-    expect(await caseOf(sune, "OLL")).not.toBe(await caseOf(antiSune, "OLL"));
-    expect(await caseOf(sune, "OLL")).toBe(await caseOf(ySune, "OLL")); // a y is an AUF for OLL
-    expect(await caseOf("R U R'", "F2L")).not.toBe(await caseOf("y R U R' [y']", "F2L")); // different slot
-  });
+  it('tells mirrors and different angles apart only where the set does', async () => {
+    const sune = "R U R' U R U2 R'"; const antiSune = "L' U' L U' L' U2 L"; const ySune = "y R U R' U R U2 R' [y']"
+    expect(await caseOf(sune, 'OLL')).not.toBe(await caseOf(antiSune, 'OLL'))
+    expect(await caseOf(sune, 'OLL')).toBe(await caseOf(ySune, 'OLL')) // a y is an AUF for OLL
+    expect(await caseOf("R U R'", 'F2L')).not.toBe(await caseOf("y R U R' [y']", 'F2L')) // different slot
+  })
 
-  it("gives Sune the same COLL and OLL case whatever the edges do", async () => {
+  it('gives Sune the same COLL and OLL case whatever the edges do', async () => {
     // Sune and Sune + U-perm differ only in edge permutation, which COLL ignores.
-    const a = await caseOf("R U R' U R U2 R'", "COLL");
-    const b = await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", "COLL");
-    expect(a).toBe(b);
-    expect(await caseOf("R U R' U R U2 R'", "ZBLL")).not.toBe(await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", "ZBLL"));
-  });
+    const a = await caseOf("R U R' U R U2 R'", 'COLL')
+    const b = await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", 'COLL')
+    expect(a).toBe(b)
+    expect(await caseOf("R U R' U R U2 R'", 'ZBLL')).not.toBe(await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", 'ZBLL'))
+  })
 
-  it("gives an alg with a post-AUF the same case as without", async () => {
-    const z = "M' U' M2 U' M2 U' M' U2 M2";
-    expect(await caseOf(z, "EPLL")).toBeTruthy();
-    expect(await caseOf(z, "EPLL")).toBe(await caseOf(`${z} U'`, "EPLL"));
-  });
+  it('gives an alg with a post-AUF the same case as without', async () => {
+    const z = "M' U' M2 U' M2 U' M' U2 M2"
+    expect(await caseOf(z, 'EPLL')).toBeTruthy()
+    expect(await caseOf(z, 'EPLL')).toBe(await caseOf(`${z} U'`, 'EPLL'))
+  })
 
-  it("gives stable 8-character ids", () => {
-    expect(caseIdOf("PLL", "x")).toMatch(/^[0-9a-z]{8}$/);
-    expect(caseIdOf("PLL", "x")).toBe(caseIdOf("PLL", "x"));
-    expect(caseIdOf("PLL", "x")).not.toBe(caseIdOf("ZBLL", "x"));
-  });
-});
+  it('gives stable 8-character ids', () => {
+    expect(caseIdOf('PLL', 'x')).toMatch(/^[0-9a-z]{8}$/)
+    expect(caseIdOf('PLL', 'x')).toBe(caseIdOf('PLL', 'x'))
+    expect(caseIdOf('PLL', 'x')).not.toBe(caseIdOf('ZBLL', 'x'))
+  })
+})

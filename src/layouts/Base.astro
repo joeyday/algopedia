@@ -1,8 +1,8 @@
 ---
-import "../styles/global.css";
-import { SITE_NAME, site } from "../copy";
-interface Props { title: string; description?: string | undefined }
-const { title, description = site.description } = Astro.props;
+import '../styles/global.css'
+import { SITE_NAME, site } from '../copy'
+interface Props { title: string, description?: string | undefined }
+const { title, description = site.description } = Astro.props
 ---
 <!doctype html>
 <html lang="en">
@@ -19,7 +19,7 @@ const { title, description = site.description } = Astro.props;
     </header>
     <main><slot /></main>
     <footer class="site">
-      <Fragment set:html={site.footerLicense} />{" · "}<a href="/privacy">{site.nav.privacy}</a> · <a href="/terms">{site.nav.terms}</a>
+      <Fragment set:html={site.footerLicense} />{' · '}<a href="/privacy">{site.nav.privacy}</a> · <a href="/terms">{site.nav.terms}</a>
     </footer>
   </body>
 </html>

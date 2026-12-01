@@ -1,16 +1,16 @@
 ---
-import Base from "../layouts/Base.astro";
-import { ALG_SETS } from "../lib/analyzer/sets";
-import { enumerateCases } from "../lib/analyzer/cases";
-import { setPath } from "../lib/alg-url";
-import { sql } from "../lib/server/db";
-import { algCountsBySet } from "../lib/server/sets";
-import { setNames } from "../lib/server/set-pages";
-import { setLabel } from "../lib/set-names";
-import { setDescriptions, setsIndex as copy, SITE_NAME } from "../copy";
+import Base from '../layouts/Base.astro'
+import { ALG_SETS } from '../lib/analyzer/sets'
+import { enumerateCases } from '../lib/analyzer/cases'
+import { setPath } from '../lib/alg-url'
+import { sql } from '../lib/server/db'
+import { algCountsBySet } from '../lib/server/sets'
+import { setNames } from '../lib/server/set-pages'
+import { setLabel } from '../lib/set-names'
+import { setDescriptions, setsIndex as copy, SITE_NAME } from '../copy'
 
-const counts = await algCountsBySet(sql);
-const names = await setNames(sql);
+const counts = await algCountsBySet(sql)
+const names = await setNames(sql)
 ---
 <Base title={SITE_NAME}>
   <h1>{copy.heading}</h1>

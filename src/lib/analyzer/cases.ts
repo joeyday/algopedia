@@ -4,113 +4,113 @@
 // rule that pre- and post-AUF don't change the case. Two case states are the
 // same case of a set when some pre- and post-AUF makes their masked diagrams
 // identical. Nothing here names a case; names are community aliases.
-import { ALG_SETS, type AlgSetDefinition, type AlgSetId, type Mask, isUPiece } from "./sets";
-import type { CubeState, OrbitState } from "./types";
+import { ALG_SETS, type AlgSetDefinition, type AlgSetId, type Mask, isUPiece } from './sets'
+import type { CubeState, OrbitState } from './types'
 
-type Orbit = "EDGES" | "CORNERS";
-const ORBITS: readonly Orbit[] = ["EDGES", "CORNERS"];
+type Orbit = 'EDGES' | 'CORNERS'
+const ORBITS: readonly Orbit[] = ['EDGES', 'CORNERS']
 
 // cubing.js's U move (checked against KPuzzle in tests/analyzer.test.ts).
 const U_PERM: Record<Orbit, number[]> = {
   EDGES: [1, 2, 3, 0, 4, 5, 6, 7, 8, 9, 10, 11],
-  CORNERS: [1, 2, 3, 0, 4, 5, 6, 7],
-};
-
-/** `a` then `b`, as cubing.js composes transformations (and applies them to patterns). */
-export function compose(a: CubeState, b: CubeState): CubeState {
-  const orbit = (name: Orbit, n: number): OrbitState => ({
-    pieces: b[name].pieces.map((p) => a[name].pieces[p]!),
-    orientation: b[name].pieces.map((p, i) => (a[name].orientation[p]! + b[name].orientation[i]!) % n),
-  });
-  // Centers stay home in everything this module handles.
-  return { EDGES: orbit("EDGES", 2), CORNERS: orbit("CORNERS", 3), CENTERS: a.CENTERS };
+  CORNERS: [1, 2, 3, 0, 4, 5, 6, 7]
 }
 
-export function invert(t: CubeState): CubeState {
+/** `a` then `b`, as cubing.js composes transformations (and applies them to patterns). */
+export function compose (a: CubeState, b: CubeState): CubeState {
+  const orbit = (name: Orbit, n: number): OrbitState => ({
+    pieces: b[name].pieces.map((p) => a[name].pieces[p]!),
+    orientation: b[name].pieces.map((p, i) => (a[name].orientation[p]! + b[name].orientation[i]!) % n)
+  })
+  // Centers stay home in everything this module handles.
+  return { EDGES: orbit('EDGES', 2), CORNERS: orbit('CORNERS', 3), CENTERS: a.CENTERS }
+}
+
+export function invert (t: CubeState): CubeState {
   const orbit = (name: Orbit, n: number): OrbitState => {
-    const pieces: number[] = [];
-    const orientation: number[] = [];
+    const pieces: number[] = []
+    const orientation: number[] = []
     t[name].pieces.forEach((p, i) => {
-      pieces[p] = i;
-      orientation[p] = (n - t[name].orientation[i]!) % n;
-    });
-    return { pieces, orientation };
-  };
-  return { EDGES: orbit("EDGES", 2), CORNERS: orbit("CORNERS", 3), CENTERS: t.CENTERS };
+      pieces[p] = i
+      orientation[p] = (n - t[name].orientation[i]!) % n
+    })
+    return { pieces, orientation }
+  }
+  return { EDGES: orbit('EDGES', 2), CORNERS: orbit('CORNERS', 3), CENTERS: t.CENTERS }
 }
 
 const IDENTITY: CubeState = {
   EDGES: { pieces: [...Array(12).keys()], orientation: Array(12).fill(0) },
   CORNERS: { pieces: [...Array(8).keys()], orientation: Array(8).fill(0) },
-  CENTERS: { pieces: [...Array(6).keys()], orientation: Array(6).fill(0) },
-};
-const U_TURNS: CubeState[] = [IDENTITY];
+  CENTERS: { pieces: [...Array(6).keys()], orientation: Array(6).fill(0) }
+}
+const U_TURNS: CubeState[] = [IDENTITY]
 for (let i = 1; i < 4; i++) {
   U_TURNS.push(compose(U_TURNS[i - 1]!, {
     EDGES: { pieces: U_PERM.EDGES, orientation: Array(12).fill(0) },
     CORNERS: { pieces: U_PERM.CORNERS, orientation: Array(8).fill(0) },
-    CENTERS: IDENTITY.CENTERS,
-  }));
+    CENTERS: IDENTITY.CENTERS
+  }))
 }
 
 /**
  * The case states of `U^a alg U^b` for every a and b. With the alg's case
  * state S = alg⁻¹ applied to solved, that is U^-b, then S, then U^-a.
  */
-export function aufVariants(caseState: CubeState): CubeState[] {
-  const out: CubeState[] = [];
-  for (const before of U_TURNS) for (const after of U_TURNS) out.push(compose(compose(before, caseState), after));
-  return out;
+export function aufVariants (caseState: CubeState): CubeState[] {
+  const out: CubeState[] = []
+  for (const before of U_TURNS) for (const after of U_TURNS) out.push(compose(compose(before, caseState), after))
+  return out
 }
 
 /** What the set's diagram shows of a case state, as a string. Equal strings draw the same picture. */
-export function maskedView(state: CubeState, mask: Mask): string {
+export function maskedView (state: CubeState, mask: Mask): string {
   return ORBITS.map((orbit) =>
     state[orbit].pieces.map((p, slot) => {
-      const o = state[orbit].orientation[slot]!;
+      const o = state[orbit].orientation[slot]!
       switch (mask(orbit, p)) {
-        case "dim": return ".";
-        case "top-only": return isUPiece(orbit, p) ? `u${o}` : ".";
-        case "regular": return `${p.toString(16)}${o}`;
+        case 'dim': return '.'
+        case 'top-only': return isUPiece(orbit, p) ? `u${o}` : '.'
+        case 'regular': return `${p.toString(16)}${o}`
       }
-    }).join(""),
-  ).join("|");
+    }).join('')
+  ).join('|')
 }
 
 export interface CaseKey {
   /** The smallest masked view over all 16 AUF variants: the case's definition. */
-  key: string;
+  key: string
   /** The AUF variant that produced `key`: the case's canonical diagram. */
-  representative: CubeState;
+  representative: CubeState
 }
 
-export function caseKeyFromVariants(variants: readonly CubeState[], mask: Mask): CaseKey {
-  let best: CaseKey | undefined;
+export function caseKeyFromVariants (variants: readonly CubeState[], mask: Mask): CaseKey {
+  let best: CaseKey | undefined
   for (const v of variants) {
-    const key = maskedView(v, mask);
-    if (!best || key < best.key) best = { key, representative: v };
+    const key = maskedView(v, mask)
+    if ((best == null) || key < best.key) best = { key, representative: v }
   }
-  return best!;
+  return best!
 }
 
 /** Short, stable id derived from the set and key (cyrb53, base 36). Same rules, same id. */
-export function caseIdOf(setId: AlgSetId, key: string): string {
-  const s = `${setId}:${key}`;
-  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+export function caseIdOf (setId: AlgSetId, key: string): string {
+  const s = `${setId}:${key}`
+  let h1 = 0xdeadbeef; let h2 = 0x41c6ce57
   for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
+    const c = s.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  const n = 4294967296 * (2097151 & h2) + (h1 >>> 0);
-  return n.toString(36).padStart(8, "0").slice(-8);
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  const n = 4294967296 * (2097151 & h2) + (h1 >>> 0)
+  return n.toString(36).padStart(8, '0').slice(-8)
 }
 
 /** True when some pre- and post-AUF of the alg passes the set's predicate. */
-export function matchesUpToAuf(set: AlgSetDefinition, variants: readonly CubeState[]): boolean {
-  return variants.some((v) => set.matches(invert(v)));
+export function matchesUpToAuf (set: AlgSetDefinition, variants: readonly CubeState[]): boolean {
+  return variants.some((v) => set.matches(invert(v)))
 }
 
 /**
@@ -119,104 +119,108 @@ export function matchesUpToAuf(set: AlgSetDefinition, variants: readonly CubeSta
  * masked diagram isn't already solved up to AUF. So a Z-perm that ends a U
  * turn away from solved is an EPLL, and an H-perm followed by U2 isn't a CPLL.
  */
-export function memberCase(set: AlgSetDefinition, variants: readonly CubeState[]): { id: string; key: string } | null {
-  return matchesUpToAuf(set, variants) ? identifyCase(set, variants) : null;
+export function memberCase (set: AlgSetDefinition, variants: readonly CubeState[]): { id: string, key: string } | null {
+  return matchesUpToAuf(set, variants) ? identifyCase(set, variants) : null
 }
 
 /** Which case of `set` this case state is, or null when the masked diagram is solved up to AUF. */
-export function identifyCase(set: AlgSetDefinition, variants: readonly CubeState[]): { id: string; key: string } | null {
-  const { key } = caseKeyFromVariants(variants, set.mask);
-  if (key === solvedKey(set)) return null;
-  return { id: caseIdOf(set.id, key), key };
+export function identifyCase (set: AlgSetDefinition, variants: readonly CubeState[]): { id: string, key: string } | null {
+  const { key } = caseKeyFromVariants(variants, set.mask)
+  if (key === solvedKey(set)) return null
+  return { id: caseIdOf(set.id, key), key }
 }
 
-const solvedKeys = new Map<AlgSetId, string>();
-function solvedKey(set: AlgSetDefinition): string {
-  let k = solvedKeys.get(set.id);
-  if (k === undefined) solvedKeys.set(set.id, (k = caseKeyFromVariants(aufVariants(IDENTITY), set.mask).key));
-  return k;
+const solvedKeys = new Map<AlgSetId, string>()
+function solvedKey (set: AlgSetDefinition): string {
+  let k = solvedKeys.get(set.id)
+  if (k === undefined) solvedKeys.set(set.id, (k = caseKeyFromVariants(aufVariants(IDENTITY), set.mask).key))
+  return k
 }
 
 // ---- Enumerating every case of a last-layer set ----
 
 export interface CaseInfo {
-  id: string;
-  key: string;
-  representative: CubeState;
+  id: string
+  key: string
+  representative: CubeState
   /** Last-layer states in this case. */
-  states: number;
+  states: number
   /** Chance of this case, given you're at this step: states / (states of every case + the skip). */
-  probability: number;
+  probability: number
 }
 
 export interface SetCases {
-  setId: AlgSetId;
-  cases: CaseInfo[];
+  setId: AlgSetId
+  cases: CaseInfo[]
   /** Last-layer states at this step: every case's states plus the skip's. */
-  total: number;
+  total: number
   /** Chance the step is already solved, up to AUF. */
-  skipProbability: number;
+  skipProbability: number
 }
 
-function permutations(n: number): number[][] {
-  if (n === 0) return [[]];
-  return permutations(n - 1).flatMap((p) => Array.from({ length: n }, (_, i) => [...p.slice(0, i), n - 1, ...p.slice(i)]));
+function permutations (n: number): number[][] {
+  if (n === 0) return [[]]
+  return permutations(n - 1).flatMap((p) => Array.from({ length: n }, (_, i) => [...p.slice(0, i), n - 1, ...p.slice(i)]))
 }
 const parity = (p: number[]) => {
-  let swaps = 0;
-  const seen = new Set<number>();
+  let swaps = 0
+  const seen = new Set<number>()
   for (let i = 0; i < p.length; i++) {
-    if (seen.has(i)) continue;
-    let len = 0;
-    for (let j = i; !seen.has(j); j = p[j]!) { seen.add(j); len++; }
-    swaps += len - 1;
+    if (seen.has(i)) continue
+    let len = 0
+    for (let j = i; !seen.has(j); j = p[j]!) { seen.add(j); len++ }
+    swaps += len - 1
   }
-  return swaps % 2;
-};
-function orientations(count: number, mod: number): number[][] {
+  return swaps % 2
+}
+function orientations (count: number, mod: number): number[][] {
   // Every assignment to `count` pieces whose sum is 0 mod `mod`.
-  let out: number[][] = [[]];
-  for (let i = 0; i < count - 1; i++) out = out.flatMap((o) => Array.from({ length: mod }, (_, v) => [...o, v]));
-  return out.map((o) => [...o, (mod - (o.reduce((a, b) => a + b, 0) % mod)) % mod]);
+  let out: number[][] = [[]]
+  for (let i = 0; i < count - 1; i++) out = out.flatMap((o) => Array.from({ length: mod }, (_, v) => [...o, v]))
+  return out.map((o) => [...o, (mod - (o.reduce((a, b) => a + b, 0) % mod)) % mod])
 }
 
 /** Every legal case state with the first two layers solved: 62,208 of them. */
-function* lastLayerStates(): Generator<CubeState> {
-  const perms = permutations(4);
-  const eos = orientations(4, 2);
-  const cos = orientations(4, 3);
-  for (const ep of perms) for (const cp of perms) {
-    if (parity(ep) !== parity(cp)) continue;
-    for (const eo of eos) for (const co of cos) {
-      yield {
-        EDGES: { pieces: [...ep, ...IDENTITY.EDGES.pieces.slice(4)], orientation: [...eo, ...Array(8).fill(0)] },
-        CORNERS: { pieces: [...cp, 4, 5, 6, 7], orientation: [...co, 0, 0, 0, 0] },
-        CENTERS: IDENTITY.CENTERS,
-      };
+function * lastLayerStates (): Generator<CubeState> {
+  const perms = permutations(4)
+  const eos = orientations(4, 2)
+  const cos = orientations(4, 3)
+  for (const ep of perms) {
+    for (const cp of perms) {
+      if (parity(ep) !== parity(cp)) continue
+      for (const eo of eos) {
+        for (const co of cos) {
+          yield {
+            EDGES: { pieces: [...ep, ...IDENTITY.EDGES.pieces.slice(4)], orientation: [...eo, ...Array(8).fill(0)] },
+            CORNERS: { pieces: [...cp, 4, 5, 6, 7], orientation: [...co, 0, 0, 0, 0] },
+            CENTERS: IDENTITY.CENTERS
+          }
+        }
+      }
     }
   }
 }
 
-interface Orbit16 { variants: CubeState[]; size: number }
-let llOrbits: Orbit16[] | undefined;
+interface Orbit16 { variants: CubeState[], size: number }
+let llOrbits: Orbit16[] | undefined
 
 /** Last-layer states grouped by AUF: each group is one case of the whole last layer. */
-function lastLayerOrbits(): Orbit16[] {
-  if (llOrbits) return llOrbits;
-  const full = (s: CubeState) => maskedView(s, () => "regular");
-  const seen = new Set<string>();
-  llOrbits = [];
+function lastLayerOrbits (): Orbit16[] {
+  if (llOrbits != null) return llOrbits
+  const full = (s: CubeState) => maskedView(s, () => 'regular')
+  const seen = new Set<string>()
+  llOrbits = []
   for (const s of lastLayerStates()) {
-    if (seen.has(full(s))) continue;
-    const variants = aufVariants(s);
-    const distinct = new Set(variants.map(full));
-    distinct.forEach((k) => seen.add(k));
-    llOrbits.push({ variants, size: distinct.size });
+    if (seen.has(full(s))) continue
+    const variants = aufVariants(s)
+    const distinct = new Set(variants.map(full))
+    distinct.forEach((k) => seen.add(k))
+    llOrbits.push({ variants, size: distinct.size })
   }
-  return llOrbits;
+  return llOrbits
 }
 
-const setCaseCache = new Map<AlgSetId, SetCases>();
+const setCaseCache = new Map<AlgSetId, SetCases>()
 
 /**
  * Every case of a set whose cases all live in the last layer, worked out from
@@ -224,32 +228,32 @@ const setCaseCache = new Map<AlgSetId, SetCases>();
  * states does. F2L returns null: its states are too many to list, so its cases
  * appear only once someone adds an alg for them.
  */
-export function enumerateCases(setId: AlgSetId): SetCases | null {
-  const set = ALG_SETS.find((s) => s.id === setId);
-  if (!set || set.view !== "last-layer") return null;
-  const cached = setCaseCache.get(setId);
-  if (cached) return cached;
+export function enumerateCases (setId: AlgSetId): SetCases | null {
+  const set = ALG_SETS.find((s) => s.id === setId)
+  if ((set == null) || set.view !== 'last-layer') return null
+  const cached = setCaseCache.get(setId)
+  if (cached != null) return cached
 
-  const skip = solvedKey(set);
-  const byKey = new Map<string, { representative: CubeState; states: number; member: boolean }>();
+  const skip = solvedKey(set)
+  const byKey = new Map<string, { representative: CubeState, states: number, member: boolean }>()
   for (const o of lastLayerOrbits()) {
-    const { key, representative } = caseKeyFromVariants(o.variants, set.mask);
-    const member = matchesUpToAuf(set, o.variants);
-    const entry = byKey.get(key);
-    if (entry) {
-      entry.states += o.size;
-      entry.member ||= member;
+    const { key, representative } = caseKeyFromVariants(o.variants, set.mask)
+    const member = matchesUpToAuf(set, o.variants)
+    const entry = byKey.get(key)
+    if (entry != null) {
+      entry.states += o.size
+      entry.member ||= member
     } else {
-      byKey.set(key, { representative, states: o.size, member });
+      byKey.set(key, { representative, states: o.size, member })
     }
   }
-  const skipStates = byKey.get(skip)?.states ?? 0;
-  const members = [...byKey].filter(([key, e]) => e.member && key !== skip);
-  const total = skipStates + members.reduce((n, [, e]) => n + e.states, 0);
+  const skipStates = byKey.get(skip)?.states ?? 0
+  const members = [...byKey].filter(([key, e]) => e.member && key !== skip)
+  const total = skipStates + members.reduce((n, [, e]) => n + e.states, 0)
   const cases = members
     .map(([key, e]) => ({ id: caseIdOf(setId, key), key, representative: e.representative, states: e.states, probability: e.states / total }))
-    .sort((a, b) => b.states - a.states || (a.key < b.key ? -1 : 1));
-  const result = { setId, cases, total, skipProbability: skipStates / total };
-  setCaseCache.set(setId, result);
-  return result;
+    .sort((a, b) => b.states - a.states || (a.key < b.key ? -1 : 1))
+  const result = { setId, cases, total, skipProbability: skipStates / total }
+  setCaseCache.set(setId, result)
+  return result
 }

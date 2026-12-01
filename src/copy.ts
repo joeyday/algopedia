@@ -5,106 +5,106 @@
 //   by the code; keep the ${…} parts and reword around them.
 // - Long-form pages (Privacy, Terms) live in their own files under src/pages/.
 
-export const SITE_NAME = "Algopedia";
+export const SITE_NAME = 'Algopedia'
 
 export const site = {
-  description: "A wiki of twisty-puzzle algorithms.",
+  description: 'A wiki of twisty-puzzle algorithms.',
   pageTitle: (page: string) => `${page} · ${SITE_NAME}`,
   nav: {
-    submit: "Submit an algorithm",
-    recentChanges: "Recent changes",
-    privacy: "Privacy",
-    terms: "Terms",
+    submit: 'Submit an algorithm',
+    recentChanges: 'Recent changes',
+    privacy: 'Privacy',
+    terms: 'Terms'
   },
   /** HTML */
-  footerLicense: `Community text is <a href="/terms">CC BY-SA 4.0</a>, by ${SITE_NAME} contributors.`,
-};
+  footerLicense: `Community text is <a href="/terms">CC BY-SA 4.0</a>, by ${SITE_NAME} contributors.`
+}
 
 export const submitPage = {
-  heading: "Submit an algorithm",
-  lede: "Enter a 3×3×3 alg. If it’s one we’ve never seen before we’ll figure out which alg sets it belongs to.",
-  inputLabel: "Algorithm",
-  inputPlaceholder: "R U R′ U R U2 R′",
-  submit: "Analyze", // only shown when JavaScript is off
-  checking: "Checking whether it’s on the site…",
+  heading: 'Submit an algorithm',
+  lede: 'Enter a 3×3×3 alg. If it’s one we’ve never seen before we’ll figure out which alg sets it belongs to.',
+  inputLabel: 'Algorithm',
+  inputPlaceholder: 'R U R′ U R U2 R′',
+  submit: 'Analyze', // only shown when JavaScript is off
+  checking: 'Checking whether it’s on the site…',
   exists: `This alg already has a page on ${SITE_NAME}.`,
-  goToPage: "Go to its page",
+  goToPage: 'Go to its page',
   unsubmitted: `This alg isn’t on ${SITE_NAME} yet.`,
-  submitAlg: "Submit this alg",
-  viewWithoutSubmitting: "View its page without submitting",
-  submittingDisabled: "Submitting algs is turned off for now.",
-};
+  submitAlg: 'Submit this alg',
+  viewWithoutSubmitting: 'View its page without submitting',
+  submittingDisabled: 'Submitting algs is turned off for now.'
+}
 
 /** The analysis panel on the submit page and on every alg page. */
 export const analysis = {
-  emptyPrompt: "Type an alg to see what it does.",
-  tooShort: "Too short to belong to an alg set: algs under 3 moves (STM) match none.",
-  noMatch: "Not a clean match for F2L, OLL or PLL.",
-  lengthLabel: "Length",
+  emptyPrompt: 'Type an alg to see what it does.',
+  tooShort: 'Too short to belong to an alg set: algs under 3 moves (STM) match none.',
+  noMatch: 'Not a clean match for F2L, OLL or PLL.',
+  lengthLabel: 'Length',
   length: (stm: number) => `${stm} STM`,
-  setsLabel: "Alg sets",
-  noSets: "None",
-  analyzerLabel: "Analyzer",
+  setsLabel: 'Alg sets',
+  noSets: 'None',
+  analyzerLabel: 'Analyzer',
   analyzerVersion: (v: number) => `v${v}`,
   /** Under each set's diagram: a link to the case this alg solves, by its name when it has one. */
   caseLink: (caseId: string, name?: string) => name ?? `Case ${caseId}`,
   /** Above the three-quarter view of the cube after doing the alg on a solved cube. */
-  patternHeading: "On a solved cube",
+  patternHeading: 'On a solved cube',
   /** Toggle for that view on algs that belong to a set, where it starts hidden. */
-  showPattern: "Show it on a solved cube",
-  patternLabel: (alg: string) => `The cube after doing ${alg} on a solved cube`,
-};
+  showPattern: 'Show it on a solved cube',
+  patternLabel: (alg: string) => `The cube after doing ${alg} on a solved cube`
+}
 
 /** One line per alg set, saying what its algs do. Shown on set pages. */
 export const setDescriptions: Record<string, string> = {
-  F2L: "Algs that keep the cross and change something in the first two layers. The last layer can end up in any state.",
-  OLL: "Algs that keep the first two layers and orient the last layer. Permutation is ignored.",
-  EOLL: "The first look of 2-look OLL: orient the last-layer edges. Corners are ignored.",
-  OCLL: "The second look of 2-look OLL: with the edges oriented, orient the last-layer corners.",
-  PLL: "With the last layer oriented, permute it.",
-  CPLL: "The first look of 2-look PLL: permute the last-layer corners. Edges may move too.",
-  EPLL: "The second look of 2-look PLL: with the corners in place, permute the edges.",
-  ZBLL: "With the last-layer edges oriented, solve the whole last layer.",
-  COLL: "With the last-layer edges oriented, orient and permute the corners. Edge permutation is ignored.",
-  CMLL: "Roux’s corner step: keep both 1×2×3 blocks and solve the last-layer corners. The other six edges are ignored.",
-};
+  F2L: 'Algs that keep the cross and change something in the first two layers. The last layer can end up in any state.',
+  OLL: 'Algs that keep the first two layers and orient the last layer. Permutation is ignored.',
+  EOLL: 'The first look of 2-look OLL: orient the last-layer edges. Corners are ignored.',
+  OCLL: 'The second look of 2-look OLL: with the edges oriented, orient the last-layer corners.',
+  PLL: 'With the last layer oriented, permute it.',
+  CPLL: 'The first look of 2-look PLL: permute the last-layer corners. Edges may move too.',
+  EPLL: 'The second look of 2-look PLL: with the corners in place, permute the edges.',
+  ZBLL: 'With the last-layer edges oriented, solve the whole last layer.',
+  COLL: 'With the last-layer edges oriented, orient and permute the corners. Edge permutation is ignored.',
+  CMLL: 'Roux’s corner step: keep both 1×2×3 blocks and solve the last-layer corners. The other six edges are ignored.'
+}
 
 export const setsIndex = {
-  heading: "Alg sets",
-  intro: "Each alg set is a step of a solving method. An alg is in every set whose step it can do, and each set divides into cases: states that count as the same once you allow a U turn before and after.",
-  caseCount: (n: number | null) => (n === null ? "Cases listed as algs are added" : `${n} cases`),
-  algCount: (n: number) => `${n} ${n === 1 ? "alg" : "algs"} on the site`,
-};
+  heading: 'Alg sets',
+  intro: 'Each alg set is a step of a solving method. An alg is in every set whose step it can do, and each set divides into cases: states that count as the same once you allow a U turn before and after.',
+  caseCount: (n: number | null) => (n === null ? 'Cases listed as algs are added' : `${n} cases`),
+  algCount: (n: number) => `${n} ${n === 1 ? 'alg' : 'algs'} on the site`
+}
 
 export const setPage = {
   title: (name: string) => `${name} cases`,
   /** e.g. "57 cases. The step is already done 1 time in 216." */
   summary: (cases: number, skip: string) => `${cases} cases. The step is already done (a skip) ${skip} of the time.`,
-  f2lSummary: "F2L has too many states to list every case, so its cases appear here as algs for them are added.",
-  howCasesWork: "Two states are the same case when a U turn before and after makes their diagrams match. Mirrors are different cases. Case ids are worked out from the set’s definition, so they stay the same as long as it does. Anyone can give a case a name.",
-  withAlgsHeading: "Cases with algs",
-  withoutAlgsHeading: "Cases with no algs yet",
-  noAlgs: "No algs yet",
+  f2lSummary: 'F2L has too many states to list every case, so its cases appear here as algs for them are added.',
+  howCasesWork: 'Two states are the same case when a U turn before and after makes their diagrams match. Mirrors are different cases. Case ids are worked out from the set’s definition, so they stay the same as long as it does. Anyone can give a case a name.',
+  withAlgsHeading: 'Cases with algs',
+  withoutAlgsHeading: 'Cases with no algs yet',
+  noAlgs: 'No algs yet',
   probability: (p: string) => `Probability ${p}`,
-  algCount: (n: number) => `${n} ${n === 1 ? "alg" : "algs"}`,
+  algCount: (n: number) => `${n} ${n === 1 ? 'alg' : 'algs'}`,
   titleEditing: (setName: string) => `${setName} (editing)`,
   titleHistory: (setName: string) => `${setName} (history)`,
   /** Under the heading of a set whose name isn't its id; the id is shown after it. */
-  idLine: "Set id",
-  tabs: { set: "Set", edit: "Edit", history: "History" },
-  aboutHeading: "About this set",
-  emptyBody: "Nobody has written about this set yet.",
+  idLine: 'Set id',
+  tabs: { set: 'Set', edit: 'Edit', history: 'History' },
+  aboutHeading: 'About this set',
+  emptyBody: 'Nobody has written about this set yet.',
   /** HTML. Follows emptyBody for people who can edit. */
   emptyBodyInvite: (editUrl: string) =>
     `<a href="${editUrl}">Name it or write something</a>: which method it belongs to, how people learn it, where to start.`,
-  protectedNotice: "This page is protected.",
+  protectedNotice: 'This page is protected.',
 
   // Editing
-  nameLabel: "Name",
+  nameLabel: 'Name',
   nameHint: (setId: string) => `(shown wherever the set appears; without one it’s shown as ${setId}. No other set may use it)`,
   /** Field labels in diffs. */
-  diffLabels: { name: "Name", body: "Community text" },
-};
+  diffLabels: { name: 'Name', body: 'Community text' }
+}
 
 export const casePage = {
   title: (setName: string, caseId: string) => `${setName} case ${caseId}`,
@@ -114,107 +114,107 @@ export const casePage = {
   titleHistory: (page: string) => `${page} (history)`,
   /** Under the heading of a named case; the id is shown after it. */
   idLine: (setName: string) => `${setName} case`,
-  aliasesLabel: "Also known as",
-  tabs: { case: "Case", edit: "Edit", history: "History" },
-  diagramNote: "This is one way of holding the case; any U turn of it is the same case.",
+  aliasesLabel: 'Also known as',
+  tabs: { case: 'Case', edit: 'Edit', history: 'History' },
+  diagramNote: 'This is one way of holding the case; any U turn of it is the same case.',
   probability: (p: string) => `Comes up ${p} of the time at this step.`,
-  aboutHeading: "About this case",
-  emptyBody: "Nobody has written about this case yet.",
+  aboutHeading: 'About this case',
+  emptyBody: 'Nobody has written about this case yet.',
   /** HTML. Follows emptyBody for people who can edit. */
   emptyBodyInvite: (editUrl: string) =>
     `<a href="${editUrl}">Name it or write something</a>: how to recognize it, what it’s called, which algs people use.`,
-  protectedNotice: "This page is protected.",
-  algsHeading: "Algs for this case",
-  algsNote: "Each alg is shown with its own case state, since algs can start from different U turns of the case.",
-  noAlgs: "No algs for this case have been added yet.",
+  protectedNotice: 'This page is protected.',
+  algsHeading: 'Algs for this case',
+  algsNote: 'Each alg is shown with its own case state, since algs can start from different U turns of the case.',
+  noAlgs: 'No algs for this case have been added yet.',
   backToSet: (setName: string) => `All ${setName} cases`,
-  notFound: "No such case",
+  notFound: 'No such case',
   notFoundBody: (setName: string) => `${setName} has no case with that id.`,
 
   // Editing
-  nameLabel: "Name",
+  nameLabel: 'Name',
   nameHint: (setName: string) => `(the one shown wherever the case appears; no other ${setName} case may use it)`,
-  aliasesHint: "(other names for it, one per line)",
+  aliasesHint: '(other names for it, one per line)',
   /** Field labels in diffs. */
-  diffLabels: { name: "Name", aliases: "Also known as", body: "Community text" },
-  noName: "(no name)",
-};
+  diffLabels: { name: 'Name', aliases: 'Also known as', body: 'Community text' },
+  noName: '(no name)'
+}
 
 /** Shown when the alg someone typed can’t be read. Quoted parts are what they typed. */
 export const parseErrors = {
-  noMoves: "Enter at least one move.",
-  onlyRotations: "An alg needs at least one move that isn’t a rotation.",
-  closingBracketRotationsOnly: "Only rotations (x, y, z) can go in the closing bracket.",
+  noMoves: 'Enter at least one move.',
+  onlyRotations: 'An alg needs at least one move that isn’t a rotation.',
+  closingBracketRotationsOnly: 'Only rotations (x, y, z) can go in the closing bracket.',
   unexpected: (text: string) => `Unexpected “${text}”.`,
   layerNumbers: (move: string) => `“${move}”: layer numbers aren’t supported on 3×3×3.`,
   notAMove: (move: string) => `“${move}” isn’t a 3×3×3 move.`,
   doesNothing: (move: string) => `“${move}” does nothing.`,
-  unreadable: "Couldn’t read that alg.", // fallback when the notation library gives no reason
-};
+  unreadable: 'Couldn’t read that alg.' // fallback when the notation library gives no reason
+}
 
 export const algPage = {
-  notAnAlgTitle: "Not an alg",
+  notAnAlgTitle: 'Not an alg',
   notAnAlgHeading: `That isn’t an alg ${SITE_NAME} can read`,
-  tryAnother: "Try another alg",
+  tryAnother: 'Try another alg',
   /** The search-result description; `sets` is e.g. "OLL, OCLL". */
-  metaDescription: (alg: string, sets: string) => `${alg}: ${sets || "3×3×3 alg"} on ${SITE_NAME}.`,
+  metaDescription: (alg: string, sets: string) => `${alg}: ${sets || '3×3×3 alg'} on ${SITE_NAME}.`,
   titleEditing: (alg: string) => `${alg} (editing)`,
   titleHistory: (alg: string) => `${alg} (history)`,
-  tabs: { alg: "Alg", edit: "Edit", history: "History" },
+  tabs: { alg: 'Alg', edit: 'Edit', history: 'History' },
 
   // An unsubmitted alg (valid, but nobody has submitted it yet)
   unsubmitted: `This alg isn’t on ${SITE_NAME} yet. Submit it to give it a page that anyone can write about.`,
-  submittingDisabled: "Submitting algs is turned off for now.",
-  submitButton: "Submit this alg",
+  submittingDisabled: 'Submitting algs is turned off for now.',
+  submitButton: 'Submit this alg',
 
   // Viewing
-  aboutHeading: "About this alg",
-  emptyBody: "Nobody has written about this alg yet.",
+  aboutHeading: 'About this alg',
+  emptyBody: 'Nobody has written about this alg yet.',
   /** HTML. Follows emptyBody for people who can edit. */
   emptyBodyInvite: (editUrl: string) =>
     `<a href="${editUrl}">Write something</a>: what it’s good for, how to fingertrick it, where it came from.`,
-  protectedNotice: "This page is protected.",
+  protectedNotice: 'This page is protected.',
 
   // Editing
-  bodyLabel: "Community text",
-  bodyHint: "(Markdown; links only to YouTube and alg databases)",
-  summaryLabel: "Edit summary",
-  summaryHint: "(optional)",
+  bodyLabel: 'Community text',
+  bodyHint: '(Markdown; links only to YouTube and alg databases)',
+  summaryLabel: 'Edit summary',
+  summaryHint: '(optional)',
   /** HTML */
   licenseNotice: `Your text is published under <a href="/terms">CC BY-SA 4.0</a>, credited to ${SITE_NAME} contributors.`,
-  save: "Save",
-  cancel: "Cancel",
-  currentVersionHeading: "Current version",
+  save: 'Save',
+  cancel: 'Cancel',
+  currentVersionHeading: 'Current version',
 
   // History and old versions
-  historyHeading: "History",
-  restoreButton: "restore this version",
+  historyHeading: 'History',
+  restoreButton: 'restore this version',
   revisionInfo: (id: number, time: string, summary: string) =>
-    `Revision ${id}, ${time}${summary ? `: “${summary}”` : ""}.`,
-  viewThisVersion: "View this version",
-  whatChanged: "What changed",
+    `Revision ${id}, ${time}${summary ? `: “${summary}”` : ''}.`,
+  viewThisVersion: 'View this version',
+  whatChanged: 'What changed',
   /** Saved as the edit summary when someone restores an old version. */
-  restoredSummary: (id: number) => `Restored revision ${id}`,
-};
+  restoredSummary: (id: number) => `Restored revision ${id}`
+}
 
 /** Shown above the page when a save, add or restore is refused. */
 export const writeErrors = {
-  editingOff: "Editing is turned off for now. Please try again later.",
-  tooManyEdits: "You’ve made a lot of changes in the last few minutes. Please wait a bit and try again.",
-  tooManyNewAlgs: "You’ve added a lot of algs in the last hour. Please wait a bit and try again.",
+  editingOff: 'Editing is turned off for now. Please try again later.',
+  tooManyEdits: 'You’ve made a lot of changes in the last few minutes. Please wait a bit and try again.',
+  tooManyNewAlgs: 'You’ve added a lot of algs in the last hour. Please wait a bit and try again.',
   unsubmitted: `This alg isn’t on ${SITE_NAME} yet.`,
-  protected: "This page is protected, so it can’t be edited right now.",
+  protected: 'This page is protected, so it can’t be edited right now.',
   bodyTooLong: (limit: number) => `The text is too long (the limit is ${limit.toLocaleString()} characters).`,
   summaryTooLong: (limit: number) => `The edit summary is too long (the limit is ${limit} characters).`,
   disallowedLinks: (links: string) =>
     `Links can only go to a few sites, such as YouTube and alg databases. Remove: ${links}`,
   editConflict:
-    "Someone else saved a change while you were editing. Your text is below; compare it with the current version before saving again.",
-  noChange: "You didn’t change anything.",
-  revisionMissing: "That revision doesn’t exist.",
-  historyConflict: "The page changed since you loaded its history. Check the history again.",
-  alreadyCurrent: "That revision’s text is already the current text.",
-  aliasesWithoutName: "Give the case a name before adding other names for it.",
+    'Someone else saved a change while you were editing. Your text is below; compare it with the current version before saving again.',
+  noChange: 'You didn’t change anything.',
+  revisionMissing: 'That revision doesn’t exist.',
+  historyConflict: 'The page changed since you loaded its history. Check the history again.',
+  alreadyCurrent: 'That revision’s text is already the current text.',
+  aliasesWithoutName: 'Give the case a name before adding other names for it.',
   nameTooLong: (name: string, limit: number) => `“${name}” is too long for a name (the limit is ${limit} characters).`,
   tooManyAliases: (limit: number) => `That’s too many other names (the limit is ${limit}).`,
   /** HTML. `caseUrl` links to the case that already uses the name. */
@@ -222,14 +222,14 @@ export const writeErrors = {
     `Another case in this set is already called “${name}”: <a href="${caseUrl}">${caseLabel}</a>. Names must be unique within a set.`,
   /** HTML. `setUrl` links to the set that already goes by the name. */
   setNameTaken: (name: string, setLabel: string, setUrl: string) =>
-    `Another set already goes by “${name}”: <a href="${setUrl}">${setLabel}</a>. No two sets may share a name, and a set can’t take another set’s id.`,
-};
+    `Another set already goes by “${name}”: <a href="${setUrl}">${setLabel}</a>. No two sets may share a name, and a set can’t take another set’s id.`
+}
 
 export const recentChanges = {
-  heading: "Recent changes",
+  heading: 'Recent changes',
   intro: (count: number) => `The latest ${count} changes to any page, newest first.`,
-  empty: "Nothing yet.",
-};
+  empty: 'Nothing yet.'
+}
 
 /** How each kind of change is labeled in page histories and Recent changes. */
-export const changeKinds = { create: "Added", edit: "Edited", revert: "Restored" } as const;
+export const changeKinds = { create: 'Added', edit: 'Edited', revert: 'Restored' } as const
