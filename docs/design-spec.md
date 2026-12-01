@@ -113,7 +113,7 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 ### Layer 3: set and case pages (built 2026-11-30)
 
 - `/set` lists every set, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
-- Alg pages link each set diagram to its set and to the case the alg solves.
+- Alg pages link each set diagram to its set and to the case the alg solves, and each set in the facts list's "Alg sets" row to its set page ([#41](https://github.com/joeyday/algopedia/issues/41)).
 - Set and case pages both have community names, aliases and text (see [Set names](#set-names-built-2026-11-30) and [Case names](#case-names-built-2026-11-30)).
 - Methods sit one level above sets: the home page (`/`) lists them and `/method/CFOP` shows one (see [Methods](#methods-built-2026-12-01)).
 
