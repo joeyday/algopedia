@@ -1,6 +1,6 @@
 # Algopedia design spec
 
-Status: draft, started 2026-11-28. This file records the decisions made so far and the questions still open. Planned work that is out of MVP scope lives in [backlog.md](backlog.md).
+Status: draft, started 2026-11-28. This file records the decisions made so far and the questions still open. Planned work that is out of MVP scope lives in [GitHub Issues](https://github.com/joeyday/algopedia/issues).
 
 ## Vision
 
@@ -11,7 +11,7 @@ Algopedia is a wiki where anyone can collaborate on an encyclopedia of twisty-pu
 - **Alg.** A specific move sequence. **This is the atomic unit of the site.** `R U R′ F′ R U R′ U′ R′ F R2 U′ R′` is *an* alg. It is not "the J-perm".
 - **Case state.** The exact cube state an alg solves. You get it by running the alg backward from solved. Every alg has exactly one case state, and two algs that solve the "same case" from different angles have *different* case states.
 - **Step.** A stage of a solving method, such as "orient the last layer". A step is defined by the states you can face at it (everything before it solved) and what it ignores. One step can appear in several methods: CFOP and others both have OLL.
-- **Alg set.** All the algs that can do a step, named after the step: F2L, OLL, PLL and so on. **An alg set and its step are one-to-one (decided 2026-11-30),** so one page and one id cover both. That's safe because membership is defined by the step: an alg is in the set when its case state is one of the step's states (see [Layer 1](#layer-1-alg-set-membership-and-diagrams)). It is not the same thing as someone's chosen list of one alg per case, which is a *learning set* (see [backlog.md](backlog.md#learning-sets)).
+- **Alg set.** All the algs that can do a step, named after the step: F2L, OLL, PLL and so on. **An alg set and its step are one-to-one (decided 2026-11-30),** so one page and one id cover both. That's safe because membership is defined by the step: an alg is in the set when its case state is one of the step's states (see [Layer 1](#layer-1-alg-set-membership-and-diagrams)). It is not the same thing as someone's chosen list of one alg per case, which is a *learning set* (see [#9](https://github.com/joeyday/algopedia/issues/9)).
 - **Case** (layer 2, built 2026-11-30). A class of states that a step treats as the same. Cases belong to the step, not to any alg: an alg *solves* a case, and a case has many algs. Case names like "T-perm" are names for cases, never for algs.
 - **Unsubmitted alg** (working name, 2026-11-30; may change). A valid alg nobody has submitted yet. Its page still works at its usual URL and shows the analysis, which is worked out on the fly, but it has no record, community text or history until someone submits it.
 - **Case family** (a later layer). A named group of cases that the same alg can solve, such as J-perm, which includes its rotations and mirrors.
@@ -97,7 +97,7 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 - **The case key.** Compute the alg's 16 AUF variants (`U^a alg U^b`), write each one's masked view as a string, and take the smallest. The masked view records exactly what the diagram shows: a piece's identity and orientation when its mask is regular, only its orientation when top-only, and nothing when dim.
 - **The case id** is a short hash (cyrb53, 8 base-36 characters) of the set id and the key. It is derived, not assigned, so it is the same everywhere and stays put as long as the set's mask doesn't change. Changing a mask, or how the masked view is written, changes the ids.
 - **Canonical diagram.** The AUF variant whose masked view sorts first. It is deterministic but arbitrary: a T-perm's headlights may not face the way a given tutorial draws them. Choosing nicer canonical angles is open.
-- **Enumerating cases.** Every last-layer set's cases are listed by enumerating all 62,208 last-layer states, grouping them by AUF, and keeping the groups where any state passes the set's predicate. This reproduces the known counts, which is the check the [case-division backlog item](backlog.md#alg-set-definitions) asked for: OLL 57, PLL 21, ZBLL 493 (472 plus the 21 PLLs), COLL and CMLL 42, OCLL 7, EPLL 4, EOLL 3 and CPLL 2. It takes about half a second for all of them, once per server process.
+- **Enumerating cases.** Every last-layer set's cases are listed by enumerating all 62,208 last-layer states, grouping them by AUF, and keeping the groups where any state passes the set's predicate. This reproduces the known counts, which is the check the [case-division issue](https://github.com/joeyday/algopedia/issues/8) asked for: OLL 57, PLL 21, ZBLL 493 (472 plus the 21 PLLs), COLL and CMLL 42, OCLL 7, EPLL 4, EOLL 3 and CPLL 2. It takes about half a second for all of them, once per server process.
 - **Probabilities** come from the same enumeration: a case's states divided by the step's states (every case plus the skip). H-perm comes out at 1/72, and the OLL skip at 1/216.
 - **F2L isn't enumerated.** Its cases are listed only as algs for them are added. Different slots are different cases, since a `y` isn't an AUF.
 - **Every member solves a case.** Because membership allows for AUF (see Layer 1), an alg in a set always has a case there.
@@ -106,18 +106,18 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 
 - `/` (the home page) lists every set; `/set` redirects there, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. `/set/PLL/<case id>` shows one case and every alg on the site for it, each with its own exact diagram.
 - Alg pages link each set diagram to its set and to the case the alg solves.
-- Set and case pages are generated only for now: no community text and no names. Case names come later as community-edited aliases (see [backlog.md](backlog.md#alg-set-definitions)).
+- Set and case pages are generated only for now: no community text and no names. Case names come later as community-edited aliases (see [#1](https://github.com/joeyday/algopedia/issues/1)).
 
-### Later layers (see [backlog.md](backlog.md))
+### Later layers (see [GitHub Issues](https://github.com/joeyday/algopedia/issues))
 
 4. **Relations between algs:** inverses, mirrors, rotations (the same alg from a different angle) and alternates (wide moves vs. face moves plus a rotation). Each alg page gets a way to browse its relatives.
-   - Different move sequences are always different algs with their own pages, even when they do the same thing from a different angle. Those are alternates (see below). The one exception is an alg with cancelling moves, which is subordinate to its shorter form (see [backlog.md](backlog.md#cancelling-moves)).
+   - Different move sequences are always different algs with their own pages, even when they do the same thing from a different angle. Those are alternates (see below). The one exception is an alg with cancelling moves, which is subordinate to its shorter form (see [#13](https://github.com/joeyday/algopedia/issues/13)).
    - Layer 2 already groups many alternates together: two algs that solve the same case are candidates. For example, Joey's E-perm and the common `x′` E-perm below solve the same PLL case.
 
 #### Alternates (decided 2026-11-30)
 
 - **Alternates have equal prominence.** An alternate form of an alg can't claim to be the one true form of it. Every alternate keeps its own page, and none is primary, even in a case as simple as `R U R′` vs. `y F U F′ [y′]`.
-- **Unlike an alg with cancelling moves.** That alg is more like an alias. The form with the cancels removed is purer, so it is primary. The long form is kept because it may be easier to learn or may teach something about the alg, but it is secondary (see [backlog.md](backlog.md#cancelling-moves)).
+- **Unlike an alg with cancelling moves.** That alg is more like an alias. The form with the cancels removed is purer, so it is primary. The long form is kept because it may be easier to learn or may teach something about the alg, but it is secondary (see [#13](https://github.com/joeyday/algopedia/issues/13)).
 - **Pages are keyed by the canonical sequence,** including the closing rotation, not by a normalized form. So the MVP needs no normalization to decide page identity.
 - **The corpus will never hold every alternate,** only the algs editors submit and the site keeps. Once the analysis can recognize two algs as alternates, their pages are linked together as alternates.
 
@@ -161,7 +161,7 @@ Each alg page has two parts:
 
 ### Accounts (decided 2026-11-29)
 
-- **The MVP has no user accounts and no sign-in.** Every edit is anonymous. Accounts may come soon after the MVP (see [backlog.md](backlog.md)), so the design leaves room for them, but nothing in the first iterations depends on them.
+- **The MVP has no user accounts and no sign-in.** Every edit is anonymous. Accounts may come soon after the MVP (see [#22](https://github.com/joeyday/algopedia/issues/22)), so the design leaves room for them, but nothing in the first iterations depends on them.
 - **Why:**
   - There's nothing to build or maintain for sign-in.
   - The site holds less personal data: no emails or profiles, and no requests to delete or export an account.
@@ -195,7 +195,7 @@ Without accounts, the levers that need a known editor aren't available: revertin
 - **The link allowlist** is `config/link-allowlist.txt`. Edits with other links are rejected with a message naming them, and community text can't contain raw HTML or images.
 - **IP hashes are cleared** after 30 days by a query run on every write, so no scheduled job is needed.
 
-Letting everyone bulk-revert one editor's edits waits for accounts (see [backlog.md](backlog.md#accounts-and-community)).
+Letting everyone bulk-revert one editor's edits waits for accounts (see [#22](https://github.com/joeyday/algopedia/issues/22)).
 - **If bots get through:** add a proof-of-work challenge on submit. Prefer it over a third-party CAPTCHA, which would bring in another data processor.
 
 ## Puzzle engine
@@ -239,7 +239,7 @@ Gaps we fill in the adapter:
 - **Stored and displayed form:** `Rw`, with a true prime (`′`).
 - **Accepted input:** `r` (normalized to `Rw`) and any of `'`, `′` or `’`.
 - **Normalizing amounts (decided 2026-11-30, while building).** Amounts are reduced mod 4: `R3` becomes `R′`, and `R2′` becomes `R2`, since both turn the face the same way in the end. A move that does nothing, such as `R4`, is rejected.
-- **Expanded on input (decided 2026-11-30, while building).** Repeats, commutators and conjugates (`(R U R′ U′)2`, `[R, U]`, `[R: U]`) are expanded to a flat move sequence, and comments are dropped. The stored identity is the plain move sequence, as with trigger parentheses (see [backlog.md](backlog.md#triggers)).
+- **Expanded on input (decided 2026-11-30, while building).** Repeats, commutators and conjugates (`(R U R′ U′)2`, `[R, U]`, `[R: U]`) are expanded to a flat move sequence, and comments are dropped. The stored identity is the plain move sequence, as with trigger parentheses (see [#14](https://github.com/joeyday/algopedia/issues/14)).
 - **3×3×3 moves only.** Face moves, `Rw`-style wide moves, `M`, `E`, `S` and `x`, `y`, `z`. Layer numbers such as `2R` or `3Rw` are rejected.
 
 ### Closing rotation (decided 2026-11-29)
