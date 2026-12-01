@@ -1,7 +1,7 @@
 ---
 // One route per set, in the style of an alg page: ?action=edit,
 // ?action=history, ?oldid=N and ?diff=N. Every set can be edited; its first
-// edit creates its record. An edit revises the whole record (name and
+// edit creates its record. An edit revises the whole record (name, aliases and
 // community text) at once.
 import Base from '../../../layouts/Base.astro'
 import SetDiff from '../../../components/SetDiff.astro'
@@ -15,8 +15,8 @@ import {
   findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
   type SaveSetResult, type SetRevisionRow
 } from '../../../lib/server/set-pages'
-import { NAME_LIMITS, cleanName } from '../../../lib/case-names'
-import { EMPTY_SET_RECORD, setLabel, setNameTooLong, type SetRecord } from '../../../lib/set-names'
+import { NAME_LIMITS, cleanName, nameProblem, parseAliases } from '../../../lib/case-names'
+import { EMPTY_SET_RECORD, setLabel, type SetRecord } from '../../../lib/set-names'
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
@@ -62,13 +62,18 @@ if (Astro.request.method === 'POST') {
   } else if (protectedPage) {
     error = writeErrors.protected
   } else if (intent === 'save') {
+    const name = cleanName(String(form.get('name') ?? '')) || null
     const record: SetRecord = {
-      name: cleanName(String(form.get('name') ?? '')) || null,
+      name,
+      aliases: parseAliases(String(form.get('aliases') ?? '').replace(/\r\n/g, '\n'), name),
       body: String(form.get('body') ?? '').replace(/\r\n/g, '\n')
     }
     const summary = String(form.get('summary') ?? '').trim()
     const bad = disallowedLinks(record.body)
-    if (setNameTooLong(record.name)) error = writeErrors.nameTooLong(record.name!, NAME_LIMITS.nameMaxChars)
+    const problem = nameProblem(record)
+    if (problem?.kind === 'aliasesWithoutName') error = writeErrors.setAliasesWithoutName
+    else if (problem?.kind === 'tooManyAliases') error = writeErrors.tooManyAliases(NAME_LIMITS.aliasesMax)
+    else if (problem?.kind === 'tooLong') error = writeErrors.nameTooLong(problem.name, NAME_LIMITS.nameMaxChars)
     else if (record.body.length > LIMITS.bodyMaxChars) error = writeErrors.bodyTooLong(LIMITS.bodyMaxChars)
     else if (summary.length > LIMITS.summaryMaxChars) error = writeErrors.summaryTooLong(LIMITS.summaryMaxChars)
     else if (bad.length) error = writeErrors.disallowedLinks(bad.join(', '))
@@ -94,7 +99,7 @@ if (Astro.request.method === 'POST') {
         baseRevisionId: base,
         kind: 'revert',
         restoresRevisionId: target.id,
-        record: { name: target.name, body: target.body },
+        record: { name: target.name, aliases: target.aliases, body: target.body },
         summary: algPage.restoredSummary(target.id),
         editor
       })
@@ -136,6 +141,7 @@ const shownName = setLabel(set.id, shown.name)
 <Base title={title} description={setDescriptions[set.id]}>
   <h1>{shownName}</h1>
   {shownName !== set.id && <p class="id-line">{copy.idLine} <code>{set.id}</code></p>}
+  {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}
   <p class="lede">{setDescriptions[set.id]}</p>
   <nav class="tabs" aria-label="Page">
     <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.set}</a>
@@ -151,6 +157,8 @@ const shownName = setLabel(set.id, shown.name)
       <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
       <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(set.id)}</span></label>
       <input id="name" name="name" maxlength={NAME_LIMITS.nameMaxChars} value={(draft?.record ?? current).name ?? ''} autocomplete="off" />
+      <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
+      <textarea id="aliases" name="aliases" rows="3">{(draft?.record ?? current).aliases.join('\n')}</textarea>
       <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
       <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{(draft?.record ?? current).body}</textarea>
       <label for="summary">{algPage.summaryLabel} <span class="hint">{algPage.summaryHint}</span></label>
@@ -230,6 +238,7 @@ const shownName = setLabel(set.id, shown.name)
 <style>
   h1 { overflow-wrap: anywhere; }
   .id-line { margin: -4px 0 8px; color: var(--muted); }
+  .aliases { margin: 0 0 12px; overflow-wrap: anywhere; }
   .lede { color: var(--muted); max-width: 65ch; }
   h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }

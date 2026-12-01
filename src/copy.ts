@@ -103,8 +103,10 @@ export const setPage = {
   // Editing
   nameLabel: 'Name',
   nameHint: (setId: string) => `(shown wherever the set appears; without one it’s shown as ${setId}. No other set may use it)`,
+  aliasesLabel: 'Also known as',
+  aliasesHint: '(other names for it, one per line)',
   /** Field labels in diffs. */
-  diffLabels: { name: 'Name', body: 'Description' }
+  diffLabels: { name: 'Name', aliases: 'Also known as', body: 'Description' }
 }
 
 export const methodsIndex = {
@@ -260,6 +262,8 @@ export const writeErrors = {
   historyConflict: 'The page changed since you loaded its history. Check the history again.',
   alreadyCurrent: 'That revision’s text is already the current text.',
   aliasesWithoutName: 'Give the case a name before adding other names for it.',
+  // PLACEHOLDER: Joey to word this
+  setAliasesWithoutName: 'PLACEHOLDER: a set needs a name before it can have other names.',
   nameTooLong: (name: string, limit: number) => `“${name}” is too long for a name (the limit is ${limit} characters).`,
   tooManyAliases: (limit: number) => `That’s too many other names (the limit is ${limit}).`,
   /** HTML. `caseUrl` links to the case that already uses the name. */
