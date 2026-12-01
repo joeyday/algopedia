@@ -12,7 +12,7 @@
     "preview": "astro preview",
     "test": "vitest run",
     "check": "astro check && tsc --noEmit",
-    "lint": "eslint",
+    "lint": "astro sync && eslint",
     "db:migrate": "tsx --env-file=.env scripts/migrate.ts",
     "db:migrate:prod": "DATABASE_URL_DIRECT=\"$(gcloud secrets versions access latest --secret=database-url-direct --project=algopedia)\" tsx scripts/migrate.ts",
     "db:refresh": "neonctl branches reset dev --parent --project-id polished-dream-18637550",
