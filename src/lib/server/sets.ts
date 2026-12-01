@@ -26,7 +26,7 @@ export async function algsInSet (sql: Sql, setId: AlgSetId, caseId?: string): Pr
   const filter = [caseId !== undefined ? { id: setId, caseId } : { id: setId }]
   const rows = await sql<Array<{ canonical: string, stm: number, case_state: CubeState, sets: SetMembership[] }>>`
     select canonical, (analysis->>'stm')::int as stm, analysis->'caseState' as case_state, analysis->'sets' as sets
-    from algs where analysis->'sets' @> ${sql.json(filter as never)}
+    from algs where analysis->'sets' @> ${sql.json(filter)}
     order by (analysis->>'stm')::int, canonical`
   return rows.map((r) => {
     const membership = r.sets.find((s) => s.id === setId)

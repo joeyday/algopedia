@@ -233,7 +233,7 @@ const setCaseCache = new Map<AlgSetId, SetCases>()
  */
 export function enumerateCases (setId: AlgSetId): SetCases | null {
   const set = ALG_SETS.find((s) => s.id === setId)
-  if ((set == null) || set.view !== 'last-layer') return null
+  if (set?.view !== 'last-layer') return null
   const cached = setCaseCache.get(setId)
   if (cached != null) return cached
 

@@ -52,16 +52,16 @@ export async function reanalyze (sql: Sql, row: AlgRow): Promise<AlgRow> {
     // A change to canonical notation would change page identity; that needs a deliberate migration.
     throw new Error(`Canonical form changed: ${row.canonical} → ${r.analysis.canonical}`)
   }
-  await sql`update algs set analysis = ${sql.json(r.analysis as never)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id}`
+  await sql`update algs set analysis = ${sql.json(r.analysis)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id}`
   return { ...row, analysis: r.analysis, analyzer_version: ANALYZER_VERSION }
 }
 
 /** Add an alg (the server's analysis is the official one). Returns the existing alg if it's already here. */
 export async function createAlg (sql: postgres.Sql, analysis: Analysis, editor: EditorHashes): Promise<{ alg: AlgRow, created: boolean }> {
-  return await (sql.begin(async (tx) => {
+  return await sql.begin(async (tx) => {
     const [inserted] = await tx<AlgRow[]>`
       insert into algs (canonical, analysis, analyzer_version)
-      values (${analysis.canonical}, ${tx.json(analysis as never)}, ${analysis.analyzerVersion})
+      values (${analysis.canonical}, ${tx.json(analysis)}, ${analysis.analyzerVersion})
       on conflict (canonical) do nothing
       returning id, canonical, created_at, analysis, analyzer_version`
     if (inserted == null) {
@@ -73,7 +73,7 @@ export async function createAlg (sql: postgres.Sql, analysis: Analysis, editor: 
       insert into revisions (alg_id, body, summary, kind, ip_hash, ip_prefix_hash)
       values (${inserted.id}, '', 'Added this alg', 'create', ${editor.ipHash}, ${editor.prefixHash})`
     return { alg: inserted, created: true }
-  }) as Promise<{ alg: AlgRow, created: boolean }>)
+  })
 }
 
 export async function latestRevision (sql: Sql, algId: number): Promise<RevisionRow | undefined> {
@@ -121,10 +121,10 @@ export async function saveRevision (
   sql: postgres.Sql,
   args: { algId: number, baseRevisionId: number, body: string, summary: string, kind: 'edit' | 'revert', restoresRevisionId?: number, editor: EditorHashes }
 ): Promise<{ ok: true, id: number } | { ok: false, reason: 'conflict' | 'unchanged' }> {
-  return await (sql.begin(async (tx) => {
+  return await sql.begin(async (tx) => {
     await tx`select id from algs where id = ${args.algId} for update` // serialize writers per alg
     const latest = await latestRevision(tx, args.algId)
-    if ((latest == null) || latest.id !== args.baseRevisionId) return { ok: false, reason: 'conflict' } as const
+    if (latest?.id !== args.baseRevisionId) return { ok: false, reason: 'conflict' } as const
     if (latest.body === args.body) return { ok: false, reason: 'unchanged' } as const
     const row = onlyRow(await tx<Array<{ id: number }>>`
       insert into revisions (alg_id, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
@@ -132,7 +132,7 @@ export async function saveRevision (
               ${args.editor.ipHash}, ${args.editor.prefixHash})
       returning id`)
     return { ok: true, id: row.id } as const
-  }) as Promise<{ ok: true, id: number } | { ok: false, reason: 'conflict' | 'unchanged' }>)
+  })
 }
 
 /** IP hashes are personal data, so they're cleared after about 30 days. Cheap enough to run on every write. */

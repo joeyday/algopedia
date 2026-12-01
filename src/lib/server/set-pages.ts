@@ -81,7 +81,7 @@ export async function saveSetRevision (
     editor: EditorHashes
   }
 ): Promise<SaveSetResult> {
-  return await (sql.begin(async (tx) => {
+  return await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtextextended('set-names', 0))`
     let page = await findSetPage(tx, args.setId)
     const latest = (page != null) ? await latestSetRevision(tx, page.id) : undefined
@@ -97,5 +97,5 @@ export async function saveSetRevision (
               ${args.editor.ipHash}, ${args.editor.prefixHash})
       returning id`)
     return { ok: true, id: row.id } as const
-  }) as Promise<SaveSetResult>)
+  })
 }

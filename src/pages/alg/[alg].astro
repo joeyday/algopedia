@@ -73,12 +73,12 @@ if (analysis && Astro.request.method === 'POST') {
     else {
       const r = await saveRevision(sql, {
         algId: alg.id,
-baseRevisionId: base,
-body: target.body,
-kind: 'revert',
-restoresRevisionId: target.id,
+        baseRevisionId: base,
+        body: target.body,
+        kind: 'revert',
+        restoresRevisionId: target.id,
         summary: copy.restoredSummary(target.id),
-editor
+        editor
       })
       if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(algPath(canonical, 'action=history'), 303) }
       error = r.reason === 'conflict' ? writeErrors.historyConflict : writeErrors.alreadyCurrent

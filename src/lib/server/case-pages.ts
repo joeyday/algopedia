@@ -96,7 +96,7 @@ export async function saveCaseRevision (
     editor: EditorHashes
   }
 ): Promise<SaveCaseResult> {
-  return await (sql.begin(async (tx) => {
+  return await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtextextended(${'case-names:' + args.setId}, 0))`
     let page = await findCasePage(tx, args.setId, args.caseId)
     const latest = (page != null) ? await latestCaseRevision(tx, page.id) : undefined
@@ -113,5 +113,5 @@ export async function saveCaseRevision (
               ${args.editor.ipHash}, ${args.editor.prefixHash})
       returning id`)
     return { ok: true, id: row.id } as const
-  }) as Promise<SaveCaseResult>)
+  })
 }

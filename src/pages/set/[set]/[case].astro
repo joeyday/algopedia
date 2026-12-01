@@ -98,13 +98,13 @@ if (card && Astro.request.method === 'POST') {
     else {
       const r = await saveCaseRevision(sql, {
         setId: set.id,
-caseId,
-baseRevisionId: base,
-kind: 'revert',
-restoresRevisionId: target.id,
+        caseId,
+        baseRevisionId: base,
+        kind: 'revert',
+        restoresRevisionId: target.id,
         record: { name: target.name, aliases: target.aliases, body: target.body },
         summary: algPage.restoredSummary(target.id),
-editor
+        editor
       })
       if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(set.id, caseId, 'action=history'), 303) }
       await refusalMessage(r, true)
