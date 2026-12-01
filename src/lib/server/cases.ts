@@ -5,6 +5,7 @@ import { aufVariants, caseKeyFromVariants, enumerateCases } from '../analyzer/ca
 import { renderDiagram } from '../analyzer/diagram'
 import type { CubeState } from '../analyzer/types'
 import { fraction } from '../ui/format'
+import { at } from '../at'
 import type { SetMember } from './sets'
 
 export interface CaseCard {
@@ -36,6 +37,6 @@ export function caseCards (set: AlgSetDefinition, members: SetMember[]): { cards
     }
   }
   const cards = [...byCase].map(([id, algs]) =>
-    card(set, id, caseKeyFromVariants(aufVariants(algs[0]!.caseState), set.mask).representative, null, algs))
+    card(set, id, caseKeyFromVariants(aufVariants(at(algs, 0).caseState), set.mask).representative, null, algs))
   return { cards, skip: null }
 }

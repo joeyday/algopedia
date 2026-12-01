@@ -23,17 +23,16 @@ async function refreshStale (sql: Sql): Promise<void> {
 /** Every alg on the site in this set, optionally only those solving one case; shortest first. */
 export async function algsInSet (sql: Sql, setId: AlgSetId, caseId?: string): Promise<SetMember[]> {
   await refreshStale(sql)
-  const filter = [caseId ? { id: setId, caseId } : { id: setId }]
+  const filter = [caseId !== undefined ? { id: setId, caseId } : { id: setId }]
   const rows = await sql<Array<{ canonical: string, stm: number, case_state: CubeState, sets: SetMembership[] }>>`
     select canonical, (analysis->>'stm')::int as stm, analysis->'caseState' as case_state, analysis->'sets' as sets
     from algs where analysis->'sets' @> ${sql.json(filter as never)}
     order by (analysis->>'stm')::int, canonical`
-  return rows.map((r) => ({
-    canonical: r.canonical,
-    stm: r.stm,
-    caseState: r.case_state,
-    membership: r.sets.find((s) => s.id === setId)!
-  }))
+  return rows.map((r) => {
+    const membership = r.sets.find((s) => s.id === setId)
+    if (membership === undefined) throw new Error(`${r.canonical} matched set ${setId} but has no membership in it.`)
+    return { canonical: r.canonical, stm: r.stm, caseState: r.case_state, membership }
+  })
 }
 
 /** How many algs on the site are in each set. */

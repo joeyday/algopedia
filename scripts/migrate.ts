@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import postgres from 'postgres'
 
 const url = process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL
-if (!url) throw new Error('Set DATABASE_URL_DIRECT or DATABASE_URL.')
+if (url === undefined || url === '') throw new Error('Set DATABASE_URL_DIRECT or DATABASE_URL.')
 const sql = postgres(url, { onnotice: () => {} })
 const dir = new URL('../db/migrations/', import.meta.url)
 

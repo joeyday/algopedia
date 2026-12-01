@@ -3,19 +3,31 @@
 import type postgres from 'postgres'
 import { ANALYZER_VERSION, analyze, type Analysis } from '../analyzer'
 import { revisionSize } from './case-pages'
+import { onlyRow } from './pg'
 
 type Sql = postgres.Sql | postgres.TransactionSql
 
 export interface AlgRow { id: number, canonical: string, created_at: Date, analysis: Analysis, analyzer_version: number }
 export interface RevisionRow {
-  id: number; alg_id: number; created_at: Date; body: string; summary: string
-  kind: 'create' | 'edit' | 'revert'; restores_revision_id: number | null
+  id: number
+  alg_id: number
+  created_at: Date
+  body: string
+  summary: string
+  kind: 'create' | 'edit' | 'revert'
+  restores_revision_id: number | null
 }
 /** A change to any page: an alg (`canonical` set), a case (`set_id` and `case_id` set) or a set (only `set_id` set). */
 export interface RecentChange extends Omit<RevisionRow, 'body' | 'alg_id'> {
-  alg_id: number | null; canonical: string | null
-  case_page_id: number | null; set_page_id: number | null; set_id: string | null; case_id: string | null; name: string | null
-  size: number; prev_size: number | null
+  alg_id: number | null
+  canonical: string | null
+  case_page_id: number | null
+  set_page_id: number | null
+  set_id: string | null
+  case_id: string | null
+  name: string | null
+  size: number
+  prev_size: number | null
 }
 export interface EditorHashes { ipHash: Buffer | null, prefixHash: Buffer | null }
 
@@ -52,7 +64,11 @@ export async function createAlg (sql: postgres.Sql, analysis: Analysis, editor: 
       values (${analysis.canonical}, ${tx.json(analysis as never)}, ${analysis.analyzerVersion})
       on conflict (canonical) do nothing
       returning id, canonical, created_at, analysis, analyzer_version`
-    if (inserted == null) return { alg: (await findAlg(tx, analysis.canonical))!, created: false }
+    if (inserted == null) {
+      const existing = await findAlg(tx, analysis.canonical)
+      if (existing === undefined) throw new Error(`Inserting ${analysis.canonical} conflicted, but it can't be found.`)
+      return { alg: existing, created: false }
+    }
     await tx`
       insert into revisions (alg_id, body, summary, kind, ip_hash, ip_prefix_hash)
       values (${inserted.id}, '', 'Added this alg', 'create', ${editor.ipHash}, ${editor.prefixHash})`
@@ -81,8 +97,8 @@ export async function history (sql: Sql, algId: number): Promise<Array<Omit<Revi
 }
 
 export async function recentChanges (sql: Sql, limit = 100): Promise<RecentChange[]> {
-  const size = (t: string) => sql.unsafe(revisionSize(t))
-  return sql<RecentChange[]>`
+  const size = (t: string): postgres.PendingQuery<postgres.Row[]> => sql.unsafe(revisionSize(t))
+  return await sql<RecentChange[]>`
     select r.id, r.alg_id, r.case_page_id, r.set_page_id, r.created_at, r.summary, r.kind, r.restores_revision_id,
            a.canonical, coalesce(c.set_id, s.set_id) as set_id, c.case_id, r.name, ${size('r')} as size,
            case
@@ -110,12 +126,12 @@ export async function saveRevision (
     const latest = await latestRevision(tx, args.algId)
     if ((latest == null) || latest.id !== args.baseRevisionId) return { ok: false, reason: 'conflict' } as const
     if (latest.body === args.body) return { ok: false, reason: 'unchanged' } as const
-    const [row] = await tx<Array<{ id: number }>>`
+    const row = onlyRow(await tx<Array<{ id: number }>>`
       insert into revisions (alg_id, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
       values (${args.algId}, ${args.body}, ${args.summary}, ${args.kind}, ${args.restoresRevisionId ?? null},
               ${args.editor.ipHash}, ${args.editor.prefixHash})
-      returning id`
-    return { ok: true, id: row!.id } as const
+      returning id`)
+    return { ok: true, id: row.id } as const
   }) as Promise<{ ok: true, id: number } | { ok: false, reason: 'conflict' | 'unchanged' }>)
 }
 
@@ -126,9 +142,9 @@ export async function purgeOldIpHashes (sql: Sql): Promise<void> {
 }
 
 export async function recentWritesFrom (sql: Sql, ipHash: Buffer, kind: 'create' | 'any', minutes: number): Promise<number> {
-  const [row] = await sql<Array<{ n: number }>>`
+  const row = onlyRow(await sql<Array<{ n: number }>>`
     select count(*)::int as n from revisions
     where ip_hash = ${ipHash} and created_at > now() - make_interval(mins => ${minutes})
-      and (${kind} = 'any' or kind = 'create')`
-  return row!.n
+      and (${kind} = 'any' or kind = 'create')`)
+  return row.n
 }

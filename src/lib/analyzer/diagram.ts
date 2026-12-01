@@ -5,6 +5,7 @@
 import { FACELETS } from './facelets'
 import type { Mask } from './sets'
 import type { CubeState, Face } from './types'
+import { at } from '../at'
 
 export const FACE_COLORS: Record<Face, string> = {
   U: '#ffd500', // yellow
@@ -41,10 +42,10 @@ export function stickers (state: CubeState, mask: Mask): Sticker[] {
   for (const orbit of ['EDGES', 'CORNERS'] as const) {
     const n = orbit === 'EDGES' ? 2 : 3
     FACELETS[orbit].forEach((slotStickers, slot) => {
-      const piece = state[orbit].pieces[slot]!
-      const o = state[orbit].orientation[slot]!
+      const piece = at(state[orbit].pieces, slot)
+      const o = at(state[orbit].orientation, slot)
       slotStickers.forEach(([face, row, col], k) => {
-        const home = FACELETS[orbit][piece]![(((k - o) % n) + n) % n]![0]
+        const [home] = at(at(FACELETS[orbit], piece), (((k - o) % n) + n) % n)
         const m = mask(orbit, piece)
         const fill =
           m === 'dim' ? MASKED : m === 'top-only' ? (home === 'U' ? FACE_COLORS.U : MASKED) : FACE_COLORS[home]
@@ -54,7 +55,7 @@ export function stickers (state: CubeState, mask: Mask): Sticker[] {
   }
   // Centers are always home once the closing rotation is applied.
   FACELETS.CENTERS.forEach((slotStickers) => {
-    const [face, row, col] = slotStickers[0]!
+    const [face, row, col] = at(slotStickers, 0)
     const dim = face === 'U' && mask('EDGES', 0) === 'dim'
     out.push({ face, row, col, fill: dim ? MASKED : FACE_COLORS[face] })
   })
@@ -73,9 +74,12 @@ const CUBE_FACES: Partial<Record<Face, Quad>> = {
 }
 
 function facePoint (quad: Quad, row: number, col: number): string {
-  const u = col / 3; const v = row / 3
-  const weights = [(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v]
-  return [0, 1].map((axis) => fmt(quad.reduce((sum, p, i) => sum + p[axis]! * weights[i]!, 0))).join(',')
+  const u = col / 3
+  const v = row / 3
+  const [tl, tr, br, bl] = quad
+  const [wtl, wtr, wbr, wbl] = [(1 - u) * (1 - v), u * (1 - v), u * v, (1 - u) * v]
+  const blend = (axis: 0 | 1): number => tl[axis] * wtl + tr[axis] * wtr + br[axis] * wbr + bl[axis] * wbl
+  return `${fmt(blend(0))},${fmt(blend(1))}`
 }
 
 export function renderDiagram (state: CubeState, mask: Mask, view: View, label: string): string {
@@ -87,8 +91,8 @@ export function renderDiagram (state: CubeState, mask: Mask, view: View, label: 
     shapes = all.flatMap((s) => {
       const quad = CUBE_FACES[s.face]
       if (quad == null) return []
-      const points = [[s.row, s.col], [s.row, s.col + 1], [s.row + 1, s.col + 1], [s.row + 1, s.col]]
-        .map(([row, col]) => facePoint(quad, row!, col!)).join(' ')
+      const corners: Point[] = [[s.row, s.col], [s.row, s.col + 1], [s.row + 1, s.col + 1], [s.row + 1, s.col]]
+      const points = corners.map(([row, col]) => facePoint(quad, row, col)).join(' ')
       return [`<polygon points="${points}" fill="${s.fill}"/>`]
     })
   } else {
@@ -114,5 +118,5 @@ export function renderDiagram (state: CubeState, mask: Mask, view: View, label: 
   )
 }
 
-const fmt = (n: number) => String(Math.round(n * 1000) / 1000)
-const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+const fmt = (n: number): string => String(Math.round(n * 1000) / 1000)
+const escapeAttr = (s: string): string => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')

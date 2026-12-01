@@ -19,12 +19,12 @@ export const LIMITS = {
   summaryMaxChars: 200
 }
 
-export const editingDisabled = () => EDITING_DISABLED
-export const isProtected = (canonical: string) => PROTECTED.has(canonical)
+export const editingDisabled = (): boolean => EDITING_DISABLED
+export const isProtected = (canonical: string): boolean => PROTECTED.has(canonical)
 /** Case pages are listed in the protected-pages file by their path, such as /set/PLL/1x2y3z4w. */
-export const isProtectedCase = (setId: string, caseId: string) => PROTECTED.has(casePath(setId, caseId))
+export const isProtectedCase = (setId: string, caseId: string): boolean => PROTECTED.has(casePath(setId, caseId))
 /** Set pages are listed by their path too, such as /set/PLL. */
-export const isProtectedSet = (setId: string) => PROTECTED.has(setPath(setId))
+export const isProtectedSet = (setId: string): boolean => PROTECTED.has(setPath(setId))
 
 export function editorHashes (request: Request, clientAddress: string): IpHashes {
   return hashIp(clientIp(request, clientAddress, TRUSTED_PROXY_HOPS), IP_HASH_KEY)

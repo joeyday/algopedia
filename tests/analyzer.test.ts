@@ -7,13 +7,20 @@ import { ALG_SETS } from '../src/lib/analyzer/sets'
 import { aufVariants, caseIdOf, compose, enumerateCases, invert } from '../src/lib/analyzer/cases'
 import { fraction } from '../src/lib/ui/format'
 import { faceletTable } from '../scripts/gen-facelets.mjs'
+import type { CubeState } from '../src/lib/analyzer/types'
+import { at } from '../src/lib/at'
 
 async function ok (input: string): Promise<Analysis> {
   const r = await analyze(input)
   if (!r.ok) throw new Error(`${input}: ${r.error}`)
   return r.analysis
 }
-const setsOf = async (input: string) => (await ok(input)).sets.map((s) => s.id)
+/** A value the test relies on being there; fails the test if it isn't. */
+function defined<T> (x: T | null | undefined): T {
+  if (x == null) throw new Error('Expected a value.')
+  return x
+}
+const setsOf = async (input: string): Promise<string[]> => (await ok(input)).sets.map((s) => s.id)
 
 describe('notation', () => {
   it.each([
@@ -120,8 +127,8 @@ describe('diagrams', () => {
   })
 
   const regular = () => 'regular' as const
-  const face = (all: ReturnType<typeof stickers>, f: string) =>
-    [0, 1, 2].map((r) => [0, 1, 2].map((c) => all.find((s) => s.face === f && s.row === r && s.col === c)!.fill))
+  const face = (all: ReturnType<typeof stickers>, f: string): string[][] =>
+    [0, 1, 2].map((r) => [0, 1, 2].map((c) => defined(all.find((s) => s.face === f && s.row === r && s.col === c)).fill))
 
   it('draws the pattern an alg makes on a solved cube', async () => {
     const a = await ok('R2 L2 U2 D2 F2 B2')
@@ -147,45 +154,45 @@ describe('diagrams', () => {
   })
 
   it("Sune's OLL diagram has one oriented corner", async () => {
-    const svg = (await ok("R U R' U R U2 R'")).sets[0]!.diagram
-    expect(svg.match(/#ffd500/g)!.length).toBe(9) // 4 edges + center + 1 corner on top, 3 corners on the sides
+    const svg = at((await ok("R U R' U R U2 R'")).sets, 0).diagram
+    expect(svg.match(/#ffd500/g)).toHaveLength(9) // 4 edges + center + 1 corner on top, 3 corners on the sides
   })
 
   it('COLL shows corner colors and edge orientation, hiding edge permutation', async () => {
     const a = await ok("R U R' U R U2 R'")
-    const coll = ALG_SETS.find((s) => s.id === 'COLL')!
+    const coll = defined(ALG_SETS.find((s) => s.id === 'COLL'))
     const all = stickers(a.caseState, coll.mask)
     for (const f of ['F', 'R', 'B', 'L']) {
-      const row = face(all, f)[0]!
+      const row = at(face(all, f), 0)
       expect(row[1]).toBe('#9a9a9a')
       expect(row[0]).not.toBe('#9a9a9a')
       expect(row[2]).not.toBe('#9a9a9a')
     }
     const u = face(all, 'U')
-    expect([u[0]![1], u[1]![0], u[1]![1], u[1]![2], u[2]![1]])
+    expect([at(u, 0)[1], at(u, 1)[0], at(u, 1)[1], at(u, 1)[2], at(u, 2)[1]])
       .toEqual(Array(5).fill('#ffd500'))
-    expect(a.sets.find((s) => s.id === 'COLL')!.diagram).toContain('COLL case state')
+    expect(defined(a.sets.find((s) => s.id === 'COLL')).diagram).toContain('COLL case state')
   })
 
   it('CMLL shows corner colors with edges and the U center greyed out', async () => {
     const a = await ok("M2 R U R' U R U2 R' M2")
-    const cmll = ALG_SETS.find((s) => s.id === 'CMLL')!
+    const cmll = defined(ALG_SETS.find((s) => s.id === 'CMLL'))
     const all = stickers(a.caseState, cmll.mask)
     for (const f of ['F', 'R', 'B', 'L']) {
-      const row = face(all, f)[0]!
+      const row = at(face(all, f), 0)
       expect(row[1]).toBe('#9a9a9a')
       expect(row[0]).not.toBe('#9a9a9a')
       expect(row[2]).not.toBe('#9a9a9a')
     }
     const u = face(all, 'U')
-    expect([u[0]![1], u[1]![0], u[1]![1], u[1]![2], u[2]![1]])
+    expect([at(u, 0)[1], at(u, 1)[0], at(u, 1)[1], at(u, 1)[2], at(u, 2)[1]])
       .toEqual(Array(5).fill('#9a9a9a'))
-    expect(a.sets.find((s) => s.id === 'CMLL')!.diagram).toContain('CMLL case state')
+    expect(defined(a.sets.find((s) => s.id === 'CMLL')).diagram).toContain('CMLL case state')
   })
 
   it('two angles of the same case draw different diagrams', async () => {
-    const a = (await ok("R U R'")).sets[0]!.diagram
-    const b = (await ok("y R U R'")).sets[0]!.diagram
+    const a = at((await ok("R U R'")).sets, 0).diagram
+    const b = at((await ok("y R U R'")).sets, 0).diagram
     expect(a).not.toBe(b)
   })
 })
@@ -193,11 +200,11 @@ describe('diagrams', () => {
 describe('cases', () => {
   it('composes and inverts like cubing.js, and U matches its U move', async () => {
     const kp = await loadKPuzzle()
-    const t = (alg: string) => stateOfTransformation(kp.algToTransformation(alg))
-    const strip = (s: ReturnType<typeof t>) => ({ EDGES: s.EDGES, CORNERS: s.CORNERS })
+    const t = (alg: string): CubeState => stateOfTransformation(kp.algToTransformation(alg))
+    const strip = (s: CubeState): Pick<CubeState, 'EDGES' | 'CORNERS'> => ({ EDGES: s.EDGES, CORNERS: s.CORNERS })
     expect(strip(compose(t("R U R' F"), t('D2 L')))).toEqual(strip(t("R U R' F D2 L")))
     expect(strip(invert(t("R U R' F")))).toEqual(strip(t("F' R U' R'")))
-    expect(strip(aufVariants(t('R'))[4]!)).toEqual(strip(t('U R')))
+    expect(strip(at(aufVariants(t('R')), 4))).toEqual(strip(t('U R')))
   })
 
   it.each([
@@ -211,20 +218,20 @@ describe('cases', () => {
     ['COLL', 42, '1/162'],
     ['CMLL', 42, '1/162']
   ] as const)('%s has %i cases and skips %s of the time', (id, count, skip) => {
-    const r = enumerateCases(id)!
+    const r = defined(enumerateCases(id))
     expect(r.cases.length).toBe(count)
     expect(fraction(Math.round(r.skipProbability * r.total), r.total)).toBe(skip)
   })
 
   it("finds the H-perm 1 time in 72 and doesn't enumerate F2L", async () => {
-    const h = (await ok('M2 U M2 U2 M2 U M2')).sets.find((s) => s.id === 'PLL')!
-    const r = enumerateCases('PLL')!
-    const c = r.cases.find((x) => x.id === h.caseId)!
+    const h = defined((await ok('M2 U M2 U2 M2 U M2')).sets.find((s) => s.id === 'PLL'))
+    const r = defined(enumerateCases('PLL'))
+    const c = defined(r.cases.find((x) => x.id === h.caseId))
     expect(fraction(c.states, r.total)).toBe('1/72')
     expect(enumerateCases('F2L')).toBeNull()
   })
 
-  const caseOf = async (alg: string, set: string) => (await ok(alg)).sets.find((s) => s.id === set)?.caseId
+  const caseOf = async (alg: string, set: string): Promise<string | undefined> => (await ok(alg)).sets.find((s) => s.id === set)?.caseId
 
   it('ignores pre- and post-AUF', async () => {
     const t = await caseOf("R U R' U' R' F R2 U' R' U' R U R' F'", 'PLL')

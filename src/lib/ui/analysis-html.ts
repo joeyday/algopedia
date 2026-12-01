@@ -5,7 +5,7 @@ import { NO_MASK, renderDiagram } from '../analyzer/diagram'
 import { analysis as copy, submitPage } from '../../copy'
 import { algPath, casePath, setPath } from '../alg-url'
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export interface AnalysisHtmlOptions {
   showCanonical?: boolean | undefined
@@ -19,8 +19,8 @@ export function analysisHtml (result: AnalyzeResult | undefined, opts: AnalysisH
   if (result == null) return `<p class="hint">${copy.emptyPrompt}</p>`
   if (!result.ok) return `<p class="error" role="alert">${esc(result.error)}</p>`
   const a = result.analysis
-  const setLabel = (id: string) => opts.setName?.(id) ?? id
-  const closing = a.closingRotation ? ` <span class="closing">[${esc(a.closingRotation)}]</span>` : ''
+  const setLabel = (id: string): string => opts.setName?.(id) ?? id
+  const closing = a.closingRotation !== '' ? ` <span class="closing">[${esc(a.closingRotation)}]</span>` : ''
   const sets = (a.sets.length > 0)
     ? `<ul class="sets">${a.sets
         .map((s) => {

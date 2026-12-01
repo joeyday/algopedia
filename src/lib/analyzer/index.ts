@@ -64,7 +64,7 @@ export async function analyze (input: string): Promise<AnalyzeResult> {
 
   const moves = formatMoves(body)
   const closingRotation = formatMoves(closing)
-  const canonical = closingRotation ? `${moves} [${closingRotation}]` : moves
+  const canonical = closingRotation !== '' ? `${moves} [${closingRotation}]` : moves
 
   const variants = aufVariants(caseState)
   const sets: SetMembership[] =

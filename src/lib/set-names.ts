@@ -17,7 +17,7 @@ export const setLabel = (setId: string, name: string | null | undefined): string
 
 /** The name itself, if it's too long. */
 export function setNameTooLong (name: string | null): boolean {
-  return !!name && [...name].length > NAME_LIMITS.nameMaxChars
+  return name !== null && [...name].length > NAME_LIMITS.nameMaxChars
 }
 
 /**
@@ -29,11 +29,11 @@ export function setNameClash (
   setId: string,
   others: Iterable<[setId: string, name: string | null]>
 ): string | undefined {
-  if (!name) return undefined
+  if (name === null) return undefined
   const key = nameKey(name)
   for (const [id, other] of others) {
     if (id === setId) continue
-    if (nameKey(id) === key || (other && nameKey(other) === key)) return id
+    if (nameKey(id) === key || (other !== null && nameKey(other) === key)) return id
   }
   return undefined
 }

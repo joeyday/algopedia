@@ -4,16 +4,21 @@
 import type postgres from 'postgres'
 import { EMPTY_CASE_RECORD, nameClash, sameRecord, type CaseRecord } from '../case-names'
 import type { EditorHashes } from './algs'
+import { onlyRow } from './pg'
 
 type Sql = postgres.Sql | postgres.TransactionSql
 
 export interface CaseRevisionRow extends CaseRecord {
-  id: number; case_page_id: number; created_at: Date; summary: string
-  kind: 'create' | 'edit' | 'revert'; restores_revision_id: number | null
+  id: number
+  case_page_id: number
+  created_at: Date
+  summary: string
+  kind: 'create' | 'edit' | 'revert'
+  restores_revision_id: number | null
 }
 
 /** A revision's size for history and recent changes: its text plus its names. Works for alg revisions too. */
-export const revisionSize = (t: string) =>
+export const revisionSize = (t: string): string =>
   `(length(${t}.body) + coalesce(length(${t}.name), 0) + coalesce(length(array_to_string(${t}.aliases, '')), 0))::int`
 
 const COLUMNS = 'id, case_page_id, created_at, name, aliases, body, summary, kind, restores_revision_id'
@@ -50,7 +55,7 @@ export async function caseRecords (sql: Sql, setId: string): Promise<Map<string,
     select distinct on (c.id) c.case_id, r.name, r.aliases, r.body
     from case_pages c join revisions r on r.case_page_id = c.id
     where c.set_id = ${setId} order by c.id, r.id desc`
-  return new Map(rows.map(({ case_id, ...r }) => [case_id, r]))
+  return new Map(rows.map(({ case_id: caseId, ...r }) => [caseId, r]))
 }
 
 /** Current canonical names of the given cases, keyed by `${setId}/${caseId}`. Cases with no name are left out. */
@@ -61,7 +66,9 @@ export async function caseNames (sql: Sql, cases: Array<{ setId: string, caseId:
     from case_pages c join revisions r on r.case_page_id = c.id
     where (c.set_id, c.case_id) in (select * from unnest(${cases.map((c) => c.setId)}::text[], ${cases.map((c) => c.caseId)}::text[]))
     order by c.id, r.id desc`
-  return new Map(rows.filter((r) => r.name).map((r) => [`${r.set_id}/${r.case_id}`, r.name!]))
+  const names = new Map<string, string>()
+  for (const r of rows) if (r.name !== null) names.set(`${r.set_id}/${r.case_id}`, r.name)
+  return names
 }
 
 export type SaveCaseResult =
@@ -79,8 +86,14 @@ export type SaveCaseResult =
 export async function saveCaseRevision (
   sql: postgres.Sql,
   args: {
-    setId: string; caseId: string; baseRevisionId: number; record: CaseRecord; summary: string
-    kind: 'edit' | 'revert'; restoresRevisionId?: number | undefined; editor: EditorHashes
+    setId: string
+    caseId: string
+    baseRevisionId: number
+    record: CaseRecord
+    summary: string
+    kind: 'edit' | 'revert'
+    restoresRevisionId?: number | undefined
+    editor: EditorHashes
   }
 ): Promise<SaveCaseResult> {
   return await (sql.begin(async (tx) => {
@@ -92,13 +105,13 @@ export async function saveCaseRevision (
     const others = [...(await caseRecords(tx, args.setId))].filter(([id]) => id !== args.caseId)
     const clash = nameClash(args.record, others)
     if (clash != null) return { ok: false, reason: 'nameTaken', ...clash } as const
-    page ??= (await tx<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values (${args.setId}, ${args.caseId}) returning id`)[0]!
+    page ??= onlyRow(await tx<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values (${args.setId}, ${args.caseId}) returning id`)
     const { name, aliases, body } = args.record
-    const [row] = await tx<Array<{ id: number }>>`
+    const row = onlyRow(await tx<Array<{ id: number }>>`
       insert into revisions (case_page_id, name, aliases, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
       values (${page.id}, ${name}, ${aliases}::text[], ${body}, ${args.summary}, ${args.kind}, ${args.restoresRevisionId ?? null},
               ${args.editor.ipHash}, ${args.editor.prefixHash})
-      returning id`
-    return { ok: true, id: row!.id } as const
+      returning id`)
+    return { ok: true, id: row.id } as const
   }) as Promise<SaveCaseResult>)
 }

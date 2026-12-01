@@ -10,6 +10,7 @@
 // Without --apply it only reports what it would do. IP hashes are kept for
 // about 30 days, so older edits can only be found by time window.
 import { parseArgs } from 'node:util'
+import type postgres from 'postgres'
 import { connect } from '../src/lib/server/pg'
 import { hashIp } from '../src/lib/server/ip'
 import { saveCaseRevision } from '../src/lib/server/case-pages'
@@ -20,22 +21,25 @@ import { EMPTY_SET_RECORD, sameSetRecord, type SetRecord } from '../src/lib/set-
 const { values: a } = parseArgs({
   options: { ip: { type: 'string' }, range: { type: 'string' }, since: { type: 'string' }, until: { type: 'string' }, apply: { type: 'boolean', default: false } }
 })
-if (!a.ip && !a.range && !a.since) throw new Error('Give --ip, --range or --since.')
-const key = process.env.IP_HASH_KEY!
-const ipHash = a.ip ? hashIp(a.ip, key).ipHash : null
-const prefixHash = a.range ? hashIp(a.range, key).prefixHash : null
-const since = a.since ? new Date(a.since) : null
-const until = a.until ? new Date(a.until) : null
+if (a.ip === undefined && a.range === undefined && a.since === undefined) throw new Error('Give --ip, --range or --since.')
+const key = process.env.IP_HASH_KEY
+if (key === undefined) throw new Error('Set IP_HASH_KEY.')
+const ipHash = a.ip !== undefined ? hashIp(a.ip, key).ipHash : null
+const prefixHash = a.range !== undefined ? hashIp(a.range, key).prefixHash : null
+const since = a.since !== undefined ? new Date(a.since) : null
+const until = a.until !== undefined ? new Date(a.until) : null
 
-const sql = connect(process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL!, { max: 1 })
+const url = process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL
+if (url === undefined) throw new Error('Set DATABASE_URL_DIRECT or DATABASE_URL.')
+const sql = connect(url, { max: 1 })
 interface Rev { id: number, body: string, ip_hash: Buffer | null, ip_prefix_hash: Buffer | null, created_at: Date }
-const matches = (r: Rev) =>
-  ((ipHash == null) || r.ip_hash?.equals(ipHash)) &&
-  ((prefixHash == null) || r.ip_prefix_hash?.equals(prefixHash)) &&
-  ((since == null) || r.created_at >= since) &&
-  ((until == null) || r.created_at < until)
+const matches = (r: Rev): boolean =>
+  (ipHash == null || r.ip_hash?.equals(ipHash) === true) &&
+  (prefixHash == null || r.ip_prefix_hash?.equals(prefixHash) === true) &&
+  (since == null || r.created_at >= since) &&
+  (until == null || r.created_at < until)
 
-const filtered = (alias: string) => sql`
+const filtered = (alias: string): postgres.PendingQuery<postgres.Row[]> => sql`
   (${ipHash}::bytea is null or ${sql(alias)}.ip_hash = ${ipHash})
   and (${prefixHash}::bytea is null or ${sql(alias)}.ip_prefix_hash = ${prefixHash})
   and (${since}::timestamptz is null or ${sql(alias)}.created_at >= ${since})
@@ -49,39 +53,41 @@ const setPages = await sql<Array<{ set_page_id: number, set_id: string }>>`
   select distinct r.set_page_id, s.set_id from revisions r join set_pages s on s.id = r.set_page_id where ${filtered('r')}`
 
 let reverted = 0
-for (const { alg_id, canonical } of algIds) {
-  const revs = await sql<Rev[]>`select id, alg_id, body, ip_hash, ip_prefix_hash, created_at from revisions where alg_id = ${alg_id} order by id desc`
-  if (!matches(revs[0]!)) { console.log(`skip   ${canonical}: someone else edited after; check its history by hand`); continue }
+for (const { alg_id: algId, canonical } of algIds) {
+  const revs = await sql<Rev[]>`select id, alg_id, body, ip_hash, ip_prefix_hash, created_at from revisions where alg_id = ${algId} order by id desc`
+  const [latest] = revs
+  if (latest === undefined || !matches(latest)) { console.log(`skip   ${canonical}: someone else edited after; check its history by hand`); continue }
   // Roll back to the newest revision from someone else. If there is none, the
   // matched editor added the alg; algs can't be deleted yet, so blank its text.
   const good = revs.find((r) => !matches(r))
   const body = good?.body ?? ''
   const target = (good != null) ? `revision ${good.id}` : 'empty text (the alg itself was added in the matched edits)'
-  if (body === revs[0]!.body) { console.log(`same   ${canonical}: already matches ${target}`); continue }
+  if (body === latest.body) { console.log(`same   ${canonical}: already matches ${target}`); continue }
   console.log(`${a.apply ? 'revert' : 'would revert'} ${canonical} → ${target}`)
   if (a.apply) {
     await sql`insert into revisions (alg_id, body, summary, kind, restores_revision_id)
-              values (${alg_id}, ${body}, 'Bulk revert by an administrator', 'revert', ${good?.id ?? null})`
+              values (${algId}, ${body}, 'Bulk revert by an administrator', 'revert', ${good?.id ?? null})`
   }
   reverted++
 }
 
 // Case pages roll back the same way, restoring the whole record: name, aliases
 // and text. A case first edited by the matched editor goes back to no record.
-for (const { case_page_id, set_id, case_id } of casePages) {
-  const page = `${set_id} case ${case_id}`
+for (const { case_page_id: casePageId, set_id: setId, case_id: caseId } of casePages) {
+  const page = `${setId} case ${caseId}`
   const revs = await sql<Array<Rev & CaseRecord>>`
-    select id, body, name, aliases, ip_hash, ip_prefix_hash, created_at from revisions where case_page_id = ${case_page_id} order by id desc`
-  if (!matches(revs[0]!)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue }
+    select id, body, name, aliases, ip_hash, ip_prefix_hash, created_at from revisions where case_page_id = ${casePageId} order by id desc`
+  const [latest] = revs
+  if (latest === undefined || !matches(latest)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue }
   const good = revs.find((r) => !matches(r))
   const record: CaseRecord = (good != null) ? { name: good.name, aliases: good.aliases, body: good.body } : EMPTY_CASE_RECORD
   const target = (good != null) ? `revision ${good.id}` : 'no name or text (the matched edits made its record)'
-  if (sameRecord(record, revs[0]!)) { console.log(`same   ${page}: already matches ${target}`); continue }
+  if (sameRecord(record, latest)) { console.log(`same   ${page}: already matches ${target}`); continue }
   if (a.apply) {
     const r = await saveCaseRevision(sql, {
-      setId: set_id,
-      caseId: case_id,
-      baseRevisionId: revs[0]!.id,
+      setId,
+      caseId,
+      baseRevisionId: latest.id,
       record,
       kind: 'revert',
       restoresRevisionId: good?.id,
@@ -89,7 +95,7 @@ for (const { case_page_id, set_id, case_id } of casePages) {
       editor: { ipHash: null, prefixHash: null }
     })
     if (!r.ok) {
-      const why = r.reason === 'nameTaken' ? `“${r.name}” is now used by ${set_id} case ${r.caseId}` : r.reason
+      const why = r.reason === 'nameTaken' ? `“${r.name}” is now used by ${setId} case ${r.caseId}` : r.reason
       console.log(`skip   ${page}: can't restore ${target} (${why}); check its history by hand`)
       continue
     }
@@ -98,19 +104,20 @@ for (const { case_page_id, set_id, case_id } of casePages) {
   reverted++
 }
 // Set pages restore their whole record too: name and text.
-for (const { set_page_id, set_id } of setPages) {
-  const page = `set ${set_id}`
+for (const { set_page_id: setPageId, set_id: setId } of setPages) {
+  const page = `set ${setId}`
   const revs = await sql<Array<Rev & SetRecord>>`
-    select id, body, name, ip_hash, ip_prefix_hash, created_at from revisions where set_page_id = ${set_page_id} order by id desc`
-  if (!matches(revs[0]!)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue }
+    select id, body, name, ip_hash, ip_prefix_hash, created_at from revisions where set_page_id = ${setPageId} order by id desc`
+  const [latest] = revs
+  if (latest === undefined || !matches(latest)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue }
   const good = revs.find((r) => !matches(r))
   const record: SetRecord = (good != null) ? { name: good.name, body: good.body } : EMPTY_SET_RECORD
   const target = (good != null) ? `revision ${good.id}` : 'no name or text (the matched edits made its record)'
-  if (sameSetRecord(record, revs[0]!)) { console.log(`same   ${page}: already matches ${target}`); continue }
+  if (sameSetRecord(record, latest)) { console.log(`same   ${page}: already matches ${target}`); continue }
   if (a.apply) {
     const r = await saveSetRevision(sql, {
-      setId: set_id,
-      baseRevisionId: revs[0]!.id,
+      setId,
+      baseRevisionId: latest.id,
       record,
       kind: 'revert',
       restoresRevisionId: good?.id,

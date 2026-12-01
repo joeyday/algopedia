@@ -26,11 +26,11 @@ export function nameKey (name: string): string {
 
 /** Aliases from the edit form, one per line: cleaned, blanks dropped, duplicates and the canonical name removed. */
 export function parseAliases (text: string, name: string | null): string[] {
-  const seen = new Set(name ? [nameKey(name)] : [])
+  const seen = new Set(name !== null ? [nameKey(name)] : [])
   const out: string[] = []
   for (const line of text.split('\n')) {
     const alias = cleanName(line)
-    if (!alias || seen.has(nameKey(alias))) continue
+    if (alias === '' || seen.has(nameKey(alias))) continue
     seen.add(nameKey(alias))
     out.push(alias)
   }
@@ -38,7 +38,7 @@ export function parseAliases (text: string, name: string | null): string[] {
 }
 
 /** Every name of a record, canonical first. */
-export const allNames = (r: Pick<CaseRecord, 'name' | 'aliases'>): string[] => (r.name ? [r.name, ...r.aliases] : r.aliases)
+export const allNames = (r: Pick<CaseRecord, 'name' | 'aliases'>): string[] => (r.name !== null ? [r.name, ...r.aliases] : r.aliases)
 
 export type NameProblem =
   | { kind: 'aliasesWithoutName' }
@@ -47,10 +47,10 @@ export type NameProblem =
 
 /** What's wrong with a record's names on their own, before checking the rest of the set. */
 export function nameProblem (r: Pick<CaseRecord, 'name' | 'aliases'>): NameProblem | undefined {
-  if (!r.name && (r.aliases.length > 0)) return { kind: 'aliasesWithoutName' }
+  if (r.name === null && r.aliases.length > 0) return { kind: 'aliasesWithoutName' }
   if (r.aliases.length > NAME_LIMITS.aliasesMax) return { kind: 'tooManyAliases' }
   const long = allNames(r).find((n) => [...n].length > NAME_LIMITS.nameMaxChars)
-  return long ? { kind: 'tooLong', name: long } : undefined
+  return long !== undefined ? { kind: 'tooLong', name: long } : undefined
 }
 
 /** The first of `mine` that another case in the set already uses, with that case's id. */
@@ -62,7 +62,7 @@ export function nameClash (
   for (const [caseId, r] of others) for (const n of allNames(r)) taken.set(nameKey(n), caseId)
   for (const n of allNames(mine)) {
     const caseId = taken.get(nameKey(n))
-    if (caseId) return { name: n, caseId }
+    if (caseId !== undefined) return { name: n, caseId }
   }
   return undefined
 }

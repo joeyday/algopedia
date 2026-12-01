@@ -9,12 +9,12 @@ export function algSlug (canonical: string): string {
 
 export function algPath (canonical: string, query = ''): string {
   const slug = algSlug(canonical).replaceAll('[', '%5B').replaceAll(']', '%5D')
-  return `/alg/${slug}${query ? `?${query}` : ''}`
+  return `/alg/${slug}${query !== '' ? `?${query}` : ''}`
 }
 
 export function slugToInput (slug: string): string {
   return slug.replaceAll('_', ' ')
 }
 
-export const setPath = (setId: string, query = '') => `/set/${setId}${query ? `?${query}` : ''}`
-export const casePath = (setId: string, caseId: string, query = '') => `/set/${setId}/${caseId}${query ? `?${query}` : ''}`
+export const setPath = (setId: string, query = ''): string => `/set/${setId}${query !== '' ? `?${query}` : ''}`
+export const casePath = (setId: string, caseId: string, query = ''): string => `/set/${setId}/${caseId}${query !== '' ? `?${query}` : ''}`

@@ -2,7 +2,7 @@
 // orientation it started in (see "Closing rotation" in docs/design-spec.md).
 import type { KPuzzle, KTransformation } from 'cubing/kpuzzle'
 import { type ParsedMove } from './notation'
-import { transformationOf } from './cube'
+import { orbitData, transformationOf } from './cube'
 
 const AXES = ['y', 'x', 'z'] as const // tie-break preference
 const AMOUNTS = [1, -1, 2] as const
@@ -24,7 +24,7 @@ function rotationSpellings (): ParsedMove[][] {
 
 const SPELLINGS = rotationSpellings()
 
-const centerKey = (t: KTransformation) => t.transformationData.CENTERS!.permutation.join(',')
+const centerKey = (t: KTransformation): string => orbitData(t, 'CENTERS').permutation.join(',')
 
 /**
  * Split moves into the body and the closing rotation that should follow it.
@@ -36,7 +36,7 @@ export function withClosingRotation (
   moves: readonly ParsedMove[]
 ): { body: ParsedMove[], closing: ParsedMove[] } {
   const body = [...moves]
-  while (body.length > 0 && body[body.length - 1]!.kind === 'rotation') body.pop()
+  while (body.at(-1)?.kind === 'rotation') body.pop()
   const bodyT = transformationOf(kpuzzle, body)
   const identity = centerKey(kpuzzle.identityTransformation())
   const closing = SPELLINGS.find(

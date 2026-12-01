@@ -157,7 +157,7 @@ export const algPage = {
   notAnAlgHeading: `That isn’t an alg ${SITE_NAME} can read`,
   tryAnother: 'Try another alg',
   /** The search-result description; `sets` is e.g. "OLL, OCLL". */
-  metaDescription: (alg: string, sets: string) => `${alg}: ${sets || '3×3×3 alg'} on ${SITE_NAME}.`,
+  metaDescription: (alg: string, sets: string) => `${alg}: ${sets !== '' ? sets : '3×3×3 alg'} on ${SITE_NAME}.`,
   titleEditing: (alg: string) => `${alg} (editing)`,
   titleHistory: (alg: string) => `${alg} (history)`,
   tabs: { alg: 'Alg', edit: 'Edit', history: 'History' },
@@ -190,7 +190,7 @@ export const algPage = {
   historyHeading: 'History',
   restoreButton: 'restore this version',
   revisionInfo: (id: number, time: string, summary: string) =>
-    `Revision ${id}, ${time}${summary ? `: “${summary}”` : ''}.`,
+    `Revision ${id}, ${time}${summary !== '' ? `: “${summary}”` : ''}.`,
   viewThisVersion: 'View this version',
   whatChanged: 'What changed',
   /** Saved as the edit summary when someone restores an old version. */

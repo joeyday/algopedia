@@ -1,8 +1,8 @@
 // Thin adapter over cubing.js's KPuzzle for the 3×3×3.
-import type { KPuzzle, KTransformation } from 'cubing/kpuzzle'
+import type { KPuzzle, KTransformation, KTransformationOrbitData } from 'cubing/kpuzzle'
 import { cube3x3x3 } from 'cubing/puzzles'
 import { Alg } from 'cubing/alg'
-import type { CubeState } from './types'
+import type { CubeState, OrbitState } from './types'
 import { type ParsedMove, toCubingString } from './notation'
 
 let kpuzzlePromise: Promise<KPuzzle> | undefined
@@ -15,13 +15,19 @@ export function transformationOf (kpuzzle: KPuzzle, moves: readonly ParsedMove[]
   return kpuzzle.algToTransformation(toCubingString(moves))
 }
 
+/** One orbit of a 3×3×3 transformation, which always has all three. */
+export function orbitData (t: KTransformation, name: keyof CubeState): KTransformationOrbitData {
+  const data = t.transformationData[name]
+  if (data === undefined) throw new Error(`The transformation has no ${name} orbit.`)
+  return data
+}
+
 /** A transformation's data as our plain CubeState (what's in each slot). */
 export function stateOfTransformation (t: KTransformation): CubeState {
-  const d = t.transformationData
-  const orbit = (name: 'EDGES' | 'CORNERS' | 'CENTERS') => ({
-    pieces: [...d[name]!.permutation],
-    orientation: [...d[name]!.orientationDelta]
-  })
+  const orbit = (name: keyof CubeState): OrbitState => {
+    const d = orbitData(t, name)
+    return { pieces: [...d.permutation], orientation: [...d.orientationDelta] }
+  }
   return { EDGES: orbit('EDGES'), CORNERS: orbit('CORNERS'), CENTERS: orbit('CENTERS') }
 }
 
@@ -32,7 +38,7 @@ export function caseStateOf (kpuzzle: KPuzzle, moves: readonly ParsedMove[]): Cu
 
 /** True when the transformation leaves every center where it started. */
 export function centersHome (t: KTransformation): boolean {
-  return t.transformationData.CENTERS!.permutation.every((p, i) => p === i)
+  return orbitData(t, 'CENTERS').permutation.every((p, i) => p === i)
 }
 
 /**

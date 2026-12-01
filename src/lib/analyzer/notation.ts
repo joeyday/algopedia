@@ -56,9 +56,9 @@ export function toCubingString (moves: readonly ParsedMove[]): string {
 export function parseAlg (input: string): { moves: ParsedMove[], typedClosing: ParsedMove[] } {
   let text = input.replace(/[′’`´]/g, "'").trim()
   let typedClosing: ParsedMove[] = []
-  const closing = /\[([^\[\],:]*)\]\s*$/.exec(text)
+  const closing = /\[([^[\],:]*)\]\s*$/.exec(text)
   if (closing != null) {
-    typedClosing = toMoves(closing[1]!)
+    typedClosing = toMoves(closing[1] ?? '')
     if (typedClosing.some((m) => m.kind !== 'rotation')) {
       throw new AlgSyntaxError(parseErrors.closingBracketRotationsOnly)
     }
@@ -105,5 +105,6 @@ function toParsedMove (node: Move): ParsedMove {
 
 function cleanCubingError (e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e)
-  return msg.replace(/^Error:\s*/, '').replace(/'/g, PRIME) || parseErrors.unreadable
+  const cleaned = msg.replace(/^Error:\s*/, '').replace(/'/g, PRIME)
+  return cleaned !== '' ? cleaned : parseErrors.unreadable
 }

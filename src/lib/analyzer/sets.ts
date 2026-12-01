@@ -28,22 +28,22 @@ const E_EDGES = [8, 9, 10, 11]
 const U_CORNERS = [0, 1, 2, 3]
 const D_CORNERS = [4, 5, 6, 7]
 
-const preserved = (o: OrbitState, slot: number) => o.pieces[slot] === slot && o.orientation[slot] === 0
-const allPreserved = (o: OrbitState, slots: number[]) => slots.every((s) => preserved(o, s))
-const anyDisturbed = (o: OrbitState, slots: number[]) => slots.some((s) => !preserved(o, s))
+const preserved = (o: OrbitState, slot: number): boolean => o.pieces[slot] === slot && o.orientation[slot] === 0
+const allPreserved = (o: OrbitState, slots: number[]): boolean => slots.every((s) => preserved(o, s))
+const anyDisturbed = (o: OrbitState, slots: number[]): boolean => slots.some((s) => !preserved(o, s))
 
-const outsideUPreserved = (n: CubeState) =>
+const outsideUPreserved = (n: CubeState): boolean =>
   allPreserved(n.EDGES, [...CROSS_EDGES, ...E_EDGES]) && allPreserved(n.CORNERS, D_CORNERS)
-const orientationChanged = (o: OrbitState, slots: number[]) => slots.some((s) => o.orientation[s] !== 0)
-const permutationChanged = (o: OrbitState, slots: number[]) => slots.some((s) => o.pieces[s] !== s)
-const eoChanged = (n: CubeState) => orientationChanged(n.EDGES, U_EDGES)
-const coChanged = (n: CubeState) => orientationChanged(n.CORNERS, U_CORNERS)
-const epChanged = (n: CubeState) => permutationChanged(n.EDGES, U_EDGES)
-const cpChanged = (n: CubeState) => permutationChanged(n.CORNERS, U_CORNERS)
-const uOrientationChanged = (n: CubeState) => eoChanged(n) || coChanged(n)
-const uPermutationChanged = (n: CubeState) => epChanged(n) || cpChanged(n)
+const orientationChanged = (o: OrbitState, slots: number[]): boolean => slots.some((s) => o.orientation[s] !== 0)
+const permutationChanged = (o: OrbitState, slots: number[]): boolean => slots.some((s) => o.pieces[s] !== s)
+const eoChanged = (n: CubeState): boolean => orientationChanged(n.EDGES, U_EDGES)
+const coChanged = (n: CubeState): boolean => orientationChanged(n.CORNERS, U_CORNERS)
+const epChanged = (n: CubeState): boolean => permutationChanged(n.EDGES, U_EDGES)
+const cpChanged = (n: CubeState): boolean => permutationChanged(n.CORNERS, U_CORNERS)
+const uOrientationChanged = (n: CubeState): boolean => eoChanged(n) || coChanged(n)
+const uPermutationChanged = (n: CubeState): boolean => epChanged(n) || cpChanged(n)
 
-export const isUPiece = (orbit: 'EDGES' | 'CORNERS', piece: number) =>
+export const isUPiece = (orbit: 'EDGES' | 'CORNERS', piece: number): boolean =>
   (orbit === 'EDGES' ? U_EDGES : U_CORNERS).includes(piece)
 
 export const ALG_SETS: readonly AlgSetDefinition[] = [

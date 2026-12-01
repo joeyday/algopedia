@@ -5,13 +5,18 @@ import type postgres from 'postgres'
 import { ALG_SETS } from '../analyzer/sets'
 import { EMPTY_SET_RECORD, sameSetRecord, setNameClash, type SetRecord } from '../set-names'
 import type { EditorHashes } from './algs'
+import { onlyRow } from './pg'
 import { revisionSize } from './case-pages'
 
 type Sql = postgres.Sql | postgres.TransactionSql
 
 export interface SetRevisionRow extends SetRecord {
-  id: number; set_page_id: number; created_at: Date; summary: string
-  kind: 'create' | 'edit' | 'revert'; restores_revision_id: number | null
+  id: number
+  set_page_id: number
+  created_at: Date
+  summary: string
+  kind: 'create' | 'edit' | 'revert'
+  restores_revision_id: number | null
 }
 
 const COLUMNS = 'id, set_page_id, created_at, name, body, summary, kind, restores_revision_id'
@@ -48,7 +53,9 @@ export async function setNames (sql: Sql): Promise<Map<string, string>> {
     select distinct on (s.id) s.set_id, r.name
     from set_pages s join revisions r on r.set_page_id = s.id
     order by s.id, r.id desc`
-  return new Map(rows.filter((r) => r.name).map((r) => [r.set_id, r.name!]))
+  const names = new Map<string, string>()
+  for (const r of rows) if (r.name !== null) names.set(r.set_id, r.name)
+  return names
 }
 
 export type SaveSetResult =
@@ -65,8 +72,13 @@ export type SaveSetResult =
 export async function saveSetRevision (
   sql: postgres.Sql,
   args: {
-    setId: string; baseRevisionId: number; record: SetRecord; summary: string
-    kind: 'edit' | 'revert'; restoresRevisionId?: number | undefined; editor: EditorHashes
+    setId: string
+    baseRevisionId: number
+    record: SetRecord
+    summary: string
+    kind: 'edit' | 'revert'
+    restoresRevisionId?: number | undefined
+    editor: EditorHashes
   }
 ): Promise<SaveSetResult> {
   return await (sql.begin(async (tx) => {
@@ -77,13 +89,13 @@ export async function saveSetRevision (
     if (sameSetRecord(latest ?? EMPTY_SET_RECORD, args.record)) return { ok: false, reason: 'unchanged' } as const
     const names = await setNames(tx)
     const clash = setNameClash(args.record.name, args.setId, ALG_SETS.map((s) => [s.id, names.get(s.id) ?? null] as [string, string | null]))
-    if (clash) return { ok: false, reason: 'nameTaken', name: args.record.name!, setId: clash } as const
-    page ??= (await tx<Array<{ id: number }>>`insert into set_pages (set_id) values (${args.setId}) returning id`)[0]!
-    const [row] = await tx<Array<{ id: number }>>`
+    if (clash !== undefined && args.record.name !== null) return { ok: false, reason: 'nameTaken', name: args.record.name, setId: clash } as const
+    page ??= onlyRow(await tx<Array<{ id: number }>>`insert into set_pages (set_id) values (${args.setId}) returning id`)
+    const row = onlyRow(await tx<Array<{ id: number }>>`
       insert into revisions (set_page_id, name, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
       values (${page.id}, ${args.record.name}, ${args.record.body}, ${args.summary}, ${args.kind}, ${args.restoresRevisionId ?? null},
               ${args.editor.ipHash}, ${args.editor.prefixHash})
-      returning id`
-    return { ok: true, id: row!.id } as const
+      returning id`)
+    return { ok: true, id: row.id } as const
   }) as Promise<SaveSetResult>)
 }
