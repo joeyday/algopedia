@@ -176,7 +176,7 @@ The case id comes from the engine; a case's names and text come from the communi
 
 - Puzzle: 3×3×3 only.
 - Alg sets: F2L, OLL, PLL and ZBLL, plus the 2-look steps EOLL, OCLL, CPLL and EPLL.
-- **Alg pages.** Each page shows the alg and which sets it belongs to, with a diagram of its exact case state for each set, alongside the community text.
+- **Alg pages.** Each page shows the alg and which sets it belongs to (the Sets row in its facts links each one to its set page), with a diagram of its exact case state for each set, alongside the community text.
 - **Set and case pages** (added 2026-11-30, beyond the original MVP): both have community names and text; case pages also have aliases.
 
 ## Content model

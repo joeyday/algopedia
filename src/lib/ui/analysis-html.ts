@@ -38,7 +38,7 @@ export function analysisHtml (result: AnalyzeResult | undefined, opts: AnalysisH
     ${head}
     <dl class="facts">
       <div><dt>${copy.lengthLabel}</dt><dd>${copy.length(a.stm)}</dd></div>
-      <div><dt>${copy.setsLabel}</dt><dd>${(a.sets.length > 0) ? a.sets.map((s) => esc(setLabel(s.id))).join(', ') : copy.noSets}</dd></div>
+      <div><dt>${copy.setsLabel}</dt><dd>${(a.sets.length > 0) ? a.sets.map((s) => `<a href="${setPath(s.id)}">${esc(setLabel(s.id))}</a>`).join(', ') : copy.noSets}</dd></div>
       <div><dt>${copy.analyzerLabel}</dt><dd>${copy.analyzerVersion(a.analyzerVersion)}</dd></div>
     </dl>
     ${
