@@ -31,7 +31,7 @@ export interface SearchResults {
 }
 
 /** A page a query is exactly the name or alias of. */
-export type ExactMatch = { kind: 'set', id: string } | { kind: 'case', setId: string, caseId: string } | { kind: 'method', name: string }
+export type ExactMatch = { kind: 'set', id: string } | { kind: 'case', setId: string, caseId: string, name: string | null } | { kind: 'method', name: string }
 
 const none = <T>(): Hits<T> => ({ hits: [], total: 0 })
 
@@ -60,8 +60,9 @@ const CASE_CANDIDATES = 1000
  */
 export async function exactMatches (sql: Sql, text: string): Promise<ExactMatch[]> {
   const [cases, methods, sets] = await Promise.all([
-    sql<Array<{ set_id: string, case_id: string }>>`
-      select c.set_id, c.case_id from search_docs d join case_pages c on c.id = d.page_id
+    sql<Array<{ set_id: string, case_id: string, name: string | null }>>`
+      select c.set_id, c.case_id, r.name from search_docs d join case_pages c on c.id = d.page_id
+        join lateral (select name from revisions where case_page_id = c.id order by id desc limit 1) r on true
       where d.kind = 'case' and d.names @> array[search_fold(${text}::text)]
       order by c.id limit ${CASE_CANDIDATES}`,
     sql<Array<{ name: string }>>`
@@ -77,7 +78,7 @@ export async function exactMatches (sql: Sql, text: string): Promise<ExactMatch[
   const live = cases.length > 0 ? await existingCases(sql, cases.map((c) => ({ setId: c.set_id, caseId: c.case_id }))) : new Set<string>()
   return [
     ...folded.map((s): ExactMatch => ({ kind: 'set', id: s.id })),
-    ...cases.filter((c) => live.has(`${c.set_id}/${c.case_id}`)).map((c): ExactMatch => ({ kind: 'case', setId: c.set_id, caseId: c.case_id })),
+    ...cases.filter((c) => live.has(`${c.set_id}/${c.case_id}`)).map((c): ExactMatch => ({ kind: 'case', setId: c.set_id, caseId: c.case_id, name: c.name })),
     ...methods.map((m): ExactMatch => ({ kind: 'method', name: m.name }))
   ].slice(0, 2)
 }

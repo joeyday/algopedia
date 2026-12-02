@@ -259,7 +259,7 @@ describe.skipIf(url === undefined)('search', () => {
     await sql`delete from revisions where id = ${second}`
     expect((await found('second')).cases).toEqual([])
     expect((await found('first')).cases).toEqual([`PLL/${P6}`])
-    expect(await directTarget(sql, parseQuery('version one'))).toEqual({ kind: 'case', setId: 'PLL', caseId: P6 })
+    expect(await directTarget(sql, parseQuery('version one'))).toEqual({ kind: 'case', setId: 'PLL', caseId: P6, name: 'Version one' })
     await sql`delete from revisions where case_page_id = (select id from case_pages where set_id = 'PLL' and case_id = ${P6})`
     expect((await found('first')).cases).toEqual([])
     expect(await directTarget(sql, parseQuery('version one'))).toBeUndefined()
@@ -291,7 +291,7 @@ describe.skipIf(url === undefined)('search', () => {
     expect(caseId).toBeDefined()
     await saveCase('F2L', caseId ?? '', 0, 'Lonely pair', ['Solo'], '')
     expect((await found('lonely')).cases).toEqual([`F2L/${caseId}`])
-    expect(await directTarget(sql, parseQuery('solo'))).toEqual({ kind: 'case', setId: 'F2L', caseId })
+    expect(await directTarget(sql, parseQuery('solo'))).toEqual({ kind: 'case', setId: 'F2L', caseId, name: 'Lonely pair' })
     // The algs solving it leave the case: the reanalysis path updates only analysis.
     await sql`
       update algs set analysis = jsonb_set(analysis, '{sets}', coalesce((
@@ -327,10 +327,10 @@ describe.skipIf(url === undefined)('search', () => {
 
   it('goes straight to a page only when a name or alias is exactly one page', async () => {
     const target = async (q: string): Promise<unknown> => await directTarget(sql, parseQuery(q))
-    expect(await target('t-perm')).toEqual({ kind: 'case', setId: 'PLL', caseId: P1 })
-    expect(await target('T-PERM')).toEqual({ kind: 'case', setId: 'PLL', caseId: P1 })
+    expect(await target('t-perm')).toEqual({ kind: 'case', setId: 'PLL', caseId: P1, name: 'T-perm' })
+    expect(await target('T-PERM')).toEqual({ kind: 'case', setId: 'PLL', caseId: P1, name: 'T-perm' })
     expect(await target('T PERM')).toBeUndefined() // a different name, though keyword search finds it
-    expect(await target('café   TURN')).toEqual({ kind: 'case', setId: 'PLL', caseId: P1 })
+    expect(await target('café   TURN')).toEqual({ kind: 'case', setId: 'PLL', caseId: P1, name: 'T-perm' })
     expect(await target('Renamed')).toEqual({ kind: 'method', name: 'Renamed' })
     expect(await target('perms')).toEqual({ kind: 'set', id: 'PLL' })
     expect(await target('Permutation of the Last Layer')).toEqual({ kind: 'set', id: 'PLL' })
@@ -340,7 +340,7 @@ describe.skipIf(url === undefined)('search', () => {
     expect(await target('')).toBeUndefined()
     // Two pages with the one name: no redirect.
     await saveCase('COLL', C2, 0, 'Shared', [], '')
-    expect(await target('Shared')).toEqual({ kind: 'case', setId: 'COLL', caseId: C2 })
+    expect(await target('Shared')).toEqual({ kind: 'case', setId: 'COLL', caseId: C2, name: 'Shared' })
     await saveCase('ZBLL', Z2, 0, 'Shared', [], '')
     expect(await target('Shared')).toBeUndefined()
     expect((await found('shared')).cases.sort()).toEqual([`COLL/${C2}`, `ZBLL/${Z2}`].sort())

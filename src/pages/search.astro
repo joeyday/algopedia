@@ -16,7 +16,7 @@ import { analysis, casePage, searchPage as copy, site } from '../copy'
 const q = Astro.url.searchParams.get('q') ?? ''
 const target = await directTarget(sql, parseQuery(q))
 if (target !== undefined) {
-  const to = target.kind === 'set' ? setPath(target.id) : target.kind === 'case' ? casePath(target.setId, target.caseId) : methodPath(target.name)
+  const to = target.kind === 'set' ? setPath(target.id) : target.kind === 'case' ? casePath(target.setId, target.caseId, '', target.name) : methodPath(target.name)
   return Astro.redirect(to, 302)
 }
 
@@ -59,7 +59,7 @@ const empty = sections.every((s) => s.hits.length === 0)
           <li>
             {caseDiagrams[i] != null && <div class="diagram"><Fragment set:html={caseDiagrams[i]} /></div>}
             <div>
-              <p class="title"><span class="kind">{copy.kindLabels.case}</span> <a href={casePath(c.setId, c.caseId)}>{caseTitle(c)}</a></p>
+              <p class="title"><span class="kind">{copy.kindLabels.case}</span> <a href={casePath(c.setId, c.caseId, '', c.name)}>{caseTitle(c)}</a></p>
               <p class="hint">{setName(c.setId)}{c.aliases.length > 0 && <> · {c.aliases.join(', ')}</>}</p>
             </div>
           </li>
