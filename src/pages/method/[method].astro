@@ -1,7 +1,8 @@
 ---
-// A method page lives at its current name: /method/CFOP. Other spellings of the
-// name redirect there, and so do its aliases and its old names and aliases,
-// unless another method has taken them since. Views follow the other pages:
+// A method page lives at its current name: /method/CFOP. Its aliases load the
+// same page in place, with a canonical link to the name. Other spellings of the
+// name redirect there (301), and so do its old names and aliases (302), unless
+// another method has taken them since. Views follow the other pages:
 // ?action=edit, ?action=history, ?oldid=N and ?diff=N. An edit revises the
 // whole record (name, aliases, alg sets and community text) at once, so
 // renaming is just an edit.
@@ -11,7 +12,7 @@ import MethodForm from '../../components/MethodForm.astro'
 import { setPath } from '../../lib/alg-url'
 import { findSet } from '../../lib/server/cases'
 import { setLabel } from '../../lib/set-names'
-import { isCanonicalSlug, methodNameFromSlug, methodPath, type MethodRecord } from '../../lib/method-names'
+import { methodNameFromSlug, methodPath, methodRoute, type MethodRecord } from '../../lib/method-names'
 import { sql } from '../../lib/server/db'
 import { purgeOldIpHashes } from '../../lib/server/algs'
 import { setNames } from '../../lib/server/set-pages'
@@ -33,14 +34,9 @@ const found = requested !== undefined && requested !== '' ? await findMethod(sql
 if (found === undefined) {
   Astro.response.status = 404
 } else if (Astro.request.method === 'GET') {
-  const canonical = methodPath(found.method.name)
-  if (found.kind !== 'current') {
-    // A 302, since an alias can be dropped and another method may take the name later.
-    const query = Astro.url.search !== '' ? Astro.url.search : `?from=${encodeURIComponent(found.via)}`
-    return Astro.redirect(`${canonical}${query}`, 302)
-  }
-  // Another spelling of the name, such as /method/cfop: compared decoded, since clients encode differently.
-  if (!isCanonicalSlug(slug, found.method.name)) return Astro.redirect(`${canonical}${Astro.url.search}`, 301)
+  const route = methodRoute(found, slug)
+  // Another spelling of the name, such as /method/cfop (compared decoded, since clients encode differently), gets a 301. A former name or alias gets a 302, since another method may take it later.
+  if (route.action === 'redirect') return Astro.redirect(`${methodPath(found.method.name)}${Astro.url.search}`, route.status)
 }
 
 const method = found?.method
@@ -117,13 +113,12 @@ const editView = method !== undefined && canEdit && (action === 'edit' || draft 
 const shown: MethodRecord | undefined = action === 'oldid' && rev !== undefined ? rev : method
 const names = await setNames(sql)
 const tab = (query = ''): string => methodPath(method?.name ?? '', query)
-const from = action === 'view' ? q.get('from') : null
 const title = method === undefined
   ? copy.notFound
   : editView ? copy.titleEditing(method.name) : action === 'history' ? copy.titleHistory(method.name) : method.name
 const createUrl = editingDisabled() || requested === undefined || requested === '' ? null : `/?action=create&name=${encodeURIComponent(requested)}`
 ---
-<Base title={site.pageTitle(title)}>
+<Base title={site.pageTitle(title)} canonical={method !== undefined ? methodPath(method.name) : undefined}>
   {method === undefined || shown === undefined ? (
     <>
       <h1>{copy.notFound}</h1>
@@ -133,7 +128,6 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
   ) : (
     <>
       <h1>{shown.name}</h1>
-      {from !== null && <p class="from hint">{copy.redirectedFrom(from)}</p>}
       {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}
       <nav class="tabs" aria-label="Page">
         <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.method}</a>
@@ -144,7 +138,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
       {errorHtml !== undefined && <p class="error" role="alert" set:html={errorHtml}></p>}
 
       {editView ? (
-        <MethodForm intent="save" record={draft?.record ?? method} summary={draft?.summary ?? ''} baseRevisionId={draft?.base ?? method.revisionId} setNames={names} cancelUrl={tab()}>
+        <MethodForm intent="save" record={draft?.record ?? method} summary={draft?.summary ?? ''} baseRevisionId={draft?.base ?? method.revisionId} action={tab('action=edit')} setNames={names} cancelUrl={tab()}>
           {draft !== undefined && conflict && (<><h2>{algPage.currentVersionHeading}</h2><MethodDiff before={method} after={draft.record} /></>)}
         </MethodForm>
       ) : action === 'history' ? (
@@ -158,7 +152,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
                 {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                 {r.summary !== '' && <> · <span class="summary">{r.summary}</span></>}
                 {i > 0 && canEdit && (
-                  <form method="post" class="inline">
+                  <form method="post" action={tab('action=history')} class="inline">
                     <input type="hidden" name="intent" value="restore" />
                     <input type="hidden" name="revision_id" value={r.id} />
                     <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
@@ -213,7 +207,6 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
 
 <style>
   h1 { overflow-wrap: anywhere; }
-  .from { margin: -4px 0 8px; }
   .aliases { margin: 0 0 12px; overflow-wrap: anywhere; }
   h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }

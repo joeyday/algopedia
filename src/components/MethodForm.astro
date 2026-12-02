@@ -15,16 +15,18 @@ interface Props {
   record: MethodRecord
   summary: string
   baseRevisionId: number
+  /** Where the form posts; omitted, it posts to the page it's on. */
+  action?: string | undefined
   setNames: Map<string, string>
   cancelUrl: string
 }
-const { intent, record, summary, baseRevisionId, setNames, cancelUrl } = Astro.props
+const { intent, record, summary, baseRevisionId, action, setNames, cancelUrl } = Astro.props
 const rows = [
   ...record.setIds.filter((id) => ALG_SETS.some((s) => s.id === id)).map((id) => ({ id, used: true })),
   ...ALG_SETS.filter((s) => !record.setIds.includes(s.id)).map((s) => ({ id: s.id, used: false }))
 ].map((r) => ({ ...r, label: setLabel(r.id, setNames.get(r.id)) }))
 ---
-<form method="post" class="editor">
+<form method="post" action={action} class="editor">
   <input type="hidden" name="intent" value={intent} />
   <input type="hidden" name="base_revision_id" value={baseRevisionId} />
   <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint}</span></label>

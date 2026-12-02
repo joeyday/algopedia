@@ -4,7 +4,7 @@ import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/serve
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
 import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash, setNameProblem } from '../src/lib/set-names'
 import {
-  allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
+  allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodRoute, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from '../src/lib/case-names'
 
@@ -199,6 +199,21 @@ describe('method names', () => {
     expect(isCanonicalSlug('petrus_method', 'Petrus method')).toBe(false)
     expect(isCanonicalSlug('Petrus%20method', 'Petrus method')).toBe(false)
     expect(isCanonicalSlug('%E0%A4%A', 'Petrus method')).toBe(false)
+  })
+  it('serves a method\'s name and aliases in place, and redirects the rest', () => {
+    const method = { name: 'Petrus method' }
+    expect(methodRoute({ kind: 'current', method }, 'Petrus_method')).toEqual({ action: 'serve' })
+    expect(methodRoute({ kind: 'current', method }, 'Petrus%5Fmethod')).toEqual({ action: 'serve' })
+    // Another spelling of the name is the same name: a permanent redirect.
+    expect(methodRoute({ kind: 'current', method }, 'petrus_method')).toEqual({ action: 'redirect', status: 301 })
+    expect(methodRoute({ kind: 'current', method }, 'Petrus%20method')).toEqual({ action: 'redirect', status: 301 })
+    expect(methodRoute({ kind: 'current', method }, 'Petrus_method_')).toEqual({ action: 'redirect', status: 301 })
+    // An alias loads the page whatever its spelling, since there's no canonical spelling of it to hold to.
+    expect(methodRoute({ kind: 'alias', method }, 'Petrus')).toEqual({ action: 'serve' })
+    expect(methodRoute({ kind: 'alias', method }, 'petrus')).toEqual({ action: 'serve' })
+    expect(methodRoute({ kind: 'alias', method }, 'Petrus%20the%20method')).toEqual({ action: 'serve' })
+    // A name or alias the method no longer has may be taken by another method: a temporary redirect.
+    expect(methodRoute({ kind: 'renamed', method }, 'Old_name')).toEqual({ action: 'redirect', status: 302 })
   })
   it('keeps names and aliases unique across methods, case, spaces and underscores aside', () => {
     expect(methodKey('ZB  method')).toBe(methodKey('zb_Method'))
