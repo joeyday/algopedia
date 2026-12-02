@@ -134,8 +134,6 @@ export const methodPage = {
   emptyBodyInvite: (editUrl: string) =>
     `<a href="${editUrl}">Write something</a>: its steps, which of them are intuitive, who uses it and where to learn it.`,
   protectedNotice: 'This page is protected.',
-  /** Under the heading when someone followed a link to an alias or an old name. */
-  redirectedFrom: (oldName: string) => `(Redirected from ${oldName})`,
   allMethods: 'All methods',
   notFound: 'No such method',
   /** HTML */

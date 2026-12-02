@@ -55,6 +55,20 @@ export function isCanonicalSlug (slug: string, name: string): boolean {
   }
 }
 
+/**
+ * What a method page does with a request, given what the URL led to. A current
+ * name or alias is served in place, and a spelling of the name that isn't the
+ * name's own redirects for good (301). An old name or alias redirects with a
+ * 302, since another method may take it later.
+ */
+export type MethodRoute = { action: 'serve' } | { action: 'redirect', status: 301 | 302 }
+
+export function methodRoute (found: { kind: 'current' | 'alias' | 'renamed', method: { name: string } }, slug: string): MethodRoute {
+  if (found.kind === 'renamed') return { action: 'redirect', status: 302 }
+  if (found.kind === 'current' && !isCanonicalSlug(slug, found.method.name)) return { action: 'redirect', status: 301 }
+  return { action: 'serve' }
+}
+
 /** Aliases from the edit form, one per line, as for cases but with an underscore counting as a space. */
 export const parseMethodAliases = (text: string, name: string): string[] => parseAliases(text, name, methodKey)
 
