@@ -6,7 +6,8 @@ import { renderDiagram } from '../analyzer/diagram'
 import type { CubeState } from '../analyzer/types'
 import { fraction } from '../ui/format'
 import { at } from '../at'
-import type { SetMember } from './sets'
+import { algsInSet, type SetMember } from './sets'
+import type postgres from 'postgres'
 
 export interface CaseCard {
   id: string
@@ -39,4 +40,19 @@ export function caseCards (set: AlgSetDefinition, members: SetMember[]): { cards
   const cards = [...byCase].map(([id, algs]) =>
     card(set, id, caseKeyFromVariants(aufVariants(at(algs, 0).caseState), set.mask).representative, null, algs))
   return { cards, skip: null }
+}
+
+/**
+ * The diagram of one case, as a case page shows it: for most sets the case's
+ * canonical view, and for F2L (whose cases aren't listed) the view of its first
+ * alg. Null when the case isn't known.
+ */
+export async function caseDiagram (sql: postgres.Sql, set: AlgSetDefinition, caseId: string, label: string): Promise<string | null> {
+  const all = enumerateCases(set.id)
+  if (all != null) {
+    const found = all.cases.find((c) => c.id === caseId)
+    return found != null ? renderDiagram(found.representative, set.mask, set.view, label) : null
+  }
+  const [first] = await algsInSet(sql, set.id, caseId)
+  return first != null ? card(set, caseId, caseKeyFromVariants(aufVariants(first.caseState), set.mask).representative, null, []).diagram : null
 }

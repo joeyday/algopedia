@@ -17,8 +17,37 @@ export const site = {
     privacy: 'Privacy',
     terms: 'Terms'
   },
+  /** The search box in the header. */
+  search: {
+    // PLACEHOLDER: Joey to word these
+    label: 'PLACEHOLDER: Search',
+    placeholder: 'PLACEHOLDER: Search algs, cases, sets and methods',
+    submit: 'PLACEHOLDER: Search'
+  },
   /** HTML */
   footerLicense: `Community text is <a href="/terms">CC BY-SA 4.0</a>, by ${SITE_NAME} contributors.`
+}
+
+/** The search results page. Search is described in docs/design-spec.md. */
+export const searchPage = {
+  // PLACEHOLDER: Joey to word all of this
+  title: (query: string) => (query === '' ? 'PLACEHOLDER: Search' : `PLACEHOLDER: Search for ${query}`),
+  heading: 'PLACEHOLDER: Search',
+  /** Shown when nothing has been searched for yet. */
+  prompt: 'PLACEHOLDER: Search by name, alias, description or move sequence. Put a sequence in quotes, like "R U R′ U′", to find algs that contain exactly those moves in that order.',
+  resultsFor: (query: string) => `PLACEHOLDER: Results for “${query}”`,
+  /** Shown when nothing matches. */
+  noResults: (query: string) => `PLACEHOLDER: Nothing matches “${query}”.`,
+  kinds: { sets: 'PLACEHOLDER: Alg sets', cases: 'PLACEHOLDER: Cases', methods: 'PLACEHOLDER: Methods', algs: 'PLACEHOLDER: Algs' },
+  /** Names the kind of page next to each result's name. */
+  kindLabels: { set: 'PLACEHOLDER: Set', case: 'PLACEHOLDER: Case', method: 'PLACEHOLDER: Method', alg: 'PLACEHOLDER: Alg' },
+  /** When a kind has more hits than are listed. */
+  showing: (shown: number, total: number) => `PLACEHOLDER: Showing ${shown} of ${total}. Add more words to narrow it down.`,
+  /** Under a case, naming its set, e.g. "OLL case". */
+  caseIn: (setName: string) => `${setName}`,
+  /** Under an alg that belongs to a set, naming the set. */
+  algIn: (setName: string) => `${setName}`,
+  diagramLabel: (name: string) => `Diagram of ${name}`
 }
 
 export const submitPage = {

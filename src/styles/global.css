@@ -68,3 +68,6 @@ button.link { background: none; color: var(--accent); padding: 0; font-weight: 4
 .pattern-toggle { margin-top: 16px; }
 .pattern-toggle summary { cursor: pointer; color: var(--accent); width: fit-content; }
 .pattern-toggle .pattern { margin-top: 12px; display: inline-block; }
+
+/* Text for screen readers only, such as the label of the search box. */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }

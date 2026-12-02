@@ -1,0 +1,119 @@
+---
+// Site-wide search: GET /search?q=. A query that is exactly one page's name or
+// alias goes straight to that page. See "Search" in docs/design-spec.md.
+import Base from '../layouts/Base.astro'
+import { NO_MASK, renderDiagram } from '../lib/analyzer/diagram'
+import { algPath, casePath, setPath } from '../lib/alg-url'
+import { methodPath } from '../lib/method-names'
+import { setLabel } from '../lib/set-names'
+import { sql } from '../lib/server/db'
+import { caseDiagram, findSet } from '../lib/server/cases'
+import { directTarget, search, type CaseHit } from '../lib/server/search'
+import { parseQuery } from '../lib/search-query'
+import { setNames } from '../lib/server/set-pages'
+import { analysis, casePage, searchPage as copy, site } from '../copy'
+
+const q = Astro.url.searchParams.get('q') ?? ''
+const target = await directTarget(sql, parseQuery(q))
+if (target !== undefined) {
+  const to = target.kind === 'set' ? setPath(target.id) : target.kind === 'case' ? casePath(target.setId, target.caseId) : methodPath(target.name)
+  return Astro.redirect(to, 302)
+}
+
+const results = await search(sql, q)
+const text = results.query.text
+const names = await setNames(sql)
+const setName = (id: string): string => setLabel(id, names.get(id))
+const caseTitle = (c: CaseHit): string => c.name ?? casePage.title(setName(c.setId), c.caseId)
+const caseDiagrams = await Promise.all(results.cases.hits.map(async (c) => {
+  const set = findSet(c.setId)
+  return set !== undefined ? await caseDiagram(sql, set, c.caseId, copy.diagramLabel(caseTitle(c))) : null
+}))
+const sections = [results.sets, results.cases, results.methods, results.algs]
+const empty = sections.every((s) => s.hits.length === 0)
+---
+<Base title={site.pageTitle(copy.title(text))} searchQuery={text}>
+  <h1>{text === '' ? copy.heading : copy.resultsFor(text)}</h1>
+  {text === '' && <p class="hint">{copy.prompt}</p>}
+  {text !== '' && empty && <p class="empty">{copy.noResults(text)}</p>}
+
+  {results.sets.hits.length > 0 && (
+    <section>
+      <h2>{copy.kinds.sets}</h2>
+      <ul class="hits">
+        {results.sets.hits.map((s) => (
+          <li>
+            <p class="title"><span class="kind">{copy.kindLabels.set}</span> <a href={setPath(s.id)}>{setLabel(s.id, s.name)}</a></p>
+            {s.aliases.length > 0 && <p class="hint">{s.aliases.join(', ')}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  {results.cases.hits.length > 0 && (
+    <section>
+      <h2>{copy.kinds.cases}</h2>
+      <ul class="hits with-diagrams">
+        {results.cases.hits.map((c, i) => (
+          <li>
+            {caseDiagrams[i] != null && <div class="diagram"><Fragment set:html={caseDiagrams[i]} /></div>}
+            <div>
+              <p class="title"><span class="kind">{copy.kindLabels.case}</span> <a href={casePath(c.setId, c.caseId)}>{caseTitle(c)}</a></p>
+              <p class="hint">{copy.caseIn(setName(c.setId))}{c.aliases.length > 0 && <> · {c.aliases.join(', ')}</>}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {results.cases.total > results.cases.hits.length && <p class="hint">{copy.showing(results.cases.hits.length, results.cases.total)}</p>}
+    </section>
+  )}
+
+  {results.methods.hits.length > 0 && (
+    <section>
+      <h2>{copy.kinds.methods}</h2>
+      <ul class="hits">
+        {results.methods.hits.map((m) => (
+          <li>
+            <p class="title"><span class="kind">{copy.kindLabels.method}</span> <a href={methodPath(m.name)}>{m.name}</a></p>
+            {m.aliases.length > 0 && <p class="hint">{m.aliases.join(', ')}</p>}
+          </li>
+        ))}
+      </ul>
+      {results.methods.total > results.methods.hits.length && <p class="hint">{copy.showing(results.methods.hits.length, results.methods.total)}</p>}
+    </section>
+  )}
+
+  {results.algs.hits.length > 0 && (
+    <section>
+      <h2>{copy.kinds.algs}</h2>
+      <ul class="hits with-diagrams">
+        {results.algs.hits.map((a) => (
+          <li>
+            <div class="diagram">
+              <Fragment set:html={a.diagram ?? (a.netEffect !== null ? renderDiagram(a.netEffect, NO_MASK, 'full', analysis.patternLabel(a.canonical)) : '')} />
+            </div>
+            <div>
+              <p class="title"><span class="kind">{copy.kindLabels.alg}</span> <a href={algPath(a.canonical)}><code>{a.name ?? a.canonical}</code></a></p>
+              <p class="hint">{a.name !== null && <><code>{a.canonical}</code> · </>}{analysis.length(a.stm)}{a.setId !== null && <> · {copy.algIn(setName(a.setId))}</>}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {results.algs.total > results.algs.hits.length && <p class="hint">{copy.showing(results.algs.hits.length, results.algs.total)}</p>}
+    </section>
+  )}
+</Base>
+
+<style>
+  section { margin-top: 28px; }
+  h2 { font: 600 20px var(--serif); margin: 0 0 8px; }
+  .hits { list-style: none; padding: 0; margin: 0; }
+  .hits li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .hits p { margin: 0; overflow-wrap: anywhere; }
+  .with-diagrams li { display: flex; gap: 16px; align-items: center; }
+  .with-diagrams .diagram :global(svg) { width: 96px; height: 96px; }
+  .title { font-size: 18px; }
+  .kind { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-right: 6px; }
+  .empty { margin-top: 20px; }
+</style>
