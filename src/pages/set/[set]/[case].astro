@@ -3,31 +3,54 @@
 // ?action=history, ?oldid=N and ?diff=N. Every case the engine lists can be
 // edited; its first edit creates its record. An edit revises the whole record
 // (canonical name, aliases and community text) at once.
+//
+// A named case lives at its name, as methods do: /set/PLL/T-perm. Its id and
+// aliases load the same page in place, with a canonical link to the name (and
+// the set may be spelled by its id, name or alias too). Other spellings of the
+// name redirect there (301), and so do its old names and aliases (302), unless
+// another case has taken them since. Its own links all use the canonical URL,
+// and its forms post to the id URL, which never changes.
 import Base from '../../../layouts/Base.astro'
 import CaseDiff from '../../../components/CaseDiff.astro'
 import { algPath, casePath, setPath } from '../../../lib/alg-url'
 import { sql } from '../../../lib/server/db'
 import { algsInSet } from '../../../lib/server/sets'
-import { caseCards, findSet } from '../../../lib/server/cases'
+import { caseCards } from '../../../lib/server/cases'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
-  caseHistory, caseRecords, findCasePage, getCaseRevision, latestCaseRevision, previousCaseRevision, saveCaseRevision,
+  caseHistory, caseRecords, findCase, findCasePage, getCaseRevision, latestCaseRevision, previousCaseRevision, saveCaseRevision,
   type CaseRevisionRow, type SaveCaseResult
 } from '../../../lib/server/case-pages'
-import { setNames } from '../../../lib/server/set-pages'
+import { setForSegment, setNames } from '../../../lib/server/set-pages'
 import { setLabel } from '../../../lib/set-names'
-import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, nameProblem, parseAliases, type CaseRecord } from '../../../lib/case-names'
+import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, type CaseRecord } from '../../../lib/case-names'
+import { caseNameProblem, parseCaseAliases } from '../../../lib/case-urls'
+import { methodNameFromSlug, methodRoute } from '../../../lib/method-names'
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedCase, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
 import { algPage, casePage as copy, changeKinds, site, writeErrors } from '../../../copy'
 
-const set = findSet(Astro.params.set ?? '')
-if (!set) return new Response(null, { status: 404 })
-const caseId = Astro.params.case ?? ''
+// The raw path segments, so a percent-encoded name decodes exactly once (Astro.params comes back only partly decoded).
+const [setSegment = '', caseSegment = ''] = new URL(Astro.request.url).pathname.replace(/^\/set\//, '').replace(/\/$/, '').split('/')
+const foundSet = await setForSegment(sql, setSegment)
+if (!foundSet) return new Response(null, { status: 404 })
+if (foundSet.upper && Astro.request.method === 'GET') return Astro.redirect(`/set/${foundSet.set.id}/${caseSegment}${Astro.url.search}`, 301)
+const set = foundSet.set
 const setName = setLabel(set.id, (await setNames(sql)).get(set.id))
-const algs = await algsInSet(sql, set.id, caseId)
-const card = caseCards({ ...set, name: setName }, algs).cards.find((c) => c.id === caseId)
+const lookUp = async (id: string) => {
+  const members = await algsInSet(sql, set.id, id)
+  return { id, algs: members, card: caseCards({ ...set, name: setName }, members).cards.find((c) => c.id === id) }
+}
+// The case's id, or else a name or alias of one (the id wins, as a set's does).
+let found = await lookUp(caseSegment)
+let via: Awaited<ReturnType<typeof findCase>>
+if (!found.card) {
+  const requested = methodNameFromSlug(caseSegment)
+  via = requested !== undefined && requested !== '' ? await findCase(sql, set.id, requested) : undefined
+  if (via !== undefined) found = await lookUp(via.caseId)
+}
+const { id: caseId, algs, card } = found
 if (!card) Astro.response.status = 404
 
 const protectedPage = isProtectedCase(set.id, caseId)
@@ -42,8 +65,8 @@ let conflict = false // someone else saved while this person was editing
 /** The message for a refused save or restore. */
 async function refusalMessage (r: Exclude<SaveCaseResult, { ok: true }>, restoring: boolean): Promise<void> {
   if (r.reason === 'nameTaken') {
-    const other = (await caseRecords(sql, set!.id)).get(r.caseId)
-    errorHtml = writeErrors.nameTaken(escapeHtml(r.name), escapeHtml(label(r.caseId, other)), casePath(set!.id, r.caseId))
+    const other = (await caseRecords(sql, set.id)).get(r.caseId)
+    errorHtml = writeErrors.nameTaken(escapeHtml(r.name), escapeHtml(label(r.caseId, other)), casePath(set.id, r.caseId, '', other?.name))
   } else if (r.reason === 'conflict') {
     error = restoring ? writeErrors.historyConflict : writeErrors.editConflict
   } else {
@@ -67,21 +90,22 @@ if (card && Astro.request.method === 'POST') {
     const name = cleanName(String(form.get('name') ?? '')) || null
     const record: CaseRecord = {
       name,
-      aliases: parseAliases(String(form.get('aliases') ?? '').replace(/\r\n/g, '\n'), name),
+      aliases: parseCaseAliases(String(form.get('aliases') ?? '').replace(/\r\n/g, '\n'), name),
       body: String(form.get('body') ?? '').replace(/\r\n/g, '\n')
     }
     const summary = String(form.get('summary') ?? '').trim()
-    const problem = nameProblem(record)
+    const problem = caseNameProblem(record)
     const bad = disallowedLinks(record.body)
     if (problem?.kind === 'aliasesWithoutName') error = writeErrors.aliasesWithoutName
     else if (problem?.kind === 'tooManyAliases') error = writeErrors.tooManyAliases(NAME_LIMITS.aliasesMax)
     else if (problem?.kind === 'tooLong') error = writeErrors.nameTooLong(problem.name, NAME_LIMITS.nameMaxChars)
+    else if (problem?.kind === 'badPath') error = writeErrors.caseNameBadPath(problem.name)
     else if (record.body.length > LIMITS.bodyMaxChars) error = writeErrors.bodyTooLong(LIMITS.bodyMaxChars)
     else if (summary.length > LIMITS.summaryMaxChars) error = writeErrors.summaryTooLong(LIMITS.summaryMaxChars)
     else if (bad.length) error = writeErrors.disallowedLinks(bad.join(', '))
     else {
       const r = await saveCaseRevision(sql, { setId: set.id, caseId, baseRevisionId: base, record, summary, kind: 'edit', editor })
-      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(set.id, caseId), 303) }
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(set.id, caseId, '', record.name), 303) }
       conflict = r.reason === 'conflict'
       await refusalMessage(r, false)
     }
@@ -106,7 +130,7 @@ if (card && Astro.request.method === 'POST') {
         summary: algPage.restoredSummary(target.id),
         editor
       })
-      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(set.id, caseId, 'action=history'), 303) }
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(set.id, caseId, 'action=history', target.name), 303) }
       await refusalMessage(r, true)
     }
   }
@@ -120,6 +144,12 @@ const page = card ? await findCasePage(sql, set.id, caseId) : undefined
 const latest = page ? await latestCaseRevision(sql, page.id) : undefined
 const current: CaseRecord = latest ?? EMPTY_CASE_RECORD
 
+// A spelling of the name that isn't the name's own, such as /set/PLL/t-perm, gets a 301. A former name or alias gets a 302, since another case may take it later.
+if (card && via !== undefined && Astro.request.method === 'GET') {
+  const route = methodRoute({ kind: via.kind, method: { name: current.name ?? '' } }, caseSegment)
+  if (route.action === 'redirect') return Astro.redirect(`${casePath(set.id, caseId, '', current.name)}${Astro.url.search}`, route.status)
+}
+
 let rev: CaseRevisionRow | undefined
 let prev: CaseRevisionRow | undefined
 if (card && (action === 'diff' || action === 'oldid')) {
@@ -132,9 +162,10 @@ const editView = canEdit && (action === 'edit' || draft !== undefined)
 const shown: CaseRecord = action === 'oldid' && rev ? rev : current
 const pageName = current.name ? copy.namedTitle(setName, current.name) : copy.title(setName, caseId)
 const title = site.pageTitle(!card ? copy.notFound : editView ? copy.titleEditing(pageName) : action === 'history' ? copy.titleHistory(pageName) : pageName)
-const tab = (query = '') => casePath(set.id, caseId, query)
+const tab = (query = '') => casePath(set.id, caseId, query, current.name)
+const postUrl = casePath(set.id, caseId) // the id URL, which doesn't change when the case is renamed
 ---
-<Base title={title}>
+<Base title={title} canonical={card ? casePath(set.id, caseId, '', current.name) : undefined}>
   <p class="crumbs"><a href={setPath(set.id)}>{copy.backToSet(setName)}</a></p>
   {!card ? (
     <h1>{copy.notFound}</h1>
@@ -157,7 +188,7 @@ const tab = (query = '') => casePath(set.id, caseId, query)
       {errorHtml && <p class="error" role="alert" set:html={errorHtml}></p>}
 
       {editView ? (
-        <form method="post" class="editor">
+        <form method="post" action={postUrl} class="editor">
           <input type="hidden" name="intent" value="save" />
           <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
           <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(setName)}</span></label>
@@ -184,7 +215,7 @@ const tab = (query = '') => casePath(set.id, caseId, query)
                   {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                   {r.summary && <> · <span class="summary">{r.summary}</span></>}
                   {i > 0 && canEdit && (
-                    <form method="post" class="inline">
+                    <form method="post" action={postUrl} class="inline">
                       <input type="hidden" name="intent" value="restore" />
                       <input type="hidden" name="revision_id" value={r.id} />
                       <input type="hidden" name="base_revision_id" value={rows[0]!.id} />

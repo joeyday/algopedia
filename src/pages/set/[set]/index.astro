@@ -10,15 +10,14 @@ import { methodPath, methodsUsingSet } from '../../../lib/method-names'
 import { currentMethods } from '../../../lib/server/methods'
 import { sql } from '../../../lib/server/db'
 import { algsInSet } from '../../../lib/server/sets'
-import { caseCards, findSet } from '../../../lib/server/cases'
+import { caseCards } from '../../../lib/server/cases'
 import { caseRecords } from '../../../lib/server/case-pages'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
-  findSetIdByName, findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
-  type SaveSetResult, type SetRevisionRow
+  findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
+  setForSegment, type SaveSetResult, type SetRevisionRow
 } from '../../../lib/server/set-pages'
 import { NAME_LIMITS, cleanName } from '../../../lib/case-names'
-import { methodNameFromSlug } from '../../../lib/method-names'
 import { EMPTY_SET_RECORD, parseSetAliases, setLabel, setNameProblem, type SetRecord } from '../../../lib/set-names'
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } from '../../../lib/server/policy'
@@ -26,17 +25,11 @@ import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
 import { algPage, changeKinds, setDescriptions, setPage as copy, site, writeErrors } from '../../../copy'
 
 // A set's id (/set/PLL), or else its name or alias, which loads the page in place.
-let set = findSet(Astro.params.set ?? '')
-if (!set) {
-  const upper = findSet((Astro.params.set ?? '').toUpperCase())
-  if (upper) return Astro.redirect(`/set/${upper.id}${Astro.url.search}`, 301)
-  // The raw path segment, decoded exactly once, as on a method page: Astro.params comes back only partly decoded.
-  const slug = new URL(Astro.request.url).pathname.replace(/^\/set\//, '').replace(/\/$/, '')
-  const requested = methodNameFromSlug(slug)
-  const named = requested !== undefined && requested !== '' ? await findSetIdByName(sql, requested) : undefined
-  set = named !== undefined ? findSet(named) : undefined
-  if (!set) return new Response(null, { status: 404 })
-}
+// The raw path segment is what's decoded, as on a method page: Astro.params comes back only partly decoded.
+const foundSet = await setForSegment(sql, new URL(Astro.request.url).pathname.replace(/^\/set\//, '').replace(/\/$/, ''))
+if (!foundSet) return new Response(null, { status: 404 })
+if (foundSet.upper) return Astro.redirect(`/set/${foundSet.set.id}${Astro.url.search}`, 301)
+const set = foundSet.set
 
 const protectedPage = isProtectedSet(set.id)
 const canEdit = !protectedPage && !editingDisabled()
@@ -245,8 +238,8 @@ const shownName = setLabel(set.id, shown.name)
             <ul class="sets cases">
               {(list as typeof cards).map((c) => (
                 <li class="set">
-                  <h3><a href={casePath(set.id, c.id)}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></h3>
-                  <a class="diagram" href={casePath(set.id, c.id)} set:html={c.diagram}></a>
+                  <h3><a href={casePath(set.id, c.id, '', records.get(c.id)?.name)}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></h3>
+                  <a class="diagram" href={casePath(set.id, c.id, '', records.get(c.id)?.name)} set:html={c.diagram}></a>
                   <p class="case-facts">
                     {c.probability && <>{copy.probability(c.probability)}<br /></>}
                     {c.algs.length ? copy.algCount(c.algs.length) : <span class="hint">{copy.noAlgs}</span>}
