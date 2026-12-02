@@ -6,7 +6,7 @@ import { renderDiagram } from '../analyzer/diagram'
 import type { CubeState } from '../analyzer/types'
 import { fraction } from '../ui/format'
 import { at } from '../at'
-import { algsInSet, type SetMember } from './sets'
+import { algsInSet, refreshStale, type SetMember } from './sets'
 import type postgres from 'postgres'
 
 export interface CaseCard {
@@ -40,6 +40,50 @@ export function caseCards (set: AlgSetDefinition, members: SetMember[]): { cards
   const cards = [...byCase].map(([id, algs]) =>
     card(set, id, caseKeyFromVariants(aufVariants(at(algs, 0).caseState), set.mask).representative, null, algs))
   return { cards, skip: null }
+}
+
+/**
+ * The diagram of one case, as a case page shows it: for most sets the case's
+ * canonical view, and for F2L (whose cases aren't listed) the view of its first
+ * alg. Null when the case isn't known.
+ */
+export async function caseDiagram (sql: postgres.Sql, set: AlgSetDefinition, caseId: string, label: string): Promise<string | null> {
+  const all = enumerateCases(set.id)
+  if (all != null) {
+    const found = all.cases.find((c) => c.id === caseId)
+    return found != null ? renderDiagram(found.representative, set.mask, set.view, label) : null
+  }
+  const [first] = await algsInSet(sql, set.id, caseId)
+  return first != null ? card(set, caseId, caseKeyFromVariants(aufVariants(first.caseState), set.mask).representative, null, []).diagram : null
+}
+
+/**
+ * Which of the given cases have a page: the rule the case page uses. A case of
+ * a set whose cases are enumerated exists if the engine lists it, and an F2L
+ * case (not listed) only while an alg on the site solves it. Keys are
+ * `${setId}/${caseId}`.
+ */
+export async function existingCases (sql: postgres.Sql, cases: Array<{ setId: string, caseId: string }>): Promise<Set<string>> {
+  const found = new Set<string>()
+  const unlisted: Array<{ setId: string, caseId: string }> = []
+  const listed = new Map<string, Set<string> | null>()
+  for (const c of cases) {
+    const set = findSet(c.setId)
+    if (set === undefined) continue
+    if (!listed.has(set.id)) listed.set(set.id, enumerateCases(set.id)?.cases.reduce((ids, k) => ids.add(k.id), new Set<string>()) ?? null)
+    const ids = listed.get(set.id)
+    if (ids == null) unlisted.push(c)
+    else if (ids.has(c.caseId)) found.add(`${c.setId}/${c.caseId}`)
+  }
+  if (unlisted.length > 0) {
+    await refreshStale(sql)
+    const rows = await sql<Array<{ set_id: string, case_id: string }>>`
+      select distinct s->>'id' as set_id, s->>'caseId' as case_id
+      from algs, jsonb_array_elements(analysis->'sets') s
+      where (s->>'id', s->>'caseId') in (select * from unnest(${unlisted.map((c) => c.setId)}::text[], ${unlisted.map((c) => c.caseId)}::text[]))`
+    for (const r of rows) found.add(`${r.set_id}/${r.case_id}`)
+  }
+  return found
 }
 
 /** The ids of every case the engine knows for a set, including those with no record yet. For F2L, only cases with algs. */

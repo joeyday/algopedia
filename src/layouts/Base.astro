@@ -1,8 +1,8 @@
 ---
 import '../styles/global.css'
 import { SITE_NAME, site } from '../copy'
-interface Props { title: string, description?: string | undefined, canonical?: string | undefined }
-const { title, description = site.description, canonical } = Astro.props
+interface Props { title: string, description?: string | undefined, canonical?: string | undefined, searchQuery?: string | undefined }
+const { title, description = site.description, canonical, searchQuery = '' } = Astro.props
 ---
 <!doctype html>
 <html lang="en">
@@ -16,6 +16,11 @@ const { title, description = site.description, canonical } = Astro.props
   <body>
     <header class="site">
       <a href="/" class="wordmark">{SITE_NAME}</a>
+      <form class="search" role="search" action="/search" method="get">
+        <label for="site-search" class="visually-hidden">{site.search.label}</label>
+        <input id="site-search" type="search" name="q" value={searchQuery} placeholder={site.search.placeholder} maxlength="200" autocomplete="off" />
+        <button type="submit">{site.search.submit}</button>
+      </form>
       <nav><a href="/set">{site.nav.allSets}</a><a href="/recent-changes">{site.nav.recentChanges}</a><a href="/submit" class="cta">{site.nav.submit}</a></nav>
     </header>
     <main><slot /></main>
@@ -27,6 +32,9 @@ const { title, description = site.description, canonical } = Astro.props
 <style>
   header.site, main, footer.site { max-width: 760px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
   header.site { padding-top: 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header.site form.search { display: flex; flex: 1 1 220px; gap: 8px; max-width: 360px; }
+  header.site form.search input { flex: 1; min-width: 0; font: 14px var(--sans); padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+  header.site form.search button { font-size: 14px; padding: 6px 12px; }
   header.site nav { display: flex; align-items: center; gap: 16px; }
   header.site nav a { color: var(--muted); font-size: 14px; }
   header.site nav a.cta {
