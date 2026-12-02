@@ -28,9 +28,12 @@ export function methodsUsingSet<M extends Pick<MethodRecord, 'name' | 'setIds'>>
   return methods.filter((m) => m.setIds.includes(setId)).sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/** A name as a URL path segment: spaces as underscores, then percent-encoded. */
+export const nameSlug = (name: string): string => encodeURIComponent(name.replaceAll(' ', '_'))
+
 /** A method page's URL: its name with spaces as underscores, like /method/CFOP or /method/Petrus_method. */
 export function methodPath (name: string, query = ''): string {
-  return `/method/${encodeURIComponent(name.replaceAll(' ', '_'))}${query !== '' ? `?${query}` : ''}`
+  return `/method/${nameSlug(name)}${query !== '' ? `?${query}` : ''}`
 }
 
 /** The name a method path's last segment spells, or undefined if it isn't valid percent-encoding. */

@@ -85,3 +85,10 @@ export async function existingCases (sql: postgres.Sql, cases: Array<{ setId: st
   }
   return found
 }
+
+/** The ids of every case the engine knows for a set, including those with no record yet. For F2L, only cases with algs. */
+export async function knownCaseIds (sql: postgres.Sql | postgres.TransactionSql, set: AlgSetDefinition): Promise<string[]> {
+  const all = enumerateCases(set.id)
+  if (all != null) return all.cases.map((c) => c.id)
+  return caseCards(set, await algsInSet(sql, set.id)).cards.map((c) => c.id)
+}

@@ -3,6 +3,8 @@
 // client, so admin scripts can reuse them outside Astro.
 import type postgres from 'postgres'
 import { EMPTY_CASE_RECORD, nameClash, sameRecord, type CaseRecord } from '../case-names'
+import { caseKey, caseNameProblem, findCaseByName, type CaseNameProblem, type FoundCase } from '../case-urls'
+import { findSet, knownCaseIds } from './cases'
 import type { EditorHashes } from './algs'
 import { onlyRow } from './pg'
 
@@ -72,10 +74,38 @@ export async function caseNames (sql: Sql, cases: Array<{ setId: string, caseId:
   return names
 }
 
+/**
+ * The case of a set that a name leads to, by `findCaseByName`: its current name
+ * or alias, else the one that most recently had it. Only cases with a record
+ * have names.
+ */
+export async function findCase (sql: Sql, setId: string, name: string): Promise<FoundCase | undefined> {
+  const records = await caseRecords(sql, setId)
+  const found = findCaseByName(name, records)
+  if (found !== undefined) return found
+  const past = await sql<Array<{ caseId: string, name: string }>>`
+    select c.case_id as "caseId", n.name from case_pages c
+    join revisions r on r.case_page_id = c.id, unnest(array_remove(array_prepend(r.name, r.aliases), null)) as n (name)
+    where c.set_id = ${setId}
+    group by c.case_id, n.name order by max(r.id) desc`
+  const was = findCaseByName(name, [], past)
+  return was !== undefined && records.has(was.caseId) ? was : undefined
+}
+
+/** Current canonical names of every named case, keyed by `${setId}/${caseId}`. */
+export async function allCaseNames (sql: Sql): Promise<Map<string, string>> {
+  const rows = await sql<Array<{ set_id: string, case_id: string, name: string | null }>>`
+    select distinct on (c.id) c.set_id, c.case_id, r.name
+    from case_pages c join revisions r on r.case_page_id = c.id
+    order by c.id, r.id desc`
+  return new Map(rows.flatMap((r) => r.name !== null ? [[`${r.set_id}/${r.case_id}`, r.name] as const] : []))
+}
+
 export type SaveCaseResult =
   | { ok: true, id: number }
   | { ok: false, reason: 'conflict' | 'unchanged' }
   | { ok: false, reason: 'nameTaken', name: string, caseId: string }
+  | { ok: false, reason: 'badName', problem: CaseNameProblem }
 
 /**
  * Write a new revision of a case's whole record, creating the case's page on
@@ -103,8 +133,13 @@ export async function saveCaseRevision (
     const latest = (page != null) ? await latestCaseRevision(tx, page.id) : undefined
     if ((latest?.id ?? 0) !== args.baseRevisionId) return { ok: false, reason: 'conflict' } as const
     if (sameRecord(latest ?? EMPTY_CASE_RECORD, args.record)) return { ok: false, reason: 'unchanged' } as const
+    // Names are addresses, so every save and restore checks them, not just the edit form.
+    const set = findSet(args.setId)
+    const otherIds = set !== undefined ? (await knownCaseIds(tx, set)).filter((id) => id !== args.caseId) : []
+    const problem = caseNameProblem(args.record, otherIds)
+    if (problem !== undefined) return { ok: false, reason: 'badName', problem } as const
     const others = [...(await caseRecords(tx, args.setId))].filter(([id]) => id !== args.caseId)
-    const clash = nameClash(args.record, others)
+    const clash = nameClash(args.record, others, caseKey)
     if (clash != null) return { ok: false, reason: 'nameTaken', ...clash } as const
     page ??= onlyRow(await tx<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values (${args.setId}, ${args.caseId}) returning id`)
     const { name, aliases, body } = args.record

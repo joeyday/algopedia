@@ -6,6 +6,7 @@ import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash, s
 import {
   allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodRoute, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
+import { caseKey, caseNameProblem, decodeSegment, findCaseByName, parseCaseAliases } from '../src/lib/case-urls'
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from '../src/lib/case-names'
 
 describe('IP hashing', () => {
@@ -90,6 +91,79 @@ describe('case names', () => {
   })
   it('names case pages by path, with views as a query', () => {
     expect(casePath('PLL', 'abc', 'action=edit')).toBe('/set/PLL/abc?action=edit')
+  })
+})
+
+describe('case name URLs', () => {
+  const records: Array<[string, { name: string | null, aliases: string[] }]> = [
+    ['abc', { name: 'T-perm', aliases: ['Tperm', 'T perm'] }],
+    ['def', { name: 'OLL 27', aliases: ['Sune'] }],
+    ['ghi', { name: null, aliases: [] }]
+  ]
+  const past = [{ caseId: 'abc', name: 'Old T' }, { caseId: 'def', name: 'Tperm' }]
+  it('puts a named case at its name and an unnamed one at its id', () => {
+    expect(casePath('PLL', 'abc', '', 'T-perm')).toBe('/set/PLL/T-perm')
+    expect(casePath('OLL', 'def', '', 'OLL 27')).toBe('/set/OLL/OLL_27')
+    expect(casePath('OLL', 'def', 'action=history', 'OLL 27')).toBe('/set/OLL/OLL_27?action=history')
+    expect(casePath('OLL', 'def', 'diff=3', "Sune's 100%")).toBe("/set/OLL/Sune's_100%25?diff=3")
+    expect(casePath('PLL', 'ghi', '', null)).toBe('/set/PLL/ghi')
+    expect(casePath('PLL', 'ghi', 'action=edit', undefined)).toBe('/set/PLL/ghi?action=edit')
+  })
+  it('finds a case by name or alias, an underscore counting as a space', () => {
+    expect(findCaseByName('T-perm', records, past)).toEqual({ kind: 'current', caseId: 'abc' })
+    expect(findCaseByName('t-PERM', records, past)).toEqual({ kind: 'current', caseId: 'abc' })
+    expect(findCaseByName('oll_27', records, past)).toEqual({ kind: 'current', caseId: 'def' })
+    expect(findCaseByName('sune', records, past)).toEqual({ kind: 'alias', caseId: 'def', via: 'Sune' })
+    expect(findCaseByName('T_perm', records, past)).toEqual({ kind: 'alias', caseId: 'abc', via: 'T perm' })
+  })
+  it('sends a name or alias a case no longer has to the case that most recently had it, unless another case has it now', () => {
+    expect(findCaseByName('Old_T', records, past)).toEqual({ kind: 'renamed', caseId: 'abc', via: 'Old T' })
+    expect(findCaseByName('Tperm', records, past)).toEqual({ kind: 'alias', caseId: 'abc', via: 'Tperm' })
+    expect(findCaseByName('Nope', records, past)).toBeUndefined()
+    expect(findCaseByName('ghi', records, past)).toBeUndefined()
+  })
+  it('serves ids, names and aliases in place, and redirects other spellings and old names', () => {
+    expect(methodRoute({ kind: 'current', method: { name: 'OLL 27' } }, 'OLL_27')).toEqual({ action: 'serve' })
+    expect(methodRoute({ kind: 'current', method: { name: 'OLL 27' } }, 'oll_27')).toEqual({ action: 'redirect', status: 301 })
+    expect(methodRoute({ kind: 'alias', method: { name: 'OLL 27' } }, 'sune')).toEqual({ action: 'serve' })
+    expect(methodRoute({ kind: 'renamed', method: { name: 'OLL 27' } }, 'Old')).toEqual({ action: 'redirect', status: 302 })
+  })
+  it('keeps names unique within a set with an underscore counting as a space', () => {
+    expect(nameClash({ name: 'T_perm', aliases: [] }, records, caseKey)).toEqual({ name: 'T_perm', caseId: 'abc' })
+    expect(nameClash({ name: 'T_perm', aliases: [] }, records)).toBeUndefined()
+    expect(parseCaseAliases('A B\nA_B\nN_x\nC', 'N x')).toEqual(['A B', 'C'])
+  })
+  it('refuses a name or alias that is another case\'s id, in any capitalization, but not the case\'s own', () => {
+    const ids = ['7vvq4v7q', 'AbC12345']
+    expect(caseNameProblem({ name: '7vvq4v7q', aliases: [] }, ids)).toEqual({ kind: 'idTaken', name: '7vvq4v7q', caseId: '7vvq4v7q' })
+    expect(caseNameProblem({ name: 'OLL 27', aliases: ['7VVQ4V7Q'] }, ids)).toEqual({ kind: 'idTaken', name: '7VVQ4V7Q', caseId: '7vvq4v7q' })
+    expect(caseNameProblem({ name: 'abc12345', aliases: [] }, ids)).toEqual({ kind: 'idTaken', name: 'abc12345', caseId: 'AbC12345' })
+    expect(caseNameProblem({ name: '7vvq4v7q', aliases: [] }, ['AbC12345'])).toBeUndefined() // its own id isn't passed
+    expect(caseNameProblem({ name: 'OLL 27', aliases: ['Sune'] }, ids)).toBeUndefined()
+  })
+  it('refuses names whose lookup key is empty', () => {
+    for (const bad of ['_', '___', '_ _']) {
+      expect(caseNameProblem({ name: bad, aliases: [] })).toEqual({ kind: 'badPath', name: bad })
+      expect(caseNameProblem({ name: 'N', aliases: [bad] })).toEqual({ kind: 'badPath', name: bad })
+    }
+    expect(caseNameProblem({ name: '_a', aliases: [] })).toBeUndefined()
+  })
+  it('decodes a path segment exactly once', () => {
+    expect(decodeSegment('%37vvq4v7q')).toBe('7vvq4v7q')
+    expect(decodeSegment('%6Fll')).toBe('oll')
+    expect(decodeSegment('A%2541')).toBe('A%41')
+    expect(decodeSegment('%E0%A4%A')).toBeUndefined()
+  })
+  it('posts restores to the id URL with the history view, so a refused one keeps it', () => {
+    expect(casePath('OLL', 'abc', 'action=history')).toBe('/set/OLL/abc?action=history')
+  })
+  it('refuses case names that can\'t be addresses', () => {
+    for (const bad of ['a/b', '.', '..']) {
+      expect(caseNameProblem({ name: 'N', aliases: [bad] })).toEqual({ kind: 'badPath', name: bad })
+      expect(caseNameProblem({ name: bad, aliases: [] })).toEqual({ kind: 'badPath', name: bad })
+    }
+    expect(caseNameProblem({ name: 'T-perm', aliases: ['F2L.', '.5'] })).toBeUndefined()
+    expect(caseNameProblem({ name: null, aliases: ['A'] })).toEqual({ kind: 'aliasesWithoutName' })
   })
 })
 
