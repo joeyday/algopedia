@@ -226,14 +226,16 @@ const shownName = setLabel(set.id, shown.name)
         <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</p>
       )}
       {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
-      {usedBy.length > 0 && (
-        <section>
-          <h2>{copy.methodsHeading}</h2>
+      <section>
+        <h2>{copy.methodsHeading}</h2>
+        {usedBy.length > 0 ? (
           <ul class="used-by">
             {usedBy.map((m) => <li><a href={methodPath(m.name)}>{m.name}</a></li>)}
           </ul>
-        </section>
-      )}
+        ) : (
+          <p class="hint">{editingDisabled() ? copy.noMethods : <Fragment set:html={copy.noMethodsInvite('/?action=create')} />}</p>
+        )}
+      </section>
       <p class="hint">{copy.howCasesWork}</p>
 
       {[[copy.withAlgsHeading, withAlgs], [copy.withoutAlgsHeading, without]].map(([heading, list]) =>
