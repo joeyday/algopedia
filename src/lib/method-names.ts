@@ -1,7 +1,7 @@
 // Solve methods: a community name and aliases, the alg sets the method uses in
 // order, and community text (see "Methods" in docs/design-spec.md). A method
-// page lives at its name, Wikipedia style, and its aliases redirect there, so a
-// name is required and every name and alias is unique across methods.
+// page lives at its name, Wikipedia style, and its aliases load the same page in
+// place, so a name is required and every name and alias is unique across methods.
 import { NAME_LIMITS, cleanName, nameKey, parseAliases } from './case-names'
 
 /** A method's community record: what one revision of a method page holds. */

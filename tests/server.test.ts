@@ -168,9 +168,11 @@ describe('method names', () => {
     // Another spelling of the name is the same name: a permanent redirect.
     expect(methodRoute({ kind: 'current', method }, 'petrus_method')).toEqual({ action: 'redirect', status: 301 })
     expect(methodRoute({ kind: 'current', method }, 'Petrus%20method')).toEqual({ action: 'redirect', status: 301 })
+    expect(methodRoute({ kind: 'current', method }, 'Petrus_method_')).toEqual({ action: 'redirect', status: 301 })
     // An alias loads the page whatever its spelling, since there's no canonical spelling of it to hold to.
     expect(methodRoute({ kind: 'alias', method }, 'Petrus')).toEqual({ action: 'serve' })
     expect(methodRoute({ kind: 'alias', method }, 'petrus')).toEqual({ action: 'serve' })
+    expect(methodRoute({ kind: 'alias', method }, 'Petrus%20the%20method')).toEqual({ action: 'serve' })
     // A name or alias the method no longer has may be taken by another method: a temporary redirect.
     expect(methodRoute({ kind: 'renamed', method }, 'Old_name')).toEqual({ action: 'redirect', status: 302 })
   })
