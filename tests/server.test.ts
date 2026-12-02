@@ -6,7 +6,7 @@ import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash, s
 import {
   allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodRoute, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
-import { caseKey, caseNameProblem, findCaseByName, parseCaseAliases } from '../src/lib/case-urls'
+import { caseKey, caseNameProblem, decodeSegment, findCaseByName, parseCaseAliases } from '../src/lib/case-urls'
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from '../src/lib/case-names'
 
 describe('IP hashing', () => {
@@ -132,6 +132,30 @@ describe('case name URLs', () => {
     expect(nameClash({ name: 'T_perm', aliases: [] }, records, caseKey)).toEqual({ name: 'T_perm', caseId: 'abc' })
     expect(nameClash({ name: 'T_perm', aliases: [] }, records)).toBeUndefined()
     expect(parseCaseAliases('A B\nA_B\nN_x\nC', 'N x')).toEqual(['A B', 'C'])
+  })
+  it('refuses a name or alias that is another case\'s id, in any capitalization, but not the case\'s own', () => {
+    const ids = ['7vvq4v7q', 'AbC12345']
+    expect(caseNameProblem({ name: '7vvq4v7q', aliases: [] }, ids)).toEqual({ kind: 'idTaken', name: '7vvq4v7q', caseId: '7vvq4v7q' })
+    expect(caseNameProblem({ name: 'OLL 27', aliases: ['7VVQ4V7Q'] }, ids)).toEqual({ kind: 'idTaken', name: '7VVQ4V7Q', caseId: '7vvq4v7q' })
+    expect(caseNameProblem({ name: 'abc12345', aliases: [] }, ids)).toEqual({ kind: 'idTaken', name: 'abc12345', caseId: 'AbC12345' })
+    expect(caseNameProblem({ name: '7vvq4v7q', aliases: [] }, ['AbC12345'])).toBeUndefined() // its own id isn't passed
+    expect(caseNameProblem({ name: 'OLL 27', aliases: ['Sune'] }, ids)).toBeUndefined()
+  })
+  it('refuses names whose lookup key is empty', () => {
+    for (const bad of ['_', '___', '_ _']) {
+      expect(caseNameProblem({ name: bad, aliases: [] })).toEqual({ kind: 'badPath', name: bad })
+      expect(caseNameProblem({ name: 'N', aliases: [bad] })).toEqual({ kind: 'badPath', name: bad })
+    }
+    expect(caseNameProblem({ name: '_a', aliases: [] })).toBeUndefined()
+  })
+  it('decodes a path segment exactly once', () => {
+    expect(decodeSegment('%37vvq4v7q')).toBe('7vvq4v7q')
+    expect(decodeSegment('%6Fll')).toBe('oll')
+    expect(decodeSegment('A%2541')).toBe('A%41')
+    expect(decodeSegment('%E0%A4%A')).toBeUndefined()
+  })
+  it('posts restores to the id URL with the history view, so a refused one keeps it', () => {
+    expect(casePath('OLL', 'abc', 'action=history')).toBe('/set/OLL/abc?action=history')
   })
   it('refuses case names that can\'t be addresses', () => {
     for (const bad of ['a/b', '.', '..']) {

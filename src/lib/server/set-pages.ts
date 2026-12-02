@@ -4,6 +4,7 @@
 import type postgres from 'postgres'
 import { ALG_SETS, type AlgSetDefinition } from '../analyzer/sets'
 import { methodNameFromSlug } from '../method-names'
+import { decodeSegment } from '../case-urls'
 import { EMPTY_SET_RECORD, sameSetRecord, setIdForName, setNameClash, type SetRecord } from '../set-names'
 import type { EditorHashes } from './algs'
 import { onlyRow } from './pg'
@@ -79,9 +80,10 @@ export async function findSetIdByName (sql: Sql, name: string): Promise<string |
  */
 export async function setForSegment (sql: Sql, segment: string): Promise<{ set: AlgSetDefinition, upper: boolean } | undefined> {
   const byId = (id: string): AlgSetDefinition | undefined => ALG_SETS.find((s) => s.id === id)
-  const exact = byId(segment)
+  const decoded = decodeSegment(segment)
+  const exact = decoded !== undefined ? byId(decoded) : undefined
   if (exact !== undefined) return { set: exact, upper: false }
-  const upper = byId(segment.toUpperCase())
+  const upper = decoded !== undefined ? byId(decoded.toUpperCase()) : undefined
   if (upper !== undefined) return { set: upper, upper: true }
   const requested = methodNameFromSlug(segment)
   const named = requested !== undefined && requested !== '' ? await findSetIdByName(sql, requested) : undefined

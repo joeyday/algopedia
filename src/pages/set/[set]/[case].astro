@@ -24,7 +24,7 @@ import {
 import { setForSegment, setNames } from '../../../lib/server/set-pages'
 import { setLabel } from '../../../lib/set-names'
 import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, type CaseRecord } from '../../../lib/case-names'
-import { caseNameProblem, parseCaseAliases } from '../../../lib/case-urls'
+import { caseNameProblem, decodeSegment, parseCaseAliases, type CaseNameProblem } from '../../../lib/case-urls'
 import { methodNameFromSlug, methodRoute } from '../../../lib/method-names'
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedCase, LIMITS, writeRefusal } from '../../../lib/server/policy'
@@ -43,7 +43,7 @@ const lookUp = async (id: string) => {
   return { id, algs: members, card: caseCards({ ...set, name: setName }, members).cards.find((c) => c.id === id) }
 }
 // The case's id, or else a name or alias of one (the id wins, as a set's does).
-let found = await lookUp(caseSegment)
+let found = await lookUp(decodeSegment(caseSegment) ?? '')
 let via: Awaited<ReturnType<typeof findCase>>
 if (!found.card) {
   const requested = methodNameFromSlug(caseSegment)
@@ -62,11 +62,22 @@ let errorHtml: string | undefined // only for messages built from escaped commun
 let draft: { record: CaseRecord, summary: string, base: number } | undefined
 let conflict = false // someone else saved while this person was editing
 
+/** The message for a name that can't be saved. */
+function nameProblemMessage (problem: CaseNameProblem): string | undefined {
+  if (problem.kind === 'aliasesWithoutName') return writeErrors.aliasesWithoutName
+  if (problem.kind === 'tooManyAliases') return writeErrors.tooManyAliases(NAME_LIMITS.aliasesMax)
+  if (problem.kind === 'tooLong') return writeErrors.nameTooLong(problem.name, NAME_LIMITS.nameMaxChars)
+  if (problem.kind === 'badPath') return writeErrors.caseNameBadPath(problem.name)
+  return writeErrors.caseNameIsId(problem.name, problem.caseId)
+}
+
 /** The message for a refused save or restore. */
 async function refusalMessage (r: Exclude<SaveCaseResult, { ok: true }>, restoring: boolean): Promise<void> {
   if (r.reason === 'nameTaken') {
     const other = (await caseRecords(sql, set.id)).get(r.caseId)
     errorHtml = writeErrors.nameTaken(escapeHtml(r.name), escapeHtml(label(r.caseId, other)), casePath(set.id, r.caseId, '', other?.name))
+  } else if (r.reason === 'badName') {
+    error = nameProblemMessage(r.problem)
   } else if (r.reason === 'conflict') {
     error = restoring ? writeErrors.historyConflict : writeErrors.editConflict
   } else {
@@ -96,10 +107,7 @@ if (card && Astro.request.method === 'POST') {
     const summary = String(form.get('summary') ?? '').trim()
     const problem = caseNameProblem(record)
     const bad = disallowedLinks(record.body)
-    if (problem?.kind === 'aliasesWithoutName') error = writeErrors.aliasesWithoutName
-    else if (problem?.kind === 'tooManyAliases') error = writeErrors.tooManyAliases(NAME_LIMITS.aliasesMax)
-    else if (problem?.kind === 'tooLong') error = writeErrors.nameTooLong(problem.name, NAME_LIMITS.nameMaxChars)
-    else if (problem?.kind === 'badPath') error = writeErrors.caseNameBadPath(problem.name)
+    if (problem !== undefined) error = nameProblemMessage(problem)
     else if (record.body.length > LIMITS.bodyMaxChars) error = writeErrors.bodyTooLong(LIMITS.bodyMaxChars)
     else if (summary.length > LIMITS.summaryMaxChars) error = writeErrors.summaryTooLong(LIMITS.summaryMaxChars)
     else if (bad.length) error = writeErrors.disallowedLinks(bad.join(', '))
@@ -215,7 +223,7 @@ const postUrl = casePath(set.id, caseId) // the id URL, which doesn't change whe
                   {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                   {r.summary && <> · <span class="summary">{r.summary}</span></>}
                   {i > 0 && canEdit && (
-                    <form method="post" action={postUrl} class="inline">
+                    <form method="post" action={casePath(set.id, caseId, 'action=history')} class="inline">
                       <input type="hidden" name="intent" value="restore" />
                       <input type="hidden" name="revision_id" value={r.id} />
                       <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
