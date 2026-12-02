@@ -2,7 +2,7 @@
 // (see "Set names" in docs/design-spec.md). Names are plain text, cleaned
 // and limited like case names, and compared like method names (an underscore
 // counts as a space), since a set's page lives at any of them.
-import { allNames, parseAliases } from './case-names'
+import { allNames, nameProblem, parseAliases, type NameProblem } from './case-names'
 import { methodKey } from './method-names'
 
 /** A set's community record: what one revision of a set page holds. */
@@ -54,6 +54,15 @@ export function setIdForName (
   const key = methodKey(name)
   const all = [...sets]
   return (all.find(([id]) => methodKey(id) === key) ?? all.find(([, r]) => allNames(r).some((n) => methodKey(n) === key)))?.[0]
+}
+
+/** What's wrong with a set record's names on their own, before checking the other sets. */
+export function setNameProblem (r: Pick<SetRecord, 'name' | 'aliases'>): NameProblem | { kind: 'badPath', name: string } | undefined {
+  const problem = nameProblem(r)
+  if (problem !== undefined) return problem
+  // Every name is an address too, and a slash or a name of only dots would be read as a different path.
+  const bad = allNames(r).find((n) => n.includes('/') || /^\.+$/.test(n))
+  return bad !== undefined ? { kind: 'badPath', name: bad } : undefined
 }
 
 /** Aliases from the edit form, one per line, compared as set names are: an underscore counts as a space. */

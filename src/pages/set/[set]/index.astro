@@ -17,9 +17,9 @@ import {
   findSetIdByName, findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
   type SaveSetResult, type SetRevisionRow
 } from '../../../lib/server/set-pages'
-import { NAME_LIMITS, cleanName, nameProblem } from '../../../lib/case-names'
+import { NAME_LIMITS, cleanName } from '../../../lib/case-names'
 import { methodNameFromSlug } from '../../../lib/method-names'
-import { EMPTY_SET_RECORD, parseSetAliases, setLabel, type SetRecord } from '../../../lib/set-names'
+import { EMPTY_SET_RECORD, parseSetAliases, setLabel, setNameProblem, type SetRecord } from '../../../lib/set-names'
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
@@ -79,10 +79,11 @@ if (Astro.request.method === 'POST') {
     }
     const summary = String(form.get('summary') ?? '').trim()
     const bad = disallowedLinks(record.body)
-    const problem = nameProblem(record)
+    const problem = setNameProblem(record)
     if (problem?.kind === 'aliasesWithoutName') error = writeErrors.setAliasesWithoutName
     else if (problem?.kind === 'tooManyAliases') error = writeErrors.tooManyAliases(NAME_LIMITS.aliasesMax)
     else if (problem?.kind === 'tooLong') error = writeErrors.nameTooLong(problem.name, NAME_LIMITS.nameMaxChars)
+    else if (problem?.kind === 'badPath') error = writeErrors.setNameBadPath(problem.name)
     else if (record.body.length > LIMITS.bodyMaxChars) error = writeErrors.bodyTooLong(LIMITS.bodyMaxChars)
     else if (summary.length > LIMITS.summaryMaxChars) error = writeErrors.summaryTooLong(LIMITS.summaryMaxChars)
     else if (bad.length) error = writeErrors.disallowedLinks(bad.join(', '))

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { clientIp, hashIp, networkPrefix } from '../src/lib/server/ip'
 import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/server/markdown'
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
-import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash } from '../src/lib/set-names'
+import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash, setNameProblem } from '../src/lib/set-names'
 import {
   allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
@@ -140,6 +140,15 @@ describe('set names', () => {
     expect(setNameClash(mine('A_B'), 'OLL', [['PLL', mine('X', ['A B'])]])).toEqual({ name: 'A_B', setId: 'PLL' })
     expect(setNameClash(mine('X', ['a  b']), 'OLL', [['PLL', mine('A_B')]])).toEqual({ name: 'a  b', setId: 'PLL' })
     expect(parseSetAliases('A B\nA_B\na_b\nN_x\nC', 'N x')).toEqual(['A B', 'C'])
+  })
+  it('refuses set names that can\'t be addresses, but not case names', () => {
+    for (const bad of ['a/b', '/', '.', '..', '...']) {
+      expect(setNameProblem(mine('N', [bad]))).toEqual({ kind: 'badPath', name: bad })
+      expect(setNameProblem(mine(bad))).toEqual({ kind: 'badPath', name: bad })
+    }
+    for (const ok of ['.5', 'a.b', 'F2L.']) expect(setNameProblem(mine('N', [ok]))).toBeUndefined()
+    expect(setNameProblem({ name: null, aliases: ['A'] })).toEqual({ kind: 'aliasesWithoutName' })
+    expect(nameProblem({ name: 'a/b', aliases: ['..'] })).toBeUndefined()
   })
   it('reads the name in a set URL from the raw segment, decoding once', () => {
     expect(methodNameFromSlug('A+B')).toBe('A+B')
