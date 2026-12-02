@@ -272,6 +272,8 @@ export const writeErrors = {
   // PLACEHOLDER: Joey to word this
   setAliasesWithoutName: 'PLACEHOLDER: a set needs a name before it can have other names.',
   // PLACEHOLDER: Joey to word this
+  caseNameBadPath: (name: string) => `PLACEHOLDER: “${name}” can’t be a case name: every name of a case is also an address, so it can’t contain a slash or be only dots.`,
+  // PLACEHOLDER: Joey to word this
   setNameBadPath: (name: string) => `PLACEHOLDER: “${name}” can’t be a set name: every name of a set is also an address, so it can’t contain a slash or be only dots.`,
   nameTooLong: (name: string, limit: number) => `“${name}” is too long for a name (the limit is ${limit} characters).`,
   tooManyAliases: (limit: number) => `That’s too many other names (the limit is ${limit}).`,

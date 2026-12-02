@@ -2,7 +2,8 @@
 // revised together as one record. Every function takes the SQL client, so admin
 // scripts can reuse them outside Astro.
 import type postgres from 'postgres'
-import { ALG_SETS } from '../analyzer/sets'
+import { ALG_SETS, type AlgSetDefinition } from '../analyzer/sets'
+import { methodNameFromSlug } from '../method-names'
 import { EMPTY_SET_RECORD, sameSetRecord, setIdForName, setNameClash, type SetRecord } from '../set-names'
 import type { EditorHashes } from './algs'
 import { onlyRow } from './pg'
@@ -69,6 +70,23 @@ export async function setNames (sql: Sql): Promise<Map<string, string>> {
 export async function findSetIdByName (sql: Sql, name: string): Promise<string | undefined> {
   const records = await setRecords(sql)
   return setIdForName(name, ALG_SETS.map((s) => [s.id, records.get(s.id) ?? NO_NAMES] as const))
+}
+
+/**
+ * The set a raw `/set/<segment>` path segment leads to: its id, else its id in
+ * another capitalization (`upper`, which pages redirect with a 301), else a name
+ * or alias, decoded exactly once as on a method page.
+ */
+export async function setForSegment (sql: Sql, segment: string): Promise<{ set: AlgSetDefinition, upper: boolean } | undefined> {
+  const byId = (id: string): AlgSetDefinition | undefined => ALG_SETS.find((s) => s.id === id)
+  const exact = byId(segment)
+  if (exact !== undefined) return { set: exact, upper: false }
+  const upper = byId(segment.toUpperCase())
+  if (upper !== undefined) return { set: upper, upper: true }
+  const requested = methodNameFromSlug(segment)
+  const named = requested !== undefined && requested !== '' ? await findSetIdByName(sql, requested) : undefined
+  const set = named !== undefined ? byId(named) : undefined
+  return set !== undefined ? { set, upper: false } : undefined
 }
 
 export type SaveSetResult =

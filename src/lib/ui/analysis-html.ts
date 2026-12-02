@@ -24,7 +24,7 @@ export function analysisHtml (result: AnalyzeResult | undefined, opts: AnalysisH
   const sets = (a.sets.length > 0)
     ? `<ul class="sets">${a.sets
         .map((s) => {
-          const kase = `<a href="${casePath(s.id, s.caseId)}">${esc(copy.caseLink(s.caseId, opts.caseName?.(s.id, s.caseId)))}</a>`
+          const kase = `<a href="${casePath(s.id, s.caseId, '', opts.caseName?.(s.id, s.caseId))}">${esc(copy.caseLink(s.caseId, opts.caseName?.(s.id, s.caseId)))}</a>`
           return `<li class="set"><h2><a href="${setPath(s.id)}">${esc(setLabel(s.id))}</a></h2><div class="diagram">${s.diagram}</div><p class="case">${kase}</p></li>`
         })
         .join('')}</ul>`

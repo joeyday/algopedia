@@ -3,6 +3,7 @@
 // client, so admin scripts can reuse them outside Astro.
 import type postgres from 'postgres'
 import { EMPTY_CASE_RECORD, nameClash, sameRecord, type CaseRecord } from '../case-names'
+import { caseKey, findCaseByName, type FoundCase } from '../case-urls'
 import type { EditorHashes } from './algs'
 import { onlyRow } from './pg'
 
@@ -72,6 +73,24 @@ export async function caseNames (sql: Sql, cases: Array<{ setId: string, caseId:
   return names
 }
 
+/**
+ * The case of a set that a name leads to, by `findCaseByName`: its current name
+ * or alias, else the one that most recently had it. Only cases with a record
+ * have names.
+ */
+export async function findCase (sql: Sql, setId: string, name: string): Promise<FoundCase | undefined> {
+  const records = await caseRecords(sql, setId)
+  const found = findCaseByName(name, records)
+  if (found !== undefined) return found
+  const past = await sql<Array<{ caseId: string, name: string }>>`
+    select c.case_id as "caseId", n.name from case_pages c
+    join revisions r on r.case_page_id = c.id, unnest(array_remove(array_prepend(r.name, r.aliases), null)) as n (name)
+    where c.set_id = ${setId}
+    group by c.case_id, n.name order by max(r.id) desc`
+  const was = findCaseByName(name, [], past)
+  return was !== undefined && records.has(was.caseId) ? was : undefined
+}
+
 export type SaveCaseResult =
   | { ok: true, id: number }
   | { ok: false, reason: 'conflict' | 'unchanged' }
@@ -104,7 +123,7 @@ export async function saveCaseRevision (
     if ((latest?.id ?? 0) !== args.baseRevisionId) return { ok: false, reason: 'conflict' } as const
     if (sameRecord(latest ?? EMPTY_CASE_RECORD, args.record)) return { ok: false, reason: 'unchanged' } as const
     const others = [...(await caseRecords(tx, args.setId))].filter(([id]) => id !== args.caseId)
-    const clash = nameClash(args.record, others)
+    const clash = nameClash(args.record, others, caseKey)
     if (clash != null) return { ok: false, reason: 'nameTaken', ...clash } as const
     page ??= onlyRow(await tx<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values (${args.setId}, ${args.caseId}) returning id`)
     const { name, aliases, body } = args.record
