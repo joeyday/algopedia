@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { clientIp, hashIp, networkPrefix } from '../src/lib/server/ip'
 import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/server/markdown'
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
-import { sameSetRecord, setLabel, setNameClash } from '../src/lib/set-names'
+import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash, setNameProblem } from '../src/lib/set-names'
 import {
   allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
@@ -122,6 +122,45 @@ describe('set names', () => {
     expect(setNameClash(mine('Last layer perms'), 'OLL', sets)?.setId).toBe('PLL')
     expect(setNameClash(mine('Orient', ['Last layer orientation']), 'OLL', sets)).toBeUndefined()
     expect(setNameClash(mine('Permute the last layer', ['Last layer perms']), 'PLL', sets)).toBeUndefined()
+  })
+  it('finds a set by its name or alias, an underscore counting as a space', () => {
+    expect(setIdForName('Permute_the_last_layer', sets)).toBe('PLL')
+    expect(setIdForName('permute THE last  layer', sets)).toBe('PLL')
+    expect(setIdForName('Last_layer_perms', sets)).toBe('PLL')
+    expect(setIdForName('cpll', sets)).toBe('CPLL')
+    expect(setIdForName('Orient_the_last_layer', sets)).toBeUndefined()
+    expect(setIdForName('', sets)).toBeUndefined()
+  })
+  it('lets a set\'s id beat another set\'s name or alias', () => {
+    const clashing: typeof sets = [['A', { name: 'OLL', aliases: ['cpll'] }], ...sets]
+    expect(setIdForName('OLL', clashing)).toBe('OLL')
+    expect(setIdForName('CPLL', clashing)).toBe('CPLL')
+  })
+  it('counts an underscore as a space in set names, so two sets never share a URL', () => {
+    expect(setNameClash(mine('A_B'), 'OLL', [['PLL', mine('X', ['A B'])]])).toEqual({ name: 'A_B', setId: 'PLL' })
+    expect(setNameClash(mine('X', ['a  b']), 'OLL', [['PLL', mine('A_B')]])).toEqual({ name: 'a  b', setId: 'PLL' })
+    expect(parseSetAliases('A B\nA_B\na_b\nN_x\nC', 'N x')).toEqual(['A B', 'C'])
+  })
+  it('refuses set names that can\'t be addresses, but not case names', () => {
+    for (const bad of ['a/b', '/', '.', '..', '...']) {
+      expect(setNameProblem(mine('N', [bad]))).toEqual({ kind: 'badPath', name: bad })
+      expect(setNameProblem(mine(bad))).toEqual({ kind: 'badPath', name: bad })
+    }
+    for (const ok of ['.5', 'a.b', 'F2L.']) expect(setNameProblem(mine('N', [ok]))).toBeUndefined()
+    expect(setNameProblem({ name: null, aliases: ['A'] })).toEqual({ kind: 'aliasesWithoutName' })
+    expect(nameProblem({ name: 'a/b', aliases: ['..'] })).toBeUndefined()
+  })
+  it('reads the name in a set URL from the raw segment, decoding once', () => {
+    expect(methodNameFromSlug('A+B')).toBe('A+B')
+    expect(methodNameFromSlug('A%2BB')).toBe('A+B')
+    expect(methodNameFromSlug('A%252BB')).toBe('A%2BB')
+    expect(methodNameFromSlug('A%3FB%23C')).toBe('A?B#C')
+    expect(methodNameFromSlug('A_B%20C')).toBe('A B C')
+    expect(methodNameFromSlug('%E0%A4%A')).toBeUndefined()
+    const sets: Array<[string, { name: string | null, aliases: string[] }]> = [['PLL', mine('P', ['A+B'])], ['OLL', mine('O', ['A%2BB'])]]
+    expect(setIdForName(methodNameFromSlug('A+B') ?? '', sets)).toBe('PLL')
+    expect(setIdForName(methodNameFromSlug('A%2BB') ?? '', sets)).toBe('PLL')
+    expect(setIdForName(methodNameFromSlug('A%252BB') ?? '', sets)).toBe('OLL')
   })
   it('parses aliases like a case\'s and limits them', () => {
     expect(parseAliases('A\n a \n\nName\nB  b\n', 'Name')).toEqual(['A', 'B b'])

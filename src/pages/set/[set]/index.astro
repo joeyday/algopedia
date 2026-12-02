@@ -14,21 +14,28 @@ import { caseCards, findSet } from '../../../lib/server/cases'
 import { caseRecords } from '../../../lib/server/case-pages'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
-  findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
+  findSetIdByName, findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
   type SaveSetResult, type SetRevisionRow
 } from '../../../lib/server/set-pages'
-import { NAME_LIMITS, cleanName, nameProblem, parseAliases } from '../../../lib/case-names'
-import { EMPTY_SET_RECORD, setLabel, type SetRecord } from '../../../lib/set-names'
+import { NAME_LIMITS, cleanName } from '../../../lib/case-names'
+import { methodNameFromSlug } from '../../../lib/method-names'
+import { EMPTY_SET_RECORD, parseSetAliases, setLabel, setNameProblem, type SetRecord } from '../../../lib/set-names'
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
 import { algPage, changeKinds, setDescriptions, setPage as copy, site, writeErrors } from '../../../copy'
 
-const set = findSet(Astro.params.set ?? '')
+// A set's id (/set/PLL), or else its name or alias, which loads the page in place.
+let set = findSet(Astro.params.set ?? '')
 if (!set) {
   const upper = findSet((Astro.params.set ?? '').toUpperCase())
   if (upper) return Astro.redirect(`/set/${upper.id}${Astro.url.search}`, 301)
-  return new Response(null, { status: 404 })
+  // The raw path segment, decoded exactly once, as on a method page: Astro.params comes back only partly decoded.
+  const slug = new URL(Astro.request.url).pathname.replace(/^\/set\//, '').replace(/\/$/, '')
+  const requested = methodNameFromSlug(slug)
+  const named = requested !== undefined && requested !== '' ? await findSetIdByName(sql, requested) : undefined
+  set = named !== undefined ? findSet(named) : undefined
+  if (!set) return new Response(null, { status: 404 })
 }
 
 const protectedPage = isProtectedSet(set.id)
@@ -67,15 +74,16 @@ if (Astro.request.method === 'POST') {
     const name = cleanName(String(form.get('name') ?? '')) || null
     const record: SetRecord = {
       name,
-      aliases: parseAliases(String(form.get('aliases') ?? '').replace(/\r\n/g, '\n'), name),
+      aliases: parseSetAliases(String(form.get('aliases') ?? '').replace(/\r\n/g, '\n'), name),
       body: String(form.get('body') ?? '').replace(/\r\n/g, '\n')
     }
     const summary = String(form.get('summary') ?? '').trim()
     const bad = disallowedLinks(record.body)
-    const problem = nameProblem(record)
+    const problem = setNameProblem(record)
     if (problem?.kind === 'aliasesWithoutName') error = writeErrors.setAliasesWithoutName
     else if (problem?.kind === 'tooManyAliases') error = writeErrors.tooManyAliases(NAME_LIMITS.aliasesMax)
     else if (problem?.kind === 'tooLong') error = writeErrors.nameTooLong(problem.name, NAME_LIMITS.nameMaxChars)
+    else if (problem?.kind === 'badPath') error = writeErrors.setNameBadPath(problem.name)
     else if (record.body.length > LIMITS.bodyMaxChars) error = writeErrors.bodyTooLong(LIMITS.bodyMaxChars)
     else if (summary.length > LIMITS.summaryMaxChars) error = writeErrors.summaryTooLong(LIMITS.summaryMaxChars)
     else if (bad.length) error = writeErrors.disallowedLinks(bad.join(', '))
@@ -145,7 +153,7 @@ const without = cards.filter((c) => !c.algs.length)
 const usedBy = showView ? methodsUsingSet(await currentMethods(sql), set.id) : []
 const shownName = setLabel(set.id, shown.name)
 ---
-<Base title={title} description={setDescriptions[set.id]}>
+<Base title={title} description={setDescriptions[set.id]} canonical={setPath(set.id)}>
   <h1>{shownName}</h1>
   {shownName !== set.id && <p class="id-line">{copy.idLine} <code>{set.id}</code></p>}
   {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}
@@ -159,7 +167,7 @@ const shownName = setLabel(set.id, shown.name)
   {errorHtml && <p class="error" role="alert" set:html={errorHtml}></p>}
 
   {editView ? (
-    <form method="post" class="editor">
+    <form method="post" action={tab('action=edit')} class="editor">
       <input type="hidden" name="intent" value="save" />
       <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
       <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(set.id)}</span></label>
@@ -186,7 +194,7 @@ const shownName = setLabel(set.id, shown.name)
               {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
               {r.summary && <> · <span class="summary">{r.summary}</span></>}
               {i > 0 && canEdit && (
-                <form method="post" class="inline">
+                <form method="post" action={tab('action=history')} class="inline">
                   <input type="hidden" name="intent" value="restore" />
                   <input type="hidden" name="revision_id" value={r.id} />
                   <input type="hidden" name="base_revision_id" value={rows[0]!.id} />

@@ -1,8 +1,8 @@
 ---
 import '../styles/global.css'
 import { SITE_NAME, site } from '../copy'
-interface Props { title: string, description?: string | undefined }
-const { title, description = site.description } = Astro.props
+interface Props { title: string, description?: string | undefined, canonical?: string | undefined }
+const { title, description = site.description, canonical } = Astro.props
 ---
 <!doctype html>
 <html lang="en">
@@ -10,6 +10,7 @@ const { title, description = site.description } = Astro.props
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
+    {canonical !== undefined && <link rel="canonical" href={canonical} />}
     <title>{title}</title>
   </head>
   <body>
