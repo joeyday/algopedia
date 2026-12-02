@@ -56,15 +56,16 @@ export function nameProblem (r: Pick<CaseRecord, 'name' | 'aliases'>): NameProbl
   return long !== undefined ? { kind: 'tooLong', name: long } : undefined
 }
 
-/** The first of `mine` that another case in the set already uses, with that case's id. */
+/** The first of `mine` that another case in the set already uses, with that case's id. `key` says which names count as the same. */
 export function nameClash (
   mine: Pick<CaseRecord, 'name' | 'aliases'>,
-  others: Iterable<[caseId: string, record: Pick<CaseRecord, 'name' | 'aliases'>]>
+  others: Iterable<[caseId: string, record: Pick<CaseRecord, 'name' | 'aliases'>]>,
+  key: (name: string) => string = nameKey
 ): { name: string, caseId: string } | undefined {
   const taken = new Map<string, string>()
-  for (const [caseId, r] of others) for (const n of allNames(r)) taken.set(nameKey(n), caseId)
+  for (const [caseId, r] of others) for (const n of allNames(r)) taken.set(key(n), caseId)
   for (const n of allNames(mine)) {
-    const caseId = taken.get(nameKey(n))
+    const caseId = taken.get(key(n))
     if (caseId !== undefined) return { name: n, caseId }
   }
   return undefined

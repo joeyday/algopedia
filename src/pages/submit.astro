@@ -6,12 +6,15 @@ import { sql } from '../lib/server/db'
 import { algExists } from '../lib/server/algs'
 import { editingDisabled } from '../lib/server/policy'
 import { setNames } from '../lib/server/set-pages'
+import { allCaseNames } from '../lib/server/case-pages'
 import { submitPage, site } from '../copy'
 
 const alg = Astro.url.searchParams.get('alg') ?? ''
 const result = alg.trim() ? await analyze(alg) : undefined
 // Set names are few, so the page carries them all for the browser's own analysis.
 const names = Object.fromEntries(await setNames(sql))
+// So are case names, which the browser's links to cases need to be canonical.
+const caseNames = Object.fromEntries(await allCaseNames(sql))
 let actions = ''
 if (result?.ok) {
   const canonical = result.analysis.canonical
@@ -32,7 +35,8 @@ if (result?.ok) {
     <noscript><button type="submit">{submitPage.submit}</button></noscript>
   </form>
   <div id="actions" class="submit-actions" aria-live="polite" hidden={!actions} set:html={actions}></div>
-  <div id="analysis" data-set-names={JSON.stringify(names)} set:html={analysisHtml(result, { setName: (id) => names[id] })}></div>
+  <div id="analysis" data-set-names={JSON.stringify(names)} data-case-names={JSON.stringify(caseNames)}
+    set:html={analysisHtml(result, { setName: (id) => names[id], caseName: (setId, caseId) => caseNames[`${setId}/${caseId}`] })}></div>
 
   <script>
     import { analyze } from '../lib/analyzer'
@@ -43,6 +47,8 @@ if (result?.ok) {
     const actions = document.querySelector<HTMLElement>('#actions')!
     const setNames = JSON.parse(out.dataset.setNames ?? '{}') as Record<string, string>
     const setName = (id: string) => setNames[id]
+    const caseNames = JSON.parse(out.dataset.caseNames ?? '{}') as Record<string, string>
+    const caseName = (setId: string, caseId: string) => caseNames[`${setId}/${caseId}`]
     const known = new Map<string, AlgStatus>() // canonical → status, so retyping doesn't refetch
     let seq = 0
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -57,7 +63,7 @@ if (result?.ok) {
       const text = input.value
       const result = text.trim() ? await analyze(text) : undefined
       if (mine !== seq) return // a newer keystroke won
-      out.innerHTML = analysisHtml(result, { setName })
+      out.innerHTML = analysisHtml(result, { setName, caseName })
       const url = new URL(location.href)
       if (text.trim()) url.searchParams.set('alg', text)
       else url.searchParams.delete('alg')

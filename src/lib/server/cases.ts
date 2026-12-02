@@ -6,7 +6,8 @@ import { renderDiagram } from '../analyzer/diagram'
 import type { CubeState } from '../analyzer/types'
 import { fraction } from '../ui/format'
 import { at } from '../at'
-import type { SetMember } from './sets'
+import { algsInSet, type SetMember } from './sets'
+import type postgres from 'postgres'
 
 export interface CaseCard {
   id: string
@@ -39,4 +40,11 @@ export function caseCards (set: AlgSetDefinition, members: SetMember[]): { cards
   const cards = [...byCase].map(([id, algs]) =>
     card(set, id, caseKeyFromVariants(aufVariants(at(algs, 0).caseState), set.mask).representative, null, algs))
   return { cards, skip: null }
+}
+
+/** The ids of every case the engine knows for a set, including those with no record yet. For F2L, only cases with algs. */
+export async function knownCaseIds (sql: postgres.Sql | postgres.TransactionSql, set: AlgSetDefinition): Promise<string[]> {
+  const all = enumerateCases(set.id)
+  if (all != null) return all.cases.map((c) => c.id)
+  return caseCards(set, await algsInSet(sql, set.id)).cards.map((c) => c.id)
 }
