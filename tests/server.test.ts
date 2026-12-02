@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { clientIp, hashIp, networkPrefix } from '../src/lib/server/ip'
 import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/server/markdown'
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
-import { sameSetRecord, setIdForName, setLabel, setNameClash } from '../src/lib/set-names'
+import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash } from '../src/lib/set-names'
 import {
   allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
@@ -135,6 +135,23 @@ describe('set names', () => {
     const clashing: typeof sets = [['A', { name: 'OLL', aliases: ['cpll'] }], ...sets]
     expect(setIdForName('OLL', clashing)).toBe('OLL')
     expect(setIdForName('CPLL', clashing)).toBe('CPLL')
+  })
+  it('counts an underscore as a space in set names, so two sets never share a URL', () => {
+    expect(setNameClash(mine('A_B'), 'OLL', [['PLL', mine('X', ['A B'])]])).toEqual({ name: 'A_B', setId: 'PLL' })
+    expect(setNameClash(mine('X', ['a  b']), 'OLL', [['PLL', mine('A_B')]])).toEqual({ name: 'a  b', setId: 'PLL' })
+    expect(parseSetAliases('A B\nA_B\na_b\nN_x\nC', 'N x')).toEqual(['A B', 'C'])
+  })
+  it('reads the name in a set URL from the raw segment, decoding once', () => {
+    expect(methodNameFromSlug('A+B')).toBe('A+B')
+    expect(methodNameFromSlug('A%2BB')).toBe('A+B')
+    expect(methodNameFromSlug('A%252BB')).toBe('A%2BB')
+    expect(methodNameFromSlug('A%3FB%23C')).toBe('A?B#C')
+    expect(methodNameFromSlug('A_B%20C')).toBe('A B C')
+    expect(methodNameFromSlug('%E0%A4%A')).toBeUndefined()
+    const sets: Array<[string, { name: string | null, aliases: string[] }]> = [['PLL', mine('P', ['A+B'])], ['OLL', mine('O', ['A%2BB'])]]
+    expect(setIdForName(methodNameFromSlug('A+B') ?? '', sets)).toBe('PLL')
+    expect(setIdForName(methodNameFromSlug('A%2BB') ?? '', sets)).toBe('PLL')
+    expect(setIdForName(methodNameFromSlug('A%252BB') ?? '', sets)).toBe('OLL')
   })
   it('parses aliases like a case\'s and limits them', () => {
     expect(parseAliases('A\n a \n\nName\nB  b\n', 'Name')).toEqual(['A', 'B b'])

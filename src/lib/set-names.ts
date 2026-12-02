@@ -1,7 +1,8 @@
 // Set names: one name and any number of aliases per set, unique across sets
-// (see "Set names" in docs/design-spec.md). Names are plain text, cleaned,
-// limited and compared the same way as case names.
-import { allNames, nameKey } from './case-names'
+// (see "Set names" in docs/design-spec.md). Names are plain text, cleaned
+// and limited like case names, and compared like method names (an underscore
+// counts as a space), since a set's page lives at any of them.
+import { allNames, parseAliases } from './case-names'
 import { methodKey } from './method-names'
 
 /** A set's community record: what one revision of a set page holds. */
@@ -31,11 +32,11 @@ export function setNameClash (
   const taken = new Map<string, string>()
   for (const [id, r] of others) {
     if (id === setId) continue
-    taken.set(nameKey(id), id)
-    for (const n of allNames(r)) taken.set(nameKey(n), id)
+    taken.set(methodKey(id), id)
+    for (const n of allNames(r)) taken.set(methodKey(n), id)
   }
   for (const n of allNames(mine)) {
-    const id = taken.get(nameKey(n))
+    const id = taken.get(methodKey(n))
     if (id !== undefined) return { name: n, setId: id }
   }
   return undefined
@@ -44,7 +45,7 @@ export function setNameClash (
 /**
  * The set that a URL name or alias leads to: compared the way names are for
  * uniqueness, with an underscore counting as a space. A set's id beats another
- * set's name or alias, as it does in `setNameClash`.
+ * set's name or alias, as it does in `setNameClash`, which compares the same way.
  */
 export function setIdForName (
   name: string,
@@ -54,6 +55,9 @@ export function setIdForName (
   const all = [...sets]
   return (all.find(([id]) => methodKey(id) === key) ?? all.find(([, r]) => allNames(r).some((n) => methodKey(n) === key)))?.[0]
 }
+
+/** Aliases from the edit form, one per line, compared as set names are: an underscore counts as a space. */
+export const parseSetAliases = (text: string, name: string | null): string[] => parseAliases(text, name, methodKey)
 
 export const sameSetRecord = (a: SetRecord, b: SetRecord): boolean =>
   a.name === b.name && a.body === b.body && a.aliases.length === b.aliases.length && a.aliases.every((x, i) => x === b.aliases[i])
