@@ -14,6 +14,12 @@ Joey is the owner. He's a long-time software engineer and is opinionated about c
 - **Uniform palettes.** Build palettes where colors share the same lightness and chroma and vary only the hue, so they read as perceptually even.
 - **Dark mode always.** The site has a dark mode, and by default it follows the system theme with `prefers-color-scheme`. A manual toggle can override it, but system is the default. Every new color needs its dark-mode counterpart.
 
+## Backlog
+
+- **Only build issues labeled `ready`.** The backlog is in [GitHub Issues](https://github.com/joeyday/algopedia/issues). An issue is `ready` once it has acceptance criteria and no open questions. If Joey asks you to build one that isn't, say so and work out the criteria with him first, then add them to the issue before you start.
+- **Build to the criteria.** Check every acceptance criterion before calling an issue done. If one turns out to be wrong or impossible, raise it with Joey instead of quietly doing something else, and update the issue to match what was agreed.
+- **Don't write site copy.** Joey writes all user-facing prose ([#46](https://github.com/joeyday/algopedia/issues/46)). New strings go in `src/copy.ts` as `PLACEHOLDER:` text for him to word, unless he's given you the wording.
+
 ## Git
 
 - **"Commit" means commit and push.** When Joey says commit, push too unless there's a strong reason not to, and always say plainly whether it was pushed.
