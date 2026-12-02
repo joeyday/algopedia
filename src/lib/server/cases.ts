@@ -6,7 +6,7 @@ import { renderDiagram } from '../analyzer/diagram'
 import type { CubeState } from '../analyzer/types'
 import { fraction } from '../ui/format'
 import { at } from '../at'
-import { algsInSet, type SetMember } from './sets'
+import { algsInSet, refreshStale, type SetMember } from './sets'
 import type postgres from 'postgres'
 
 export interface CaseCard {
@@ -55,4 +55,33 @@ export async function caseDiagram (sql: postgres.Sql, set: AlgSetDefinition, cas
   }
   const [first] = await algsInSet(sql, set.id, caseId)
   return first != null ? card(set, caseId, caseKeyFromVariants(aufVariants(first.caseState), set.mask).representative, null, []).diagram : null
+}
+
+/**
+ * Which of the given cases have a page: the rule the case page uses. A case of
+ * a set whose cases are enumerated exists if the engine lists it, and an F2L
+ * case (not listed) only while an alg on the site solves it. Keys are
+ * `${setId}/${caseId}`.
+ */
+export async function existingCases (sql: postgres.Sql, cases: Array<{ setId: string, caseId: string }>): Promise<Set<string>> {
+  const found = new Set<string>()
+  const unlisted: Array<{ setId: string, caseId: string }> = []
+  const listed = new Map<string, Set<string> | null>()
+  for (const c of cases) {
+    const set = findSet(c.setId)
+    if (set === undefined) continue
+    if (!listed.has(set.id)) listed.set(set.id, enumerateCases(set.id)?.cases.reduce((ids, k) => ids.add(k.id), new Set<string>()) ?? null)
+    const ids = listed.get(set.id)
+    if (ids == null) unlisted.push(c)
+    else if (ids.has(c.caseId)) found.add(`${c.setId}/${c.caseId}`)
+  }
+  if (unlisted.length > 0) {
+    await refreshStale(sql)
+    const rows = await sql<Array<{ set_id: string, case_id: string }>>`
+      select distinct s->>'id' as set_id, s->>'caseId' as case_id
+      from algs, jsonb_array_elements(analysis->'sets') s
+      where (s->>'id', s->>'caseId') in (select * from unnest(${unlisted.map((c) => c.setId)}::text[], ${unlisted.map((c) => c.caseId)}::text[]))`
+    for (const r of rows) found.add(`${r.set_id}/${r.case_id}`)
+  }
+  return found
 }

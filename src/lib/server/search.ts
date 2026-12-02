@@ -8,8 +8,9 @@ import { ALG_SETS } from '../analyzer/sets'
 import type { CubeState } from '../analyzer'
 import { setDescriptions } from '../../copy'
 import { parseQuery, type ParsedQuery } from '../search-query'
+import { existingCases } from './cases'
 
-type Sql = postgres.Sql | postgres.TransactionSql
+type Sql = postgres.Sql
 
 /** Most hits of each kind a results page shows. */
 export const HITS_PER_KIND = 40
@@ -48,29 +49,36 @@ async function setDocs (sql: Sql): Promise<Array<{ id: string, name: string | nu
   })
 }
 
+/** Most case hits fetched before the ones without a page are dropped. */
+const CASE_CANDIDATES = 1000
+
 /**
  * The pages whose name or alias is exactly `text`, ignoring case, accents and
  * spaces versus underscores; stops after two, since one is all that matters.
+ * Only pages that exist count: a case must have a case page, so a document left
+ * behind by a deleted one can't lead anywhere.
  */
 export async function exactMatches (sql: Sql, text: string): Promise<ExactMatch[]> {
-  const [docs, sets] = await Promise.all([
-    sql<Array<{ kind: 'case' | 'method', set_id: string | null, case_id: string | null, name: string | null }>>`
-      select d.kind, c.set_id, c.case_id, m.name
-      from search_docs d
-        left join case_pages c on d.kind = 'case' and c.id = d.page_id
-        left join lateral (select r.name from revisions r where d.kind = 'method' and r.method_id = d.page_id order by r.id desc limit 1) m on true
-      where d.kind in ('case', 'method') and d.names @> array[search_fold(${text}::text)]
+  const [cases, methods, sets] = await Promise.all([
+    sql<Array<{ set_id: string, case_id: string }>>`
+      select c.set_id, c.case_id from search_docs d join case_pages c on c.id = d.page_id
+      where d.kind = 'case' and d.names @> array[search_fold(${text}::text)]
+      order by c.id limit ${CASE_CANDIDATES}`,
+    sql<Array<{ name: string }>>`
+      select m.name from search_docs d
+        join lateral (select name from revisions where method_id = d.page_id order by id desc limit 1) m on true
+      where d.kind = 'method' and d.names @> array[search_fold(${text}::text)]
       limit 2`,
     setDocs(sql)
   ])
   const folded = await sql<Array<{ id: string }>>`
     select s.id from unnest(${sets.map((s) => s.id)}::text[], ${sets.map((s) => s.names.join('\n'))}::text[]) as s (id, names)
     where search_fold(${text}::text) = any (select search_fold(n) from unnest(string_to_array(s.names, E'\n')) n)`
+  const live = cases.length > 0 ? await existingCases(sql, cases.map((c) => ({ setId: c.set_id, caseId: c.case_id }))) : new Set<string>()
   return [
     ...folded.map((s): ExactMatch => ({ kind: 'set', id: s.id })),
-    ...docs.map((d): ExactMatch => d.kind === 'case'
-      ? { kind: 'case', setId: d.set_id ?? '', caseId: d.case_id ?? '' }
-      : { kind: 'method', name: d.name ?? '' })
+    ...cases.filter((c) => live.has(`${c.set_id}/${c.case_id}`)).map((c): ExactMatch => ({ kind: 'case', setId: c.set_id, caseId: c.case_id })),
+    ...methods.map((m): ExactMatch => ({ kind: 'method', name: m.name }))
   ].slice(0, 2)
 }
 
@@ -89,13 +97,13 @@ export async function directTarget (sql: Sql, query: ParsedQuery): Promise<Exact
 export async function search (sql: Sql, text: string): Promise<SearchResults> {
   const query = parseQuery(text)
   const empty: SearchResults = { query, sets: none(), cases: none(), methods: none(), algs: none() }
-  if (query.keywords.length === 0 && query.sequences.length === 0) return empty
-  const words = query.keywords.join(' ')
-  const needles = `${words} ${query.sequences.join(' ')}`
+  if (query.rest === '' && query.sequences.length === 0) return empty
+  const needles = `${query.rest} ${query.sequences.join(' ')}`
+  const onlyAlgs = query.sequences.length > 0
   const [sets, cases, methods, algs] = await Promise.all([
-    query.sequences.length > 0 || words === '' ? none<SetHit>() : findSets(sql, words),
-    query.sequences.length > 0 ? none<CaseHit>() : findCases(sql, words),
-    query.sequences.length > 0 ? none<MethodHit>() : findMethods(sql, words),
+    onlyAlgs || query.rest === '' ? none<SetHit>() : findSets(sql, query.rest),
+    onlyAlgs ? none<CaseHit>() : findCases(sql, query.rest),
+    onlyAlgs ? none<MethodHit>() : findMethods(sql, query.rest),
     findAlgs(sql, needles, query.sequences)
   ])
   return { query, sets, cases, methods, algs }
@@ -106,7 +114,7 @@ async function findSets (sql: Sql, words: string): Promise<Hits<SetHit>> {
   const rows = await sql<Array<{ id: string, in_name: boolean }>>`
     select s.id, search_terms(s.names) @> search_terms(${words}::text) as in_name
     from unnest(${docs.map((s) => s.id)}::text[], ${docs.map((s) => s.names.join('\n'))}::text[], ${docs.map((s) => s.text)}::text[]) as s (id, names, text)
-    where search_terms(s.text) @> search_terms(${words}::text)`
+    where cardinality(search_terms(${words}::text)) > 0 and search_terms(s.text) @> search_terms(${words}::text)`
   const byId = new Map(docs.map((d) => [d.id, d]))
   const hits = rows
     .sort((a, b) => {
@@ -119,16 +127,20 @@ async function findSets (sql: Sql, words: string): Promise<Hits<SetHit>> {
 }
 
 async function findCases (sql: Sql, words: string): Promise<Hits<CaseHit>> {
-  const rows = await sql<Array<{ set_id: string, case_id: string, name: string | null, aliases: string[], total: number }>>`
+  const rows = await sql<Array<{ set_id: string, case_id: string, name: string | null, aliases: string[] }>>`
     with q as (select search_terms(${words}::text) as t)
-    select c.set_id, c.case_id, r.name, r.aliases, count(*) over ()::int as total
+    select c.set_id, c.case_id, r.name, r.aliases
     from search_docs d cross join q
       join case_pages c on c.id = d.page_id
       join lateral (select name, aliases from revisions where case_page_id = c.id order by id desc limit 1) r on true
-    where d.kind = 'case' and d.terms @> q.t
+    where d.kind = 'case' and cardinality(q.t) > 0 and d.terms @> q.t
     order by d.name_terms @> q.t desc, r.name is null, c.set_id, length(c.case_id), c.case_id
-    limit ${HITS_PER_KIND}`
-  return { hits: rows.map((r) => ({ setId: r.set_id, caseId: r.case_id, name: r.name, aliases: r.aliases })), total: rows[0]?.total ?? 0 }
+    limit ${CASE_CANDIDATES}`
+  const live = await existingCases(sql, rows.map((r) => ({ setId: r.set_id, caseId: r.case_id })))
+  const hits = rows
+    .filter((r) => live.has(`${r.set_id}/${r.case_id}`))
+    .map((r): CaseHit => ({ setId: r.set_id, caseId: r.case_id, name: r.name, aliases: r.aliases }))
+  return { hits: hits.slice(0, HITS_PER_KIND), total: hits.length }
 }
 
 async function findMethods (sql: Sql, words: string): Promise<Hits<MethodHit>> {
@@ -137,7 +149,7 @@ async function findMethods (sql: Sql, words: string): Promise<Hits<MethodHit>> {
     select d.page_id as id, r.name, r.aliases, count(*) over ()::int as total
     from search_docs d cross join q
       join lateral (select name, aliases from revisions where method_id = d.page_id order by id desc limit 1) r on true
-    where d.kind = 'method' and d.terms @> q.t
+    where d.kind = 'method' and cardinality(q.t) > 0 and d.terms @> q.t
     order by d.name_terms @> q.t desc, r.name
     limit ${HITS_PER_KIND}`
   return { hits: rows.map((r) => ({ id: r.id, name: r.name, aliases: r.aliases })), total: rows[0]?.total ?? 0 }
@@ -153,7 +165,7 @@ async function findAlgs (sql: Sql, needles: string, sequences: string[]): Promis
            count(*) over ()::int as total
     from search_docs d cross join q
       join algs a on a.id = d.page_id
-    where d.kind = 'alg' and d.terms @> q.t
+    where d.kind = 'alg' and cardinality(q.t) > 0 and d.terms @> q.t
       and coalesce((select bool_and(position(' ' || s || ' ' in ' ' || d.sequence || ' ') > 0) from unnest(${sequences}::text[]) s), true)
     order by (a.analysis->>'stm')::int, a.canonical
     limit ${HITS_PER_KIND}`

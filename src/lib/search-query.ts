@@ -1,42 +1,32 @@
-// Reading a search query (see "Search" in docs/design-spec.md): the words
-// outside quotes are keywords, and each quoted run is a move sequence to find
-// inside algs, canonicalized the way alg sequences are.
+// Reading a search query (see "Search" in docs/design-spec.md). All JavaScript
+// does is find the quoted runs, each a move sequence to find inside algs,
+// canonicalized the way alg sequences are. Everything else is left as typed and
+// goes to Postgres, whose search_terms function splits and folds it the way the
+// index was, so the two sides can't disagree about what a word is.
 import { AlgSyntaxError, formatMoves, parseAlg } from './analyzer/notation'
 
 /** Longest query read; the rest is ignored. */
 export const MAX_QUERY_CHARS = 200
-/** Most keywords used; the rest are ignored. */
-export const MAX_KEYWORDS = 12
 /** Most quoted sequences used. */
 export const MAX_PHRASES = 3
 
 export interface ParsedQuery {
-  /** The query as typed, trimmed and cut to the limit. */
+  /** The query as typed, trimmed, cut to the limit and without control characters. */
   text: string
-  /** Folded words, in order, each once. Nothing is a stop word, so `R`, `U` and `F2` stay. */
-  keywords: string[]
-  /** Quoted move sequences, canonical, as an alg keeps them (`R U R′ U′`). Case matters in them: `r` is `Rw`. */
+  /** The words outside quotes, as typed, plus any quoted run that isn't an alg. Split and folded by `search_terms`. */
+  rest: string
+  /**
+   * Quoted move sequences, canonical, as an alg keeps them (`R U R′ U′`). Case
+   * matters in them: `r` is `Rw`. A closing rotation typed in brackets at the end
+   * is dropped, since the analyzer works that rotation out itself, so a whole alg
+   * typed as it was submitted finds that alg; any other rotation is kept as typed.
+   */
   sequences: string[]
 }
 
-/** Case and accents removed, and every kind of prime an ASCII apostrophe: `R′` is the keyword `r'`. */
-export function foldWord (word: string): string {
-  return word.replace(/[′’‘´]/g, "'").normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
-}
-
-/** The words of a text: runs of letters, digits and apostrophes, folded. A word's leading apostrophes are dropped and its trailing ones become one. */
-export function words (text: string): string[] {
-  return foldWord(text).split(/[^\p{L}\p{N}']+/u)
-    .map((w) => w.replace(/^'+/, '').replace(/'+$/, (m) => (m === '' ? '' : "'")))
-    .filter((w) => w !== '')
-}
-
-/**
- * A query's keywords and quoted sequences. A quoted run that doesn't read as an
- * alg (`"hello"`) falls back to being keywords, so it still finds something.
- */
 export function parseQuery (input: string): ParsedQuery {
-  const text = input.trim().slice(0, MAX_QUERY_CHARS).trim()
+  // Control characters, a NUL above all (which Postgres refuses), count as spaces.
+  const text = input.replace(/\p{Cc}/gu, ' ').trim().slice(0, MAX_QUERY_CHARS).trim()
   const sequences: string[] = []
   const loose: string[] = []
   let rest = ''
@@ -46,8 +36,7 @@ export function parseQuery (input: string): ParsedQuery {
     last = m.index + m[0].length
     const quoted = m[1] ?? ''
     try {
-      const { moves, typedClosing } = parseAlg(quoted)
-      sequences.push(formatMoves([...moves, ...typedClosing]))
+      sequences.push(formatMoves(parseAlg(quoted).moves))
     } catch (e) {
       if (!(e instanceof AlgSyntaxError)) throw e
       loose.push(quoted)
@@ -56,7 +45,7 @@ export function parseQuery (input: string): ParsedQuery {
   rest += ` ${text.slice(last)} ${loose.join(' ')}`
   return {
     text,
-    keywords: [...new Set(words(rest.replace(/["“”]/g, ' ')))].slice(0, MAX_KEYWORDS),
+    rest: rest.replace(/["“”]/g, ' ').replace(/\s+/g, ' ').trim(),
     sequences: [...new Set(sequences)].slice(0, MAX_PHRASES)
   }
 }

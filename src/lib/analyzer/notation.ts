@@ -1,6 +1,6 @@
 // Parsing and canonical notation. This file and the other analyzer files are the
 // only places that touch cubing.js, so the rest of the app depends on our types.
-import { Alg, Move } from 'cubing/alg'
+import { Alg, Commutator, Conjugate, Grouping, Move } from 'cubing/alg'
 import { parseErrors } from '../../copy'
 
 export type MoveKind = 'face' | 'wide' | 'slice' | 'rotation'
@@ -69,11 +69,30 @@ export function parseAlg (input: string): { moves: ParsedMove[], typedClosing: P
   return { moves, typedClosing }
 }
 
+/** The most moves an alg may expand to, repeats and nested groups included. Far more than any real alg. */
+export const MAX_EXPANDED_MOVES = 300
+
+/** How many moves an alg would expand to, worked out without expanding it, and stopping once it is over the limit. */
+function expandedSize (nodes: Iterable<{ toString: () => string }>): number {
+  let n = 0
+  for (const node of nodes) {
+    if (node instanceof Grouping) n += Math.abs(node.amount) * expandedSize(node.alg.childAlgNodes())
+    else if (node instanceof Commutator) n += 2 * (expandedSize(node.A.childAlgNodes()) + expandedSize(node.B.childAlgNodes()))
+    else if (node instanceof Conjugate) n += 2 * expandedSize(node.A.childAlgNodes()) + expandedSize(node.B.childAlgNodes())
+    else n++
+    if (n > MAX_EXPANDED_MOVES) return n
+  }
+  return n
+}
+
 function toMoves (text: string): ParsedMove[] {
   let alg: Alg
   try {
-    alg = new Alg(text).expand()
+    const parsed = new Alg(text)
+    if (expandedSize(parsed.childAlgNodes()) > MAX_EXPANDED_MOVES) throw new AlgSyntaxError(parseErrors.tooLong(MAX_EXPANDED_MOVES))
+    alg = parsed.expand()
   } catch (e) {
+    if (e instanceof AlgSyntaxError) throw e
     throw new AlgSyntaxError(cleanCubingError(e))
   }
   const out: ParsedMove[] = []

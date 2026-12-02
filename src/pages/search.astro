@@ -27,7 +27,7 @@ const setName = (id: string): string => setLabel(id, names.get(id))
 const caseTitle = (c: CaseHit): string => c.name ?? casePage.title(setName(c.setId), c.caseId)
 const caseDiagrams = await Promise.all(results.cases.hits.map(async (c) => {
   const set = findSet(c.setId)
-  return set !== undefined ? await caseDiagram(sql, set, c.caseId, copy.diagramLabel(caseTitle(c))) : null
+  return set !== undefined ? await caseDiagram(sql, set, c.caseId, caseTitle(c)) : null
 }))
 const sections = [results.sets, results.cases, results.methods, results.algs]
 const empty = sections.every((s) => s.hits.length === 0)
@@ -60,7 +60,7 @@ const empty = sections.every((s) => s.hits.length === 0)
             {caseDiagrams[i] != null && <div class="diagram"><Fragment set:html={caseDiagrams[i]} /></div>}
             <div>
               <p class="title"><span class="kind">{copy.kindLabels.case}</span> <a href={casePath(c.setId, c.caseId)}>{caseTitle(c)}</a></p>
-              <p class="hint">{copy.caseIn(setName(c.setId))}{c.aliases.length > 0 && <> · {c.aliases.join(', ')}</>}</p>
+              <p class="hint">{setName(c.setId)}{c.aliases.length > 0 && <> · {c.aliases.join(', ')}</>}</p>
             </div>
           </li>
         ))}
@@ -95,7 +95,7 @@ const empty = sections.every((s) => s.hits.length === 0)
             </div>
             <div>
               <p class="title"><span class="kind">{copy.kindLabels.alg}</span> <a href={algPath(a.canonical)}><code>{a.name ?? a.canonical}</code></a></p>
-              <p class="hint">{a.name !== null && <><code>{a.canonical}</code> · </>}{analysis.length(a.stm)}{a.setId !== null && <> · {copy.algIn(setName(a.setId))}</>}</p>
+              <p class="hint">{a.name !== null && <><code>{a.canonical}</code> · </>}{analysis.length(a.stm)}{a.setId !== null && <> · {setName(a.setId)}</>}</p>
             </div>
           </li>
         ))}

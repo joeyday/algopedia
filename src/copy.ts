@@ -42,12 +42,7 @@ export const searchPage = {
   /** Names the kind of page next to each result's name. */
   kindLabels: { set: 'PLACEHOLDER: Set', case: 'PLACEHOLDER: Case', method: 'PLACEHOLDER: Method', alg: 'PLACEHOLDER: Alg' },
   /** When a kind has more hits than are listed. */
-  showing: (shown: number, total: number) => `PLACEHOLDER: Showing ${shown} of ${total}. Add more words to narrow it down.`,
-  /** Under a case, naming its set, e.g. "OLL case". */
-  caseIn: (setName: string) => `${setName}`,
-  /** Under an alg that belongs to a set, naming the set. */
-  algIn: (setName: string) => `${setName}`,
-  diagramLabel: (name: string) => `Diagram of ${name}`
+  showing: (shown: number, total: number) => `PLACEHOLDER: Showing ${shown} of ${total}. Add more words to narrow it down.`
 }
 
 export const submitPage = {
@@ -225,6 +220,8 @@ export const casePage = {
 
 /** Shown when the alg someone typed can’t be read. Quoted parts are what they typed. */
 export const parseErrors = {
+  // PLACEHOLDER: Joey to word this
+  tooLong: (max: number) => `PLACEHOLDER: that alg is longer than ${max} moves once its repeats are worked out.`,
   noMoves: 'Enter at least one move.',
   onlyRotations: 'An alg needs at least one move that isn’t a rotation.',
   closingBracketRotationsOnly: 'Only rotations (x, y, z) can go in the closing bracket.',

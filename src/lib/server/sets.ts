@@ -14,7 +14,7 @@ export interface SetMember {
 }
 
 /** Bring any analysis cached by an older analyzer up to date, so listings see current sets and cases. */
-async function refreshStale (sql: Sql): Promise<void> {
+export async function refreshStale (sql: Sql): Promise<void> {
   const stale = await sql<AlgRow[]>`select id, canonical, created_at, analysis, analyzer_version from algs
                                     where analyzer_version < ${ANALYZER_VERSION} order by id`
   for (const row of stale) await reanalyze(sql, row)
