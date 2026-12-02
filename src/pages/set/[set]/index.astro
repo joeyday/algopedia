@@ -225,7 +225,7 @@ const shownName = setLabel(set.id, shown.name)
             {usedBy.map((m) => <li><a href={methodPath(m.name)}>{m.name}</a></li>)}
           </ul>
         ) : (
-          <p class="hint">{copy.noMethods}{!editingDisabled() && <> <Fragment set:html={copy.noMethodsInvite('/?action=create')} /></>}</p>
+          <p class="hint">{editingDisabled() ? copy.noMethods : <Fragment set:html={copy.noMethodsInvite('/?action=create')} />}</p>
         )}
       </section>
       <p class="hint">{copy.howCasesWork}</p>

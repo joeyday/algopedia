@@ -96,12 +96,13 @@ export const setPage = {
   aboutHeading: 'About this set',
   /** Over the list of methods that use the set. */
   methodsHeading: 'Methods',
+  /** Plain text. Shown when no method uses the set and editing is turned off. */
   // PLACEHOLDER: Joey to word this
   noMethods: 'PLACEHOLDER: no method uses this set yet.',
-  /** HTML. Follows noMethods for people who can edit; `createUrl` opens the form for a new method. */
+  /** HTML. Shown instead of noMethods when editing is on; `createUrl` opens the form for a new method. */
   // PLACEHOLDER: Joey to word this
   noMethodsInvite: (createUrl: string) =>
-    `<a href="${createUrl}">PLACEHOLDER: create a method</a> that does.`,
+    `PLACEHOLDER: no method uses this set yet. <a href="${createUrl}">Create one</a>.`,
   emptyBody: 'Nobody has written about this set yet.',
   /** HTML. Follows emptyBody for people who can edit. */
   emptyBodyInvite: (editUrl: string) =>
