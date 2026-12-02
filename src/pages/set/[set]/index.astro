@@ -14,7 +14,7 @@ import { caseCards, findSet } from '../../../lib/server/cases'
 import { caseRecords } from '../../../lib/server/case-pages'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
-  findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
+  findSetIdByName, findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
   type SaveSetResult, type SetRevisionRow
 } from '../../../lib/server/set-pages'
 import { NAME_LIMITS, cleanName, nameProblem, parseAliases } from '../../../lib/case-names'
@@ -24,11 +24,14 @@ import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } f
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
 import { algPage, changeKinds, setDescriptions, setPage as copy, site, writeErrors } from '../../../copy'
 
-const set = findSet(Astro.params.set ?? '')
+// A set's id (/set/PLL), or else its name or alias, which loads the page in place.
+let set = findSet(Astro.params.set ?? '')
 if (!set) {
   const upper = findSet((Astro.params.set ?? '').toUpperCase())
   if (upper) return Astro.redirect(`/set/${upper.id}${Astro.url.search}`, 301)
-  return new Response(null, { status: 404 })
+  const named = await findSetIdByName(sql, Astro.params.set ?? '')
+  set = named !== undefined ? findSet(named) : undefined
+  if (!set) return new Response(null, { status: 404 })
 }
 
 const protectedPage = isProtectedSet(set.id)
@@ -145,7 +148,7 @@ const without = cards.filter((c) => !c.algs.length)
 const usedBy = showView ? methodsUsingSet(await currentMethods(sql), set.id) : []
 const shownName = setLabel(set.id, shown.name)
 ---
-<Base title={title} description={setDescriptions[set.id]}>
+<Base title={title} description={setDescriptions[set.id]} canonical={setPath(set.id)}>
   <h1>{shownName}</h1>
   {shownName !== set.id && <p class="id-line">{copy.idLine} <code>{set.id}</code></p>}
   {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}

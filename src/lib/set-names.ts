@@ -2,6 +2,7 @@
 // (see "Set names" in docs/design-spec.md). Names are plain text, cleaned,
 // limited and compared the same way as case names.
 import { allNames, nameKey } from './case-names'
+import { methodKey } from './method-names'
 
 /** A set's community record: what one revision of a set page holds. */
 export interface SetRecord {
@@ -38,6 +39,20 @@ export function setNameClash (
     if (id !== undefined) return { name: n, setId: id }
   }
   return undefined
+}
+
+/**
+ * The set that a URL name or alias leads to: compared the way names are for
+ * uniqueness, with an underscore counting as a space. A set's id beats another
+ * set's name or alias, as it does in `setNameClash`.
+ */
+export function setIdForName (
+  name: string,
+  sets: Iterable<[setId: string, record: Pick<SetRecord, 'name' | 'aliases'>]>
+): string | undefined {
+  const key = methodKey(name)
+  const all = [...sets]
+  return (all.find(([id]) => methodKey(id) === key) ?? all.find(([, r]) => allNames(r).some((n) => methodKey(n) === key)))?.[0]
 }
 
 export const sameSetRecord = (a: SetRecord, b: SetRecord): boolean =>

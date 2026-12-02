@@ -3,7 +3,7 @@
 // scripts can reuse them outside Astro.
 import type postgres from 'postgres'
 import { ALG_SETS } from '../analyzer/sets'
-import { EMPTY_SET_RECORD, sameSetRecord, setNameClash, type SetRecord } from '../set-names'
+import { EMPTY_SET_RECORD, sameSetRecord, setIdForName, setNameClash, type SetRecord } from '../set-names'
 import type { EditorHashes } from './algs'
 import { onlyRow } from './pg'
 import { revisionSize } from './case-pages'
@@ -63,6 +63,12 @@ export async function setNames (sql: Sql): Promise<Map<string, string>> {
   const names = new Map<string, string>()
   for (const [id, r] of await setRecords(sql)) if (r.name !== null) names.set(id, r.name)
   return names
+}
+
+/** The set whose id, name or alias is `name` (an underscore counting as a space), by `setIdForName`. */
+export async function findSetIdByName (sql: Sql, name: string): Promise<string | undefined> {
+  const records = await setRecords(sql)
+  return setIdForName(name, ALG_SETS.map((s) => [s.id, records.get(s.id) ?? NO_NAMES] as const))
 }
 
 export type SaveSetResult =
