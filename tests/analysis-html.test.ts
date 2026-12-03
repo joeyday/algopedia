@@ -26,3 +26,14 @@ describe('analysisHtml Sets row', () => {
     expect(f).not.toContain('<a ')
   })
 })
+
+describe('analysisHtml case links', () => {
+  it('labels a case by its name and links it at what its canonical URL spells', async () => {
+    const result = await analyze("R U R' U R U2 R'")
+    if (!result.ok) throw new Error(result.error)
+    const [first] = result.analysis.sets
+    if (first === undefined) throw new Error('no set')
+    const html = analysisHtml(result, { caseName: () => 'OLL 27', caseUrlName: () => '27' })
+    expect(html).toContain(`<a href="/set/${first.id}/27">${copy.caseLink(first.caseId, 'OLL 27')}</a>`)
+  })
+})

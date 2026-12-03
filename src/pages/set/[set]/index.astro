@@ -11,7 +11,7 @@ import { currentMethods } from '../../../lib/server/methods'
 import { sql } from '../../../lib/server/db'
 import { algsInSet } from '../../../lib/server/sets'
 import { caseCards } from '../../../lib/server/cases'
-import { caseRecords } from '../../../lib/server/case-pages'
+import { caseNaming, caseRecords, setCaseUrlNames } from '../../../lib/server/case-pages'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
   findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
@@ -44,6 +44,20 @@ async function refusalMessage (r: Exclude<SaveSetResult, { ok: true }>, restorin
   if (r.reason === 'nameTaken') {
     const other = setLabel(r.setId, (await setNames(sql)).get(r.setId))
     errorHtml = writeErrors.setNameTaken(escapeHtml(r.name), escapeHtml(other), setPath(r.setId))
+  } else if (r.reason === 'shortFormClash') {
+    const { kind, address, caseIds: [first, second] } = r.clash
+    const shown = escapeHtml(address)
+    const { names, urlNames } = await caseNaming(sql, [set.id])
+    /** The escaped name of one of the set's cases and its canonical URL. */
+    const link = (caseId: string): [label: string, url: string] => {
+      const key = `${set.id}/${caseId}`
+      return [escapeHtml(names.get(key) ?? caseId), casePath(set.id, caseId, '', urlNames.get(key))]
+    }
+    if (kind === 'id') errorHtml = writeErrors.setShortFormIsId(shown, ...link(first), escapeHtml(second))
+    else {
+      const message = { name: writeErrors.setShortFormTaken, short: writeErrors.setShortFormClash, moved: writeErrors.setShortFormMoved }[kind]
+      errorHtml = message(shown, ...link(first), ...link(second))
+    }
   } else if (r.reason === 'conflict') {
     error = restoring ? writeErrors.historyConflict : writeErrors.editConflict
   } else {
@@ -141,6 +155,7 @@ const showView = !editView && action !== 'history' && action !== 'diff' && actio
 const showCases = showView
 const { cards, skip } = showCases ? caseCards({ ...set, name }, await algsInSet(sql, set.id)) : { cards: [], skip: null }
 const records = showCases ? await caseRecords(sql, set.id) : new Map()
+const urlNames = showCases ? await setCaseUrlNames(sql, set.id, records) : new Map<string, string>()
 const withAlgs = cards.filter((c) => c.algs.length)
 const without = cards.filter((c) => !c.algs.length)
 const usedBy = showView ? methodsUsingSet(await currentMethods(sql), set.id) : []
@@ -238,8 +253,8 @@ const shownName = setLabel(set.id, shown.name)
             <ul class="sets cases">
               {(list as typeof cards).map((c) => (
                 <li class="set">
-                  <h3><a href={casePath(set.id, c.id, '', records.get(c.id)?.name)}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></h3>
-                  <a class="diagram" href={casePath(set.id, c.id, '', records.get(c.id)?.name)} set:html={c.diagram}></a>
+                  <h3><a href={casePath(set.id, c.id, '', urlNames.get(c.id))}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></h3>
+                  <a class="diagram" href={casePath(set.id, c.id, '', urlNames.get(c.id))} set:html={c.diagram}></a>
                   <p class="case-facts">
                     {c.probability && <>{copy.probability(c.probability)}<br /></>}
                     {c.algs.length ? copy.algCount(c.algs.length) : <span class="hint">{copy.noAlgs}</span>}

@@ -99,7 +99,9 @@ for (const { case_page_id: casePageId, set_id: setId, case_id: caseId } of caseP
       editor: { ipHash: null, prefixHash: null }
     })
     if (!r.ok) {
-      const why = r.reason === 'nameTaken' ? `“${r.name}” is now used by ${setId} case ${r.caseId}` : r.reason
+      const why = r.reason === 'nameTaken'
+        ? `“${r.name}” is now used by ${setId} case ${r.caseId}`
+        : r.reason === 'shortFormClash' ? `“${r.clash.address}” would also be an address of ${setId} case ${r.clash.caseId}` : r.reason
       console.log(`skip   ${page}: can't restore ${target} (${why}); check its history by hand`)
       continue
     }
@@ -129,7 +131,9 @@ for (const { set_page_id: setPageId, set_id: setId } of setPages) {
       editor: { ipHash: null, prefixHash: null }
     })
     if (!r.ok) {
-      const why = r.reason === 'nameTaken' ? `“${r.name}” is now used by set ${r.setId}` : r.reason
+      const why = r.reason === 'nameTaken'
+        ? `“${r.name}” is now used by set ${r.setId}`
+        : r.reason === 'shortFormClash' ? `${setId} case ${r.clash.caseIds[0]}’s short form “${r.clash.address}” would clash with case ${r.clash.caseIds[1]}` : r.reason
       console.log(`skip   ${page}: can't restore ${target} (${why}); check its history by hand`)
       continue
     }
