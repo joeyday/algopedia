@@ -1,17 +1,15 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { randomBytes } from 'node:crypto'
 import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { analyze } from '../src/lib/analyzer'
 import { enumerateCases } from '../src/lib/analyzer/cases'
 import { parseQuery } from '../src/lib/search-query'
-import { connect } from '../src/lib/server/pg'
 import { createAlg, saveRevision } from '../src/lib/server/algs'
 import { saveCaseRevision } from '../src/lib/server/case-pages'
 import { saveSetRevision } from '../src/lib/server/set-pages'
 import { saveMethodRevision } from '../src/lib/server/methods'
 import { directTarget, search } from '../src/lib/server/search'
 import { existingCases } from '../src/lib/server/cases'
+import { createTestDb, type TestDb } from './test-db'
 
 describe('reading a query', () => {
   it('leaves the words to Postgres, as typed', () => {
@@ -69,11 +67,8 @@ describe('reading a query', () => {
 })
 
 // The search itself needs Postgres, so those tests run only when
-// SEARCH_TEST_DATABASE_URL names a database to build a throwaway schema in (the
-// migrations applied afresh, then the schema dropped); a plain `npm test` never
-// touches a shared database. Every connection of the suite has its search_path
-// pinned to that schema, so even after a reconnect nothing reaches real tables.
-// Schemas left by a crashed run are dropped, once they're an hour old, by the next.
+// SEARCH_TEST_DATABASE_URL names a database to build a throwaway schema in (see
+// ./test-db); a plain `npm test` never touches a shared database.
 const url = process.env.SEARCH_TEST_DATABASE_URL
 const NOBODY = { ipHash: null, prefixHash: null }
 
@@ -81,8 +76,8 @@ const NOBODY = { ipHash: null, prefixHash: null }
 const caseIds = (setId: 'PLL' | 'OLL' | 'COLL' | 'ZBLL'): string[] => (enumerateCases(setId)?.cases ?? []).map((c) => c.id)
 
 describe.skipIf(url === undefined)('search', () => {
-  const stamp = Date.now()
-  const schema = `test_search_${stamp}_${randomBytes(3).toString('hex')}`
+  let db: TestDb
+  let schema: string
   const [P1 = '', P2 = '', P3 = '', , , P6 = ''] = caseIds('PLL')
   const [O1 = ''] = caseIds('OLL')
   const [C1 = '', C2 = ''] = caseIds('COLL')
@@ -114,23 +109,13 @@ describe.skipIf(url === undefined)('search', () => {
 
   beforeAll(async () => {
     if (url === undefined) return
-    admin = connect(url, { max: 1 })
-    // Leftovers of crashed runs: only this suite's schemas, and only old ones.
-    const old = await admin<Array<{ schema_name: string }>>`select schema_name from information_schema.schemata where schema_name like 'test\_search\_%'`
-    for (const { schema_name: name } of old) {
-      if (Number(name.split('_')[2]) < stamp - 3_600_000) await admin.unsafe(`drop schema "${name}" cascade`)
-    }
-    await admin.unsafe(`create schema ${schema}`)
-    sql = connect(url, { max: 1, searchPath: `${schema},public` })
-    const dir = new URL('../db/migrations/', import.meta.url)
-    for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) await sql.unsafe(readFileSync(new URL(f, dir), 'utf8'))
+    db = await createTestDb(url, 'search')
+    ;({ schema, sql, admin } = db)
   }, 120_000)
 
   afterAll(async () => {
     if (url === undefined) return
-    await sql.end()
-    await admin.unsafe(`drop schema if exists ${schema} cascade`)
-    await admin.end()
+    await db.drop()
   }, 60_000)
 
   it('keeps every connection in its own schema, even after a reconnect', async () => {
