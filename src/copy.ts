@@ -317,6 +317,10 @@ export const writeErrors = {
   setShortFormTaken: (address: string, caseLabel: string, caseUrl: string, otherLabel: string, otherUrl: string) =>
     `PLACEHOLDER: these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which <a href="${otherUrl}">${otherLabel}</a> is already called.`,
   // PLACEHOLDER: Joey to word this
+  /** HTML. A change of set names that would hand a short form's address from one case to another. */
+  setShortFormMoved: (address: string, caseLabel: string, caseUrl: string, otherLabel: string, otherUrl: string) =>
+    `PLACEHOLDER: these set names would move the address “${address}” from <a href="${otherUrl}">${otherLabel}</a> to <a href="${caseUrl}">${caseLabel}</a>.`,
+  // PLACEHOLDER: Joey to word this
   /** HTML. A set name that would give a case a short form that is another case's id. */
   setShortFormIsId: (address: string, caseLabel: string, caseUrl: string, otherId: string) =>
     `PLACEHOLDER: these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which is the id of another case (${otherId}), and an id always opens its own case.`,

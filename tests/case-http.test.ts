@@ -6,9 +6,13 @@ import { rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { analyze } from '../src/lib/analyzer'
+import { casePath } from '../src/lib/alg-url'
+import { routable } from '../src/lib/case-urls'
 import { createAlg } from '../src/lib/server/algs'
+import { setCaseUrlNames } from '../src/lib/server/case-pages'
+import { startSubmit } from '../src/lib/ui/submit-client'
 import { createTestDb, type TestDb } from './test-db'
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
@@ -102,6 +106,9 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   const caseLinks = (html: string, ...forms: string[]): string[] =>
     [...new Set(hrefs(html).map((h) => h.split('?')[0] ?? '').filter((h) => forms.some((f) => h === `/set/OLL/${f}`)))]
 
+  /** Every URL segment that opens the Sune case as these tests name it. */
+  const everyForm = (): string[] => ['27', 'OLL_27', 'Sune', 'sune', 'oll_27', sune.caseId]
+
   it('lands a save on the canonical URL, which every form of the URL names', async () => {
     await saveSet('OLL', ['Orientation'])
     expect(await saveCase(sune.caseId, 'OLL 27', ['Sune', 'Orientation fishy'])).toBe('/set/OLL/27')
@@ -121,10 +128,10 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     await saveSet('OLL')
     await saveCase(sune.caseId, 'OLL 27', ['Sune'], 'zamboni')
     await saveCase(sune.caseId, 'OLL 27', ['Sune'], 'zamboni again')
-    const forms = ['27', 'OLL_27', sune.caseId]
+    const forms = everyForm()
     const slug = encodeURIComponent(SUNE)
     const pages = [
-      '/set/OLL', `/alg/${sune.canonical.replaceAll(' ', '_').replaceAll('′', "'")}`, `/submit?alg=${slug}`,
+      '/set/OLL', algPagePath(), `/submit?alg=${slug}`,
       '/search?q=zamboni', '/recent-changes', '/set/OLL/Sune?action=history', `/set/OLL/${sune.caseId}?diff=${(await revisions(sune.caseId)).at(-1) ?? 0}`
     ]
     for (const path of pages) {
@@ -133,6 +140,92 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       expect(caseLinks(r.html, ...forms), path).toEqual(['/set/OLL/27'])
     }
     expect(await get('/search?q=OLL+27')).toMatchObject({ status: 302, location: '/set/OLL/27' })
+  })
+
+  /** An attribute's value or a URL as the page's HTML spells it, unescaped. */
+  const unescapeHtml = (s: string): string => s.replaceAll('&quot;', '"').replaceAll('&#34;', '"').replaceAll('&#39;', "'").replaceAll('&#38;', '&').replaceAll('&amp;', '&')
+  const algPagePath = (): string => `/alg/${sune.canonical.replaceAll(' ', '_').replaceAll('′', "'")}`
+
+  it('links the canonical URL from the page of an alg nobody has submitted', async () => {
+    await saveSet('OLL')
+    await saveCase(sune.caseId, 'OLL 27', ['Sune'])
+    const r = await get(algPagePath())
+    expect(r.status).toBe(200)
+    expect(caseLinks(r.html, ...everyForm())).toEqual(['/set/OLL/27'])
+  })
+
+  it('links the canonical URL in what the submit page shows as an alg is typed', async () => {
+    await saveSet('OLL')
+    await saveCase(sune.caseId, 'OLL 27', ['Sune'])
+    const served = (await get('/submit')).html
+    const data = (name: string): string => unescapeHtml(new RegExp(`data-${name}="([^"]*)"`).exec(served)?.[1] ?? '')
+    let typed: () => void = () => {}
+    const input = { value: '', form: null, addEventListener: (_: string, listener: () => void) => { typed = listener } }
+    const out = { innerHTML: '', dataset: { setNames: data('set-names'), caseNames: data('case-names'), caseUrls: data('case-urls') } }
+    const elements: Record<string, object> = { '#alg': input, '#analysis': out, '#actions': { innerHTML: '', hidden: true } }
+    vi.stubGlobal('location', new URL(`${origin}/submit`))
+    vi.stubGlobal('history', { replaceState: () => {} })
+    try {
+      startSubmit({ querySelector: (selector: string) => elements[selector] ?? null } as unknown as Document)
+      input.value = SUNE
+      typed()
+      await vi.waitFor(() => { expect(out.innerHTML).toContain('class="sets"') }, { timeout: 10_000 })
+      expect(caseLinks(out.innerHTML, ...everyForm())).toEqual(['/set/OLL/27'])
+      input.value = '' // drops the pending question to the server
+      typed()
+      await vi.waitFor(() => { expect(out.innerHTML).not.toContain('class="sets"') })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('links a case\'s card on the set page to the canonical URL, heading and diagram both', async () => {
+    await saveSet('OLL')
+    await saveCase(sune.caseId, 'OLL 27', ['Sune'])
+    const { html } = await get('/set/OLL')
+    const card = /<h3[^>]*><a href="([^"]*)"[^>]*>OLL 27<\/a><\/h3>\s*<a class="diagram" href="([^"]*)"/.exec(html)
+    expect(card?.slice(1)).toEqual(['/set/OLL/27', '/set/OLL/27'])
+  })
+
+  // Names whose URLs Astro treats specially, each tried as a full name and after the set's name.
+  const AWKWARD = [
+    '.html', '.html.html', '.html.html.html', '.html.html.html.html', 'x.html', 'index.html', 'index.html.html', '.index.html', '.HTML', '.htm', '..html',
+    '%2Ehtml', '%2ehtml', '%252Ehtml', '.%68tml', '%2Ehtml.html', '%2e', '%2E%2E', '%2F', 'a%2Fb', 'a\\b', '\\', '%5C', '%', '100%', '%zz', '%FF', '%C3%A9',
+    '%20', '?', '#', '%23', '&', '+', ';', 'é', '404.html', 'favicon.ico', `%${'25'.repeat(8)}41`, `%${'25'.repeat(15)}41`
+  ]
+
+  it('routes exactly the names it calls routable, and every canonical URL back to its case', async () => {
+    const [page] = await db.sql<Array<{ id: number }>>`insert into set_pages (set_id) values ('OLL') returning id`
+    await db.sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, 'OLL', '{}', '', '', 'edit')`
+    const showsCase = (html: string): boolean => new RegExp(`<code[^>]*>${other}</code>`).test(html)
+    const opens = async (path: string): Promise<boolean> => {
+      const r = await get(path)
+      const named = /<link rel="canonical" href="([^"]*)"/.exec(r.html)?.[1]
+      return r.status === 200 && showsCase(r.html) && named !== undefined
+    }
+    for (const awkward of AWKWARD) {
+      for (const name of [awkward, `OLL ${awkward}`]) {
+        await db.sql`truncate case_pages cascade`
+        await db.sql`delete from revisions where case_page_id is not null`
+        // Written straight to the database, so that names the site refuses are tried too.
+        const [casePage] = await db.sql<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values ('OLL', ${other}) returning id`
+        await db.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${casePage?.id ?? 0}, ${name}, '{}', '', '', 'edit')`
+        expect(await opens(casePath('OLL', other, '', name)), `full name ${name}`).toBe(routable(name))
+        if (!routable(name)) continue
+        const canonicalUrl = casePath('OLL', other, '', (await setCaseUrlNames(db.sql, 'OLL')).get(other))
+        const r = await get(canonicalUrl)
+        expect(r.status, canonicalUrl).toBe(200)
+        expect(unescapeHtml(canonical(r.html) ?? ''), name).toBe(canonicalUrl)
+        expect(showsCase(r.html), name).toBe(true)
+      }
+    }
+  }, 60_000)
+
+  it('saves a name with an encoded ".html" after the set\'s name at a URL that works', async () => {
+    await saveSet('OLL')
+    const location = await saveCase(other, 'OLL %2Ehtml')
+    expect(location).toBe('/set/OLL/OLL_%252Ehtml')
+    expect((await get(location ?? '')).status).toBe(200)
   })
 
   const createAlgFor = async (text: string): Promise<void> => {

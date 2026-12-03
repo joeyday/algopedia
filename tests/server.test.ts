@@ -7,7 +7,7 @@ import {
   allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodRoute, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
 import {
-  caseKey, caseNameProblem, caseRoute, caseUrlNames, decodeSegment, findCaseByName, parseCaseAliases, pastClaims, setShortFormClash,
+  caseKey, caseNameProblem, caseRoute, caseUrlNames, decodeSegment, findCaseByName, parseCaseAliases, pastClaims, routable, setShortFormClash,
   shortFormClash, shortForms
 } from '../src/lib/case-urls'
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from '../src/lib/case-names'
@@ -315,6 +315,27 @@ describe('case short forms', () => {
     expect(clash(n('OLL 2', ['New']), n('OLL 2'))).toBeUndefined()
     expect(clash(n('OLL 2', ['OLL 1']), n('OLL 2'))).toMatchObject({ address: '1' })
   })
+  it('refuses set names that change the kind of a claim on a shared address', () => {
+    const cases: Array<[string, Names]> = [['a', n('New 9', ['Old 9'])], ['b', n('Static 9')]]
+    expect(setShortFormClash(cases, ['Static', 'Old'], ['Static', 'New'])).toEqual({ kind: 'short', address: '9', caseIds: ['a', 'b'] })
+    expect(setShortFormClash(cases, ['Static', 'Old'], ['Static', 'Old', 'Other'])).toBeUndefined()
+  })
+  it('breaks a tie between claims let go of at once as the URL was decided while they stood', () => {
+    const rev = (id: number, name: string | null, aliases: string[] = []): { id: number } & Names => ({ id, ...n(name, aliases) })
+    const sets = [rev(3, 'Old', ['Other']), rev(4, 'Fresh')]
+    const first = (cases: Array<{ caseId: string, id: number } & Names>): string | undefined =>
+      pastClaims(cases, sets).find((p) => p.name === '9')?.caseId
+    expect(first([{ caseId: 'a', ...rev(1, 'Alpha', ['Old 9']) }, { caseId: 'b', ...rev(2, 'Other 9') }])).toBe('b') // a name's short form over an alias's
+    expect(first([{ caseId: 'a', ...rev(1, 'Old 9') }, { caseId: 'b', ...rev(2, 'Other 9') }])).toBe('a') // equals: the case listed first
+    expect(first([{ caseId: 'a', ...rev(1, 'A', ['Old 9']) }, { caseId: 'b', ...rev(2, 'B', ['Other 9']) }])).toBe('a')
+  })
+  it('judges whether a name\'s URL can be routed by what the router is given', () => {
+    for (const name of ['.html', '.html.html', '%2Ehtml', '.%68tml', '%252Ehtml', '.', '..', `%${'25'.repeat(15)}41`]) expect(routable(name), name).toBe(false)
+    for (const name of ['.html.html.html', 'x.html', 'index.html', '.HTML', 'OLL .html', 'OLL %2Ehtml', '%', '100%', '%zz', '%2e']) expect(routable(name), name).toBe(true)
+    expect(shortForms('OLL %2Ehtml', set)).toEqual([])
+    expect(caseNameProblem(n('.html.html.html'))).toBeUndefined()
+    expect(caseNameProblem(n('%2Ehtml'))).toEqual({ kind: 'badPath', name: '%2Ehtml' })
+  })
   it('lets a claim of a new kind on an address it already had be refused', () => {
     const others: Array<[string, Names]> = [['a', n('Orient 72')]]
     const clash = (mine: Names, previous: Names): unknown => shortFormClash(mine, previous, others, ['OLL', 'Orient'])
@@ -328,9 +349,11 @@ describe('case short forms', () => {
     expect(setShortFormClash(cases, ['OLL'], ['OLL', 'Orient'])).toEqual({ kind: 'short', address: '1', caseIds: ['b', 'a'] })
     expect(setShortFormClash(cases, [], ['orient', 'oll'])?.address).toBe('1')
     expect(setShortFormClash(cases.slice(2), [], ['OLL', 'Orient'])).toBeUndefined() // one case, both ways
-    // Already clashing, or only removing names: nothing new.
+    // Already clashing, with every address staying put: nothing new.
     expect(setShortFormClash(cases, ['OLL', 'Orient'], ['OLL', 'Orient', 'Other'])).toBeUndefined()
-    expect(setShortFormClash(cases, ['OLL', 'Orient'], ['Orient'])).toBeUndefined()
+    expect(setShortFormClash(cases, ['OLL', 'Orient'], [])).toBeUndefined()
+    // Dropping a name can hand an address from one case to another that shared it.
+    expect(setShortFormClash(cases, ['OLL', 'Orient'], ['Orient'])).toEqual({ kind: 'moved', address: '1', caseIds: ['b', 'a'] })
     // A third case joining an old clash is new.
     expect(setShortFormClash([...cases, ['d', n('Ori 1')]], ['OLL', 'Orient'], ['OLL', 'Orient', 'Ori'])?.caseIds[0]).toBe('d')
     expect(setShortFormClash([['a', n('OLL 1')], ['b', n('1')]], [], ['OLL'])).toEqual({ kind: 'name', address: '1', caseIds: ['a', 'b'] })

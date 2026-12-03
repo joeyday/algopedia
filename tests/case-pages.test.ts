@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { enumerateCases } from '../src/lib/analyzer/cases'
 import { findCase, latestCaseRevision, findCasePage, saveCaseRevision, setCaseUrlNames, type SaveCaseResult } from '../src/lib/server/case-pages'
 import { findSetPage, latestSetRevision, saveSetRevision, type SaveSetResult } from '../src/lib/server/set-pages'
+import { connect } from '../src/lib/server/pg'
 import { createTestDb, type TestDb } from './test-db'
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
@@ -101,7 +102,10 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
     await saveSet('OLL')
     expect(await trySet('OLL', ['Orient'])).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'short', address: '1', caseIds: [B, A] } })
     expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'shortFormClash' })
-    await saveSet('Orient') // swapping one for the other is fine
+    // Swapping one for the other in one save would hand /1 straight to the other case; in two, nothing holds it between.
+    expect(await trySet('Orient')).toMatchObject({ ok: false, clash: { kind: 'moved', address: '1', caseIds: [B, A] } })
+    await saveSet(null)
+    await saveSet('Orient')
     expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'shortFormClash' })
   })
 
@@ -171,4 +175,69 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
     const [at] = await sql<Array<{ s: string }>>`select n.nspname as s from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'unaccent'`
     expect(at?.s).not.toMatch(/^test_/)
   })
+
+  it('breaks a tie between claims let go of at once as the URL was decided while they stood', async () => {
+    await saveCase(A, 'Alpha', ['Old 9'])
+    await saveCase(B, 'Other 9')
+    await forceSet('Old', ['Other'])
+    expect(await findCase(sql, 'OLL', '9')).toMatchObject({ kind: 'short', caseId: B })
+    await saveSet('Fresh')
+    expect(await findCase(sql, 'OLL', '9')).toEqual({ kind: 'renamed', caseId: B, via: '9' })
+  })
+
+  it('refuses set names that would move a live address to another case', async () => {
+    await saveCase(A, 'New 9', ['Old 9'])
+    await saveCase(B, 'Static 9')
+    await forceSet('Static', ['Old'])
+    expect(await findCase(sql, 'OLL', '9')).toMatchObject({ caseId: B })
+    expect(await trySet('Static', ['New'])).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'short', address: '9', caseIds: [A, B] } })
+    expect(await trySet('Old')).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'moved', address: '9', caseIds: [A, B] } })
+    expect(await findCase(sql, 'OLL', '9')).toMatchObject({ caseId: B })
+  })
+
+  // Both writers are held at their insert, after their checks, so the two always overlap.
+  it.each(['case', 'set'] as const)('commits only one of an overlapping case and set save that would clash, the %s first', async (first) => {
+    if (url === undefined) return
+    await saveCase(B, '8')
+    const writers = [connect(url, { max: 1, searchPath: `${db.schema},public` }), connect(url, { max: 1, searchPath: `${db.schema},public` })] as const
+    try {
+      const pids = await Promise.all(writers.map(async (w) => (await w<Array<{ pid: number }>>`select pg_backend_pid() as pid`)[0]?.pid ?? 0))
+      const waiting = async (): Promise<number> =>
+        (await sql<Array<{ n: number }>>`select count(*)::int as n from pg_stat_activity where pid = any(${pids}::int[]) and wait_event_type = 'Lock'`)[0]?.n ?? 0
+      const common = { baseRevisionId: 0, summary: '', kind: 'edit' as const, editor: NOBODY }
+      const saves = {
+        case: async () => await saveCaseRevision(writers[0], { ...common, setId: 'OLL', caseId: A, record: { name: 'Old 8', aliases: [], body: '' } }),
+        set: async () => await saveSetRevision(writers[1], { ...common, setId: 'OLL', record: { name: 'Old', aliases: [], body: '' } })
+      }
+      const running: Array<Promise<SaveCaseResult | SaveSetResult>> = []
+      await db.admin.begin(async (barrier) => {
+        await barrier`lock table ${barrier(db.schema)}.revisions in share mode`
+        for (const [i, who] of (first === 'case' ? ['case', 'set'] as const : ['set', 'case'] as const).entries()) {
+          running.push(saves[who]())
+          await expect.poll(waiting, { timeout: 10_000 }).toBe(i + 1)
+        }
+      })
+      const results = await Promise.all(running)
+      expect(results.map((r) => r.ok)).toEqual([true, false])
+      expect(results[1]).toMatchObject({ reason: 'shortFormClash' })
+    } finally {
+      await Promise.all(writers.map(async (w) => { await w.end() }))
+    }
+  }, 30_000)
+
+  it('cleans up only schemas it made itself', async () => {
+    if (url === undefined) return
+    const stale = 'test_cases_1000000000000_abcdef'
+    const others = ['test_cases_2026_snapshot', 'test_cases_1000000000000_abcdef_copy']
+    const exists = async (): Promise<string[]> => (await db.admin<Array<{ s: string }>>`
+      select schema_name as s from information_schema.schemata where schema_name = any(${[stale, ...others]}::text[])`).map((r) => r.s).sort()
+    try {
+      for (const name of [stale, ...others]) await db.admin`create schema if not exists ${db.admin(name)}`
+      const next = await createTestDb(url, 'cases')
+      await next.drop()
+      expect(await exists()).toEqual([...others].sort())
+    } finally {
+      for (const name of [stale, ...others]) await db.admin`drop schema if exists ${db.admin(name)} cascade`
+    }
+  }, 60_000)
 })

@@ -85,7 +85,7 @@ export async function findCase (sql: Sql, setId: string, name: string): Promise<
   if (now === undefined) {
     const caseRevisions = await sql<Array<NamedRevision & { caseId: string }>>`
       select c.case_id as "caseId", r.id, r.name, r.aliases
-      from case_pages c join revisions r on r.case_page_id = c.id where c.set_id = ${setId} order by r.id`
+      from case_pages c join revisions r on r.case_page_id = c.id where c.set_id = ${setId} order by c.id, r.id`
     const setRevisions = await sql<NamedRevision[]>`
       select r.id, r.name, r.aliases
       from set_pages s join revisions r on r.set_page_id = s.id where s.set_id = ${setId} order by r.id`

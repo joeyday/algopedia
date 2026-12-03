@@ -11,7 +11,7 @@ import { currentMethods } from '../../../lib/server/methods'
 import { sql } from '../../../lib/server/db'
 import { algsInSet } from '../../../lib/server/sets'
 import { caseCards } from '../../../lib/server/cases'
-import { caseRecords, setCaseUrlNames } from '../../../lib/server/case-pages'
+import { caseNaming, caseRecords, setCaseUrlNames } from '../../../lib/server/case-pages'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
   findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
@@ -39,12 +39,6 @@ let errorHtml: string | undefined // only for messages built from escaped commun
 let draft: { record: SetRecord, summary: string, base: number } | undefined
 let conflict = false // someone else saved while this person was editing
 
-/** The escaped name of one of the set's cases and its canonical URL, for an error message that links to it. */
-async function caseLink (caseId: string): Promise<[label: string, url: string]> {
-  const name = (await caseRecords(sql, set.id)).get(caseId)?.name
-  return [escapeHtml(name ?? caseId), casePath(set.id, caseId, '', (await setCaseUrlNames(sql, set.id)).get(caseId))]
-}
-
 /** The message for a refused save or restore. */
 async function refusalMessage (r: Exclude<SaveSetResult, { ok: true }>, restoring: boolean): Promise<void> {
   if (r.reason === 'nameTaken') {
@@ -53,10 +47,16 @@ async function refusalMessage (r: Exclude<SaveSetResult, { ok: true }>, restorin
   } else if (r.reason === 'shortFormClash') {
     const { kind, address, caseIds: [first, second] } = r.clash
     const shown = escapeHtml(address)
-    if (kind === 'id') errorHtml = writeErrors.setShortFormIsId(shown, ...await caseLink(first), escapeHtml(second))
+    const { names, urlNames } = await caseNaming(sql, [set.id])
+    /** The escaped name of one of the set's cases and its canonical URL. */
+    const link = (caseId: string): [label: string, url: string] => {
+      const key = `${set.id}/${caseId}`
+      return [escapeHtml(names.get(key) ?? caseId), casePath(set.id, caseId, '', urlNames.get(key))]
+    }
+    if (kind === 'id') errorHtml = writeErrors.setShortFormIsId(shown, ...link(first), escapeHtml(second))
     else {
-      const message = kind === 'name' ? writeErrors.setShortFormTaken : writeErrors.setShortFormClash
-      errorHtml = message(shown, ...await caseLink(first), ...await caseLink(second))
+      const message = { name: writeErrors.setShortFormTaken, short: writeErrors.setShortFormClash, moved: writeErrors.setShortFormMoved }[kind]
+      errorHtml = message(shown, ...link(first), ...link(second))
     }
   } else if (r.reason === 'conflict') {
     error = restoring ? writeErrors.historyConflict : writeErrors.editConflict
