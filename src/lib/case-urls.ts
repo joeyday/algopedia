@@ -265,16 +265,18 @@ function shortFormHolders (
 /**
  * What a set's new names would do to a short form: make one case's collide with
  * another's id ('id'), name or alias ('name') or short form ('short'), with
- * `caseIds` the case with the new claim, then the other; or hand an address
- * from one case to another ('moved'), `caseIds` the new owner, then the old.
+ * `caseIds` the case with the new claim, then the other; or change which of the
+ * cases sharing an address it opens ('moved'), `caseIds` the new one, then the
+ * old.
  */
 export interface SetShortFormClash { kind: 'id' | 'name' | 'short' | 'moved', address: string, caseIds: [string, string] }
 
 /**
  * The first such change that the set's names going from `before` to `after`
  * would bring about. As for a case save, a claim already made on an address in
- * the same way is let be, so a clash left from before doesn't count. Whatever
- * the claims, no address may pass straight from one case to another. `caseIds` are the set's case ids.
+ * the same way is let be, so a clash left from before doesn't count unless the
+ * address would open another of the cases in it. An address may pass from a case
+ * to one that never shared it, as when the set swaps one name for another. `caseIds` are the set's case ids.
  */
 export function setShortFormClash (
   records: Iterable<[caseId: string, record: Names]>,
@@ -298,7 +300,7 @@ export function setShortFormClash (
       if (sharing !== undefined) return clash('short', sharing.caseId)
     }
   }
-  // Dropping names can hand an address on too: to a case that already shared it, or one the new names give it to.
+  // Dropping names alone can change which of the cases sharing an address it opens.
   const was = currentIndex(all, before)
   const now = currentIndex(all, after)
   for (const [key, claims] of old) {
@@ -306,7 +308,7 @@ export function setShortFormClash (
     if (ids.has(key)) continue
     const from = was.get(key)?.caseId
     const to = now.get(key)?.caseId
-    if (from !== undefined && to !== undefined && from !== to) return { kind: 'moved', address: claims[0]?.address ?? key, caseIds: [to, from] }
+    if (from !== undefined && to !== undefined && from !== to && claims.some((c) => c.caseId === to)) return { kind: 'moved', address: claims[0]?.address ?? key, caseIds: [to, from] }
   }
   return undefined
 }

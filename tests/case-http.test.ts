@@ -279,6 +279,17 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(await revisions('OLL')).toEqual([])
   })
 
+  it('serves a short form to the case a set\'s new name gives it, straight after a swap', async () => {
+    await saveSet('OLL')
+    await saveCase(other, 'OLL 1')
+    await saveCase(third, 'Orient 1')
+    await saveSet('Orient')
+    const r = await get('/set/OLL/1')
+    expect(r.status).toBe(200)
+    expect(canonical(r.html)).toBe('/set/OLL/1')
+    expect(r.html).toMatch(/<h1[^>]*>Orient 1<\/h1>/)
+  })
+
   it('loads an alias that reads like the canonical short form in place', async () => {
     await saveSet('OLL')
     await saveCase(other, 'OLL Big Fish', ['big fish'])

@@ -315,6 +315,10 @@ describe('case short forms', () => {
     expect(clash(n('OLL 2', ['New']), n('OLL 2'))).toBeUndefined()
     expect(clash(n('OLL 2', ['OLL 1']), n('OLL 2'))).toMatchObject({ address: '1' })
   })
+  it('lets a set swap pass an address to a case that never shared it', () => {
+    const cases: Array<[string, Names]> = [['a', n('OLL 1')], ['b', n('Orient 1')]]
+    expect(setShortFormClash(cases, ['OLL'], ['Orient'])).toBeUndefined()
+  })
   it('refuses set names that change the kind of a claim on a shared address', () => {
     const cases: Array<[string, Names]> = [['a', n('New 9', ['Old 9'])], ['b', n('Static 9')]]
     expect(setShortFormClash(cases, ['Static', 'Old'], ['Static', 'New'])).toEqual({ kind: 'short', address: '9', caseIds: ['a', 'b'] })
@@ -352,7 +356,7 @@ describe('case short forms', () => {
     // Already clashing, with every address staying put: nothing new.
     expect(setShortFormClash(cases, ['OLL', 'Orient'], ['OLL', 'Orient', 'Other'])).toBeUndefined()
     expect(setShortFormClash(cases, ['OLL', 'Orient'], [])).toBeUndefined()
-    // Dropping a name can hand an address from one case to another that shared it.
+    // Dropping a name can change which of the cases sharing an address it opens.
     expect(setShortFormClash(cases, ['OLL', 'Orient'], ['Orient'])).toEqual({ kind: 'moved', address: '1', caseIds: ['b', 'a'] })
     // A third case joining an old clash is new.
     expect(setShortFormClash([...cases, ['d', n('Ori 1')]], ['OLL', 'Orient'], ['OLL', 'Orient', 'Ori'])?.caseIds[0]).toBe('d')

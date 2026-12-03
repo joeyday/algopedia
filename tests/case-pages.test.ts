@@ -102,10 +102,7 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
     await saveSet('OLL')
     expect(await trySet('OLL', ['Orient'])).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'short', address: '1', caseIds: [B, A] } })
     expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'shortFormClash' })
-    // Swapping one for the other in one save would hand /1 straight to the other case; in two, nothing holds it between.
-    expect(await trySet('Orient')).toMatchObject({ ok: false, clash: { kind: 'moved', address: '1', caseIds: [B, A] } })
-    await saveSet(null)
-    await saveSet('Orient')
+    await saveSet('Orient') // swapping one for the other is fine
     expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'shortFormClash' })
   })
 
@@ -183,6 +180,17 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
     expect(await findCase(sql, 'OLL', '9')).toMatchObject({ kind: 'short', caseId: B })
     await saveSet('Fresh')
     expect(await findCase(sql, 'OLL', '9')).toEqual({ kind: 'renamed', caseId: B, via: '9' })
+  })
+
+  it('lets one set save swap names, passing a short form to a case that never shared it', async () => {
+    await saveCase(A, 'OLL 1')
+    await saveCase(B, 'Orient 1')
+    await saveSet('OLL')
+    expect(await findCase(sql, 'OLL', '1')).toMatchObject({ kind: 'short', caseId: A })
+    await saveSet('Orient')
+    // A live short form beats the case that used to have it.
+    expect(await findCase(sql, 'OLL', '1')).toEqual({ kind: 'short', caseId: B, via: 'Orient 1' })
+    expect(await setCaseUrlNames(sql, 'OLL')).toEqual(new Map([[A, 'OLL 1'], [B, '1']]))
   })
 
   it('refuses set names that would move a live address to another case', async () => {
