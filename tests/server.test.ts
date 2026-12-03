@@ -6,7 +6,10 @@ import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash, s
 import {
   allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodRoute, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
 } from '../src/lib/method-names'
-import { caseKey, caseNameProblem, decodeSegment, findCaseByName, parseCaseAliases } from '../src/lib/case-urls'
+import {
+  caseKey, caseNameProblem, caseRoute, caseUrlNames, decodeSegment, findCaseByName, parseCaseAliases, pastShortForms, setShortFormClash,
+  shortFormClash, shortForms
+} from '../src/lib/case-urls'
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from '../src/lib/case-names'
 
 describe('IP hashing', () => {
@@ -164,6 +167,133 @@ describe('case name URLs', () => {
     }
     expect(caseNameProblem({ name: 'T-perm', aliases: ['F2L.', '.5'] })).toBeUndefined()
     expect(caseNameProblem({ name: null, aliases: ['A'] })).toEqual({ kind: 'aliasesWithoutName' })
+  })
+})
+
+describe('case short forms', () => {
+  type Names = { name: string | null, aliases: string[] }
+  const set = ['OLL', 'Orientation of the Last Layer']
+  const n = (name: string | null, aliases: string[] = []): Names => ({ name, aliases })
+  const records: Array<[string, Names]> = [
+    ['abc', n('OLL 1')],
+    ['def', n('Sune', ['OLL 27', 'Orientation of the Last Layer 27b'])],
+    ['ghi', n('T-perm', ['OLL', 'OLL1', 'OLL-1'])],
+    ['jkl', n(null)]
+  ]
+  const find = (name: string): ReturnType<typeof findCaseByName> => findCaseByName(name, records, [], set)
+
+  it('drops one of the set\'s names and a space, compared as case names are', () => {
+    expect(shortForms('OLL 1', set)).toEqual(['1'])
+    expect(shortForms('oll_1', set)).toEqual(['1'])
+    expect(shortForms('  Oll   Big Fish ', set)).toEqual(['Big Fish'])
+    expect(shortForms('Orientation_of the LAST layer 1', set)).toEqual(['1'])
+    expect(shortForms('OLL__1', set)).toEqual(['1'])
+    expect(shortForms('Permute 1', ['permute'])).toEqual(['1'])
+  })
+  it('has none for a name without the prefix and a space, or with nothing usable after it', () => {
+    for (const name of ['OLL', 'OLL1', 'OLL-1', 'OLLCP 1', 'PLL 1', '1 OLL', 'OLL .', 'OLL ..', 'OLL _']) expect(shortForms(name, set), name).toEqual([])
+    expect(shortForms('OLL 1', [])).toEqual([]) // a set with no name or alias: its id doesn't count
+  })
+  it('puts the longest matching prefix first', () => {
+    expect(shortForms('Last layer 4', ['Last', 'Last layer'])).toEqual(['4', 'layer 4'])
+  })
+  it('puts a case at its canonical name\'s short form, else its name, and leaves unnamed ones out', () => {
+    const urls = caseUrlNames(records, set)
+    expect(urls.get('abc')).toBe('1')
+    expect(urls.get('def')).toBe('Sune') // only the aliases have short forms
+    expect(urls.get('ghi')).toBe('T-perm')
+    expect(urls.has('jkl')).toBe(false)
+    expect(casePath('OLL', 'abc', '', urls.get('abc'))).toBe('/set/OLL/1')
+    expect(casePath('OLL', 'jkl', 'action=edit', urls.get('jkl'))).toBe('/set/OLL/jkl?action=edit')
+    expect(casePath('OLL', 'x', '', caseUrlNames([['x', n('OLL Big Fish')]], set).get('x'))).toBe('/set/OLL/Big_Fish')
+  })
+  it('passes over a short form that would open another case', () => {
+    expect(caseUrlNames([['a', n('OLL 1')], ['b', n('1')]], set)).toEqual(new Map([['a', 'OLL 1'], ['b', '1']]))
+    expect(caseUrlNames([['a', n('OLL 1')], ['b', n('Two', ['1'])]], set).get('a')).toBe('OLL 1')
+    expect(caseUrlNames([['a', n('OLL Xyz')]], set, ['a', 'xyz']).get('a')).toBe('OLL Xyz')
+    expect(caseUrlNames([['a', n('OLL a')]], set, ['a']).get('a')).toBe('a') // its own id
+    // Two cases sharing a short form, which only old data can: one gets it, the other keeps its name.
+    expect(caseUrlNames([['a', n('OLL 1')], ['b', n('Orientation of the Last Layer 1')]], set))
+      .toEqual(new Map([['a', '1'], ['b', 'Orientation of the Last Layer 1']]))
+    // A name's short form beats an alias's.
+    expect(caseUrlNames([['a', n('Z', ['OLL 1'])], ['b', n('Orientation of the Last Layer 1')]], set).get('b')).toBe('1')
+  })
+  it('finds a case by its full name, alias or any short form, an underscore counting as a space', () => {
+    expect(find('1')).toEqual({ kind: 'short', caseId: 'abc', via: 'OLL 1' })
+    expect(find('oll_1')).toEqual({ kind: 'current', caseId: 'abc' })
+    expect(find('27')).toEqual({ kind: 'short', caseId: 'def', via: 'OLL 27' })
+    expect(find('27B')).toEqual({ kind: 'short', caseId: 'def', via: 'Orientation of the Last Layer 27b' })
+    expect(find('OLL 27')).toEqual({ kind: 'alias', caseId: 'def', via: 'OLL 27' })
+    expect(find('2')).toBeUndefined()
+    expect(findCaseByName('1', records)).toBeUndefined()
+  })
+  it('lets a full name or alias beat another case\'s short form', () => {
+    const clash: Array<[string, Names]> = [['a', n('OLL 1', ['OLL 2'])], ['b', n('1')], ['c', n('Three', ['2'])]]
+    expect(findCaseByName('1', clash, [], set)).toEqual({ kind: 'current', caseId: 'b' })
+    expect(findCaseByName('2', clash, [], set)).toEqual({ kind: 'alias', caseId: 'c', via: '2' })
+  })
+  it('redirects a former short form, unless a case has it now or it was a former name', () => {
+    const past = [{ caseId: 'ghi', name: '9' }]
+    const shorts = [{ caseId: 'abc', name: '9' }, { caseId: 'abc', name: '1' }, { caseId: 'abc', name: '8' }, { caseId: 'def', name: '8' }]
+    expect(findCaseByName('9', records, past, set, shorts)).toEqual({ kind: 'renamed', caseId: 'ghi', via: '9' })
+    expect(findCaseByName('8', records, past, set, shorts)).toEqual({ kind: 'renamed', caseId: 'abc', via: '8' })
+    expect(findCaseByName('1', records, past, set, shorts)).toEqual({ kind: 'short', caseId: 'abc', via: 'OLL 1' })
+    expect(findCaseByName('7', records, past, set, shorts)).toBeUndefined()
+  })
+  it('knows the short forms cases had, from the names current at the same time, newest first', () => {
+    const rev = (id: number, name: string | null, aliases: string[] = []): { id: number } & Names => ({ id, ...n(name, aliases) })
+    const cases = [
+      { caseId: 'a', ...rev(1, 'OLL 1') }, { caseId: 'a', ...rev(4, 'OLL 2', ['Orient 3']) }, { caseId: 'a', ...rev(7, 'Orient 4') },
+      { caseId: 'b', ...rev(8, 'OLL 1') }
+    ]
+    const sets = [rev(2, 'OLL'), rev(5, 'Orient'), rev(6, 'OLL')]
+    // 'Orient 3' was current while the set was called Orient; 'Orient 4' never was, and nor was the set's name before revision 2.
+    expect(pastShortForms(cases, sets)).toEqual([
+      { caseId: 'b', name: '1' }, { caseId: 'a', name: '2' }, { caseId: 'a', name: '3' }, { caseId: 'a', name: '2' }, { caseId: 'a', name: '1' }
+    ])
+    expect(pastShortForms([{ caseId: 'a', ...rev(3, 'OLL 1') }, { caseId: 'a', ...rev(4, 'Other') }], [rev(5, 'OLL')])).toEqual([])
+  })
+  it('serves every form in place, and redirects other spellings of the canonical ones and old ones', () => {
+    const at = (segment: string, name = 'OLL Big Fish', urlName = 'Big Fish'): unknown => {
+      const found = findCaseByName(segment.replaceAll('_', ' '), [['a', n(name, ['OLL Fishy'])]], [], ['OLL'])
+      if (found === undefined) throw new Error(segment)
+      return caseRoute(found, segment, name, urlName)
+    }
+    const serve = { action: 'serve' }
+    const moved = { action: 'redirect', status: 301 }
+    for (const s of ['Big_Fish', 'OLL_Big_Fish', 'OLL_Fishy', 'oll_fishy', 'Fishy', 'fishy']) expect(at(s), s).toEqual(serve)
+    for (const s of ['big_fish', 'oll_big_fish']) expect(at(s), s).toEqual(moved)
+    expect(at('1', '1', '1')).toEqual(serve)
+    expect(caseRoute({ kind: 'renamed', caseId: 'a', via: '9' }, '9', 'OLL 1', '1')).toEqual({ action: 'redirect', status: 302 })
+  })
+  it('refuses a save that would make a name, alias or short form equal another case\'s', () => {
+    const others: Array<[string, Names]> = [['abc', n('OLL 1', ['Fish'])], ['def', n('2')]]
+    const clash = (mine: Names, previous: Names = n(null), ids: string[] = []): unknown => shortFormClash(mine, previous, others, set, ids)
+    expect(clash(n('1'))).toEqual({ kind: 'taken', name: '1', address: '1', caseId: 'abc' }) // name against short form
+    expect(clash(n('X', ['1']))).toMatchObject({ address: '1', caseId: 'abc' }) // alias against short form
+    expect(clash(n('OLL 2'))).toEqual({ kind: 'taken', name: 'OLL 2', address: '2', caseId: 'def' }) // short form against name
+    expect(clash(n('X', ['oll_FISH']))).toMatchObject({ address: 'FISH', caseId: 'abc' }) // short form against alias
+    expect(clash(n('Orientation of the Last Layer 1'))).toMatchObject({ address: '1', caseId: 'abc' }) // short against short
+    expect(clash(n('OLL abc12345'), n(null), ['abc12345'])).toEqual({ kind: 'id', name: 'OLL abc12345', address: 'abc12345', caseId: 'abc12345' })
+    expect(clash(n('OLL 3', ['3', 'Orientation of the Last Layer 3']))).toBeUndefined() // all its own
+    expect(clash(n('OLL1', ['OLL-2']))).toBeUndefined()
+    // A clash the case already has, as a set rename can leave, doesn't stop other edits.
+    expect(clash(n('OLL 2', ['New']), n('OLL 2'))).toBeUndefined()
+    expect(clash(n('OLL 2', ['OLL 1']), n('OLL 2'))).toMatchObject({ address: '1' })
+  })
+  it('refuses set names that would make two cases\' short forms clash', () => {
+    const cases: Array<[string, Names]> = [['a', n('OLL 1')], ['b', n('Orient 1')], ['c', n('Orient 2', ['OLL 2'])]]
+    expect(setShortFormClash(cases, [], ['OLL'])).toBeUndefined()
+    expect(setShortFormClash(cases, ['OLL'], ['OLL', 'Orient'])).toEqual({ address: '1', caseIds: ['a', 'b'] })
+    expect(setShortFormClash(cases, [], ['orient', 'oll'])?.address).toBe('1')
+    expect(setShortFormClash(cases.slice(2), [], ['OLL', 'Orient'])).toBeUndefined() // one case, both ways
+    // Already clashing, or only removing names: nothing new.
+    expect(setShortFormClash(cases, ['OLL', 'Orient'], ['OLL', 'Orient', 'Other'])).toBeUndefined()
+    expect(setShortFormClash(cases, ['OLL', 'Orient'], ['Orient'])).toBeUndefined()
+    // A third case joining an old clash is new.
+    expect(setShortFormClash([...cases, ['d', n('Ori 1')]], ['OLL', 'Orient'], ['OLL', 'Orient', 'Ori'])?.caseIds).toContain('d')
+    // A short form against another case's full name is left to precedence.
+    expect(setShortFormClash([['a', n('OLL 1')], ['b', n('1')]], [], ['OLL'])).toBeUndefined()
   })
 })
 

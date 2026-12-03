@@ -6,7 +6,7 @@ import { setLabel } from '../lib/set-names'
 import { currentMethods } from '../lib/server/methods'
 import { methodPath } from '../lib/method-names'
 import { recentChanges } from '../lib/server/algs'
-import { caseNames } from '../lib/server/case-pages'
+import { urlNamesOfSets } from '../lib/server/case-pages'
 import { sql } from '../lib/server/db'
 import { formatTime, sizeDelta } from '../lib/ui/format'
 import { casePage, changeKinds, recentChanges as copy, site } from '../copy'
@@ -15,7 +15,7 @@ const names = await setNames(sql)
 const methodNames = new Map((await currentMethods(sql)).map((m) => [m.id, m.name]))
 const changes = await recentChanges(sql, LIMIT)
 // A case is linked by the name it has now, which may not be the one it had in the revision.
-const currentCaseNames = await caseNames(sql, changes.flatMap((r) => r.case_id !== null ? [{ setId: r.set_id!, caseId: r.case_id }] : []))
+const caseUrlNames = await urlNamesOfSets(sql, changes.flatMap((r) => r.case_id !== null ? [r.set_id!] : []))
 const rows = changes.map((r) => {
   if (r.canonical !== null) return { ...r, path: (q = '') => algPath(r.canonical!, q), isAlg: true, label: r.canonical }
   // A method is shown by the name it had in this revision, and linked by its name now.
@@ -24,7 +24,7 @@ const rows = changes.map((r) => {
   if (r.case_id === null) return { ...r, path: (q = '') => setPath(r.set_id!, q), isAlg: false, label: setLabel(r.set_id!, r.name) }
   const setName = setLabel(r.set_id!, names.get(r.set_id!))
   // A case is shown by the name it had in this revision, or by its id.
-  return { ...r, path: (q = '') => casePath(r.set_id!, r.case_id!, q, currentCaseNames.get(`${r.set_id!}/${r.case_id!}`)), isAlg: false, label: r.name ?? casePage.title(setName, r.case_id!) }
+  return { ...r, path: (q = '') => casePath(r.set_id!, r.case_id!, q, caseUrlNames.get(`${r.set_id!}/${r.case_id!}`)), isAlg: false, label: r.name ?? casePage.title(setName, r.case_id!) }
 })
 ---
 <Base title={site.pageTitle(copy.heading)}>

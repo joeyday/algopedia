@@ -3,12 +3,13 @@
 // scripts can reuse them outside Astro.
 import type postgres from 'postgres'
 import { ALG_SETS, type AlgSetDefinition } from '../analyzer/sets'
+import { allNames } from '../case-names'
 import { methodNameFromSlug } from '../method-names'
-import { decodeSegment } from '../case-urls'
+import { decodeSegment, setShortFormClash } from '../case-urls'
 import { EMPTY_SET_RECORD, sameSetRecord, setIdForName, setNameClash, type SetRecord } from '../set-names'
 import type { EditorHashes } from './algs'
 import { onlyRow } from './pg'
-import { revisionSize } from './case-pages'
+import { caseRecords, revisionSize } from './case-pages'
 
 const NO_NAMES = { name: null, aliases: [] }
 
@@ -95,12 +96,15 @@ export type SaveSetResult =
   | { ok: true, id: number }
   | { ok: false, reason: 'conflict' | 'unchanged' }
   | { ok: false, reason: 'nameTaken', name: string, setId: string }
+  | { ok: false, reason: 'shortFormClash', address: string, caseIds: [string, string] }
 
 /**
  * Write a new revision of a set's whole record, creating the set's page on its
  * first edit. `baseRevisionId` is the revision the editor started from, or 0
  * for a set with no record yet; if someone else saved since, it fails with
  * "conflict". Names and aliases are unique across sets, so writers to any set take turns.
+ * New ones also can't make two of the set's cases share a short form, so it
+ * takes the turn of the set's case writers too.
  */
 export async function saveSetRevision (
   sql: postgres.Sql,
@@ -123,6 +127,9 @@ export async function saveSetRevision (
     const records = await setRecords(tx)
     const clash = setNameClash(args.record, args.setId, ALG_SETS.map((s) => [s.id, records.get(s.id) ?? NO_NAMES] as const))
     if (clash !== undefined) return { ok: false, reason: 'nameTaken', name: clash.name, setId: clash.setId } as const
+    await tx`select pg_advisory_xact_lock(hashtextextended(${'case-names:' + args.setId}, 0))`
+    const short = setShortFormClash(await caseRecords(tx, args.setId), allNames(latest ?? EMPTY_SET_RECORD), allNames(args.record))
+    if (short !== undefined) return { ok: false, reason: 'shortFormClash', ...short } as const
     page ??= onlyRow(await tx<Array<{ id: number }>>`insert into set_pages (set_id) values (${args.setId}) returning id`)
     const row = onlyRow(await tx<Array<{ id: number }>>`
       insert into revisions (set_page_id, name, aliases, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)

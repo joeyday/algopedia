@@ -9,8 +9,10 @@ const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
 
 export interface AnalysisHtmlOptions {
   showCanonical?: boolean | undefined
-  /** The community name of a case, when the caller knows it (the server does; the browser doesn't). */
+  /** The community name of a case, when the caller knows it. */
   caseName?: ((setId: string, caseId: string) => string | undefined) | undefined
+  /** What a named case's canonical URL spells, which may be a short form of its name; without it, links use the name. */
+  caseUrlName?: ((setId: string, caseId: string) => string | undefined) | undefined
   /** The community name of a set; without one the set is shown by its id. */
   setName?: ((setId: string) => string | undefined) | undefined
 }
@@ -24,7 +26,9 @@ export function analysisHtml (result: AnalyzeResult | undefined, opts: AnalysisH
   const sets = (a.sets.length > 0)
     ? `<ul class="sets">${a.sets
         .map((s) => {
-          const kase = `<a href="${casePath(s.id, s.caseId, '', opts.caseName?.(s.id, s.caseId))}">${esc(copy.caseLink(s.caseId, opts.caseName?.(s.id, s.caseId)))}</a>`
+          const name = opts.caseName?.(s.id, s.caseId)
+          const href = casePath(s.id, s.caseId, '', opts.caseUrlName?.(s.id, s.caseId) ?? name)
+          const kase = `<a href="${href}">${esc(copy.caseLink(s.caseId, name))}</a>`
           return `<li class="set"><h2><a href="${setPath(s.id)}">${esc(setLabel(s.id))}</a></h2><div class="diagram">${s.diagram}</div><p class="case">${kase}</p></li>`
         })
         .join('')}</ul>`
