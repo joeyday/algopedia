@@ -14,6 +14,9 @@ export interface TestDb {
   drop: () => Promise<void>
 }
 
+/** The whole of a name this module gives a schema, with when it was made. Anything else is someone's, and left alone. */
+const generated = (suite: string): RegExp => new RegExp(`^test_${suite}_(\\d{13})_[0-9a-f]{6}$`)
+
 export async function createTestDb (url: string, suite: string): Promise<TestDb> {
   const stamp = Date.now()
   const schema = `test_${suite}_${stamp}_${randomBytes(3).toString('hex')}`
@@ -24,20 +27,21 @@ export async function createTestDb (url: string, suite: string): Promise<TestDb>
     await tx`select pg_advisory_xact_lock(hashtextextended('test-extensions', 0))`
     await tx`create extension if not exists unaccent with schema public`
     const [at] = await tx<Array<{ s: string }>>`select n.nspname as s from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'unaccent'`
-    if (at?.s.startsWith('test_') === true) await tx`alter extension unaccent set schema public`
+    if (at !== undefined && generated('[a-z]+').test(at.s)) await tx`alter extension unaccent set schema public`
   })
   // Leftovers of crashed runs: only this suite's schemas, and only old ones.
-  const old = await admin<Array<{ schema_name: string }>>`select schema_name from information_schema.schemata where schema_name like ${`test\\_${suite}\\_%`}`
-  for (const { schema_name: name } of old) {
-    if (Number(name.split('_')[2]) < stamp - 3_600_000) await admin.unsafe(`drop schema "${name}" cascade`)
+  const found = await admin<Array<{ schema_name: string }>>`select schema_name from information_schema.schemata`
+  for (const { schema_name: name } of found) {
+    const made = generated(suite).exec(name)?.[1]
+    if (made !== undefined && Number(made) < stamp - 3_600_000) await admin`drop schema ${admin(name)} cascade`
   }
-  await admin.unsafe(`create schema ${schema}`)
+  await admin`create schema ${admin(schema)}`
   const sql = connect(url, { max: 1, searchPath: `${schema},public` })
   const dir = new URL('../db/migrations/', import.meta.url)
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) await sql.unsafe(readFileSync(new URL(f, dir), 'utf8'))
   const drop = async (): Promise<void> => {
     await sql.end()
-    await admin.unsafe(`drop schema if exists ${schema} cascade`)
+    await admin`drop schema if exists ${admin(schema)} cascade`
     await admin.end()
   }
   return { schema, sql, admin, drop }
