@@ -19,10 +19,9 @@ export const site = {
   },
   /** The search box in the header. */
   search: {
-    // PLACEHOLDER: Joey to word these
-    label: 'PLACEHOLDER: Search',
-    placeholder: 'PLACEHOLDER: Search algs, cases, sets and methods',
-    submit: 'PLACEHOLDER: Search'
+    label: 'Search',
+    placeholder: 'Search algs, cases, sets and methods',
+    submit: 'Search'
   },
   /** HTML */
   footerLicense: `Community text is <a href="/terms">CC BY-SA 4.0</a>, by ${SITE_NAME} contributors.`
@@ -30,19 +29,18 @@ export const site = {
 
 /** The search results page. Search is described in docs/design-spec.md. */
 export const searchPage = {
-  // PLACEHOLDER: Joey to word all of this
-  title: (query: string) => (query === '' ? 'PLACEHOLDER: Search' : `PLACEHOLDER: Search for ${query}`),
-  heading: 'PLACEHOLDER: Search',
+  title: (query: string) => (query === '' ? 'Search' : `Search for ${query}`),
+  heading: 'Search',
   /** Shown when nothing has been searched for yet. */
-  prompt: 'PLACEHOLDER: Search by name, alias, description or move sequence. Put a sequence in quotes, like "R U R′ U′", to find algs that contain exactly those moves in that order.',
-  resultsFor: (query: string) => `PLACEHOLDER: Results for “${query}”`,
+  prompt: 'Search by name, alias, description or move sequence. Put a sequence in quotes, like "R U R′ U′", to find algs that contain exactly those moves in that order.',
+  resultsFor: (query: string) => `Results for “${query}”`,
   /** Shown when nothing matches. */
-  noResults: (query: string) => `PLACEHOLDER: Nothing matches “${query}”.`,
-  kinds: { sets: 'PLACEHOLDER: Alg sets', cases: 'PLACEHOLDER: Cases', methods: 'PLACEHOLDER: Methods', algs: 'PLACEHOLDER: Algs' },
+  noResults: (query: string) => `Nothing matches “${query}”.`,
+  kinds: { sets: 'Alg sets', cases: 'Cases', methods: 'Methods', algs: 'Algs' },
   /** Names the kind of page next to each result's name. */
-  kindLabels: { set: 'PLACEHOLDER: Set', case: 'PLACEHOLDER: Case', method: 'PLACEHOLDER: Method', alg: 'PLACEHOLDER: Alg' },
+  kindLabels: { set: 'Set', case: 'Case', method: 'Method', alg: 'Alg' },
   /** When a kind has more hits than are listed. */
-  showing: (shown: number, total: number) => `PLACEHOLDER: Showing ${shown} of ${total}. Add more words to narrow it down.`
+  showing: (shown: number, total: number) => `Showing ${shown} of ${total}. Add more words to narrow it down.`
 }
 
 export const submitPage = {
@@ -121,12 +119,10 @@ export const setPage = {
   /** Over the list of methods that use the set. */
   methodsHeading: 'Methods',
   /** Plain text. Shown when no method uses the set and editing is turned off. */
-  // PLACEHOLDER: Joey to word this
-  noMethods: 'PLACEHOLDER: no method uses this set yet.',
+  noMethods: 'no method uses this set yet.',
   /** HTML. Shown instead of noMethods when editing is on; `createUrl` opens the form for a new method. */
-  // PLACEHOLDER: Joey to word this
   noMethodsInvite: (createUrl: string) =>
-    `PLACEHOLDER: no method uses this set yet. <a href="${createUrl}">Create one</a>.`,
+    `no method uses this set yet. <a href="${createUrl}">Create one</a>.`,
   emptyBody: 'Nobody has written about this set yet.',
   /** HTML. Follows emptyBody for people who can edit. */
   emptyBodyInvite: (editUrl: string) =>
@@ -220,8 +216,7 @@ export const casePage = {
 
 /** Shown when the alg someone typed can’t be read. Quoted parts are what they typed. */
 export const parseErrors = {
-  // PLACEHOLDER: Joey to word this
-  tooLong: (max: number) => `PLACEHOLDER: that alg is longer than ${max} moves once its repeats are worked out.`,
+  tooLong: (max: number) => `that alg is longer than ${max} moves once its repeats are worked out.`,
   noMoves: 'Enter at least one move.',
   onlyRotations: 'An alg needs at least one move that isn’t a rotation.',
   closingBracketRotationsOnly: 'Only rotations (x, y, z) can go in the closing bracket.',
@@ -295,37 +290,27 @@ export const writeErrors = {
   historyConflict: 'The page changed since you loaded its history. Check the history again.',
   alreadyCurrent: 'That revision’s text is already the current text.',
   aliasesWithoutName: 'Give the case a name before adding other names for it.',
-  // PLACEHOLDER: Joey to word this
-  setAliasesWithoutName: 'PLACEHOLDER: a set needs a name before it can have other names.',
-  // PLACEHOLDER: Joey to word this
-  caseNameBadPath: (name: string) => `PLACEHOLDER: “${name}” can’t be a case name: every name of a case is also an address, so it can’t contain a slash, be only dots, be only underscores, or be “.html”.`,
-  // PLACEHOLDER: Joey to word this
-  caseNameIsId: (name: string, caseId: string) => `PLACEHOLDER: “${name}” can’t be a name here: it is the id of another case in this set (${caseId}), and an id always opens its own case.`,
-  // PLACEHOLDER: Joey to word this
+  setAliasesWithoutName: 'a set needs a name before it can have other names.',
+  caseNameBadPath: (name: string) => `“${name}” can’t be a case name: every name of a case is also an address, so it can’t contain a slash, be only dots, be only underscores, or be “.html”.`,
+  caseNameIsId: (name: string, caseId: string) => `“${name}” can’t be a name here: it is the id of another case in this set (${caseId}), and an id always opens its own case.`,
   /** HTML. `address` is `name` or its short form (without the set's name); `caseUrl` links to the case that has it. */
   shortFormTaken: (name: string, address: string, caseLabel: string, caseUrl: string) =>
-    `PLACEHOLDER: “${name}” can’t be a name here: “${address}” would also be an address of another case in this set: <a href="${caseUrl}">${caseLabel}</a>.`,
-  // PLACEHOLDER: Joey to word this
+    `“${name}” can’t be a name here: “${address}” would also be an address of another case in this set: <a href="${caseUrl}">${caseLabel}</a>.`,
   shortFormIsId: (name: string, address: string, caseId: string) =>
-    `PLACEHOLDER: “${name}” can’t be a name here: its short form “${address}” is the id of another case in this set (${caseId}), and an id always opens its own case.`,
-  // PLACEHOLDER: Joey to word this
+    `“${name}” can’t be a name here: its short form “${address}” is the id of another case in this set (${caseId}), and an id always opens its own case.`,
   /** HTML. A set name that would give two of the set's cases the same short form; the URLs link to them. */
   setShortFormClash: (address: string, firstLabel: string, firstUrl: string, secondLabel: string, secondUrl: string) =>
-    `PLACEHOLDER: these set names would give two cases the short form “${address}”: <a href="${firstUrl}">${firstLabel}</a> and <a href="${secondUrl}">${secondLabel}</a>.`,
-  // PLACEHOLDER: Joey to word this
+    `these set names would give two cases the short form “${address}”: <a href="${firstUrl}">${firstLabel}</a> and <a href="${secondUrl}">${secondLabel}</a>.`,
   /** HTML. A set name that would give a case a short form that another case has as its name or an alias. */
   setShortFormTaken: (address: string, caseLabel: string, caseUrl: string, otherLabel: string, otherUrl: string) =>
-    `PLACEHOLDER: these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which <a href="${otherUrl}">${otherLabel}</a> is already called.`,
-  // PLACEHOLDER: Joey to word this
+    `these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which <a href="${otherUrl}">${otherLabel}</a> is already called.`,
   /** HTML. A change of set names that would change which of the cases sharing a short form's address it opens. */
   setShortFormMoved: (address: string, caseLabel: string, caseUrl: string, otherLabel: string, otherUrl: string) =>
-    `PLACEHOLDER: these set names would change which case the shared address “${address}” opens, from <a href="${otherUrl}">${otherLabel}</a> to <a href="${caseUrl}">${caseLabel}</a>.`,
-  // PLACEHOLDER: Joey to word this
+    `these set names would change which case the shared address “${address}” opens, from <a href="${otherUrl}">${otherLabel}</a> to <a href="${caseUrl}">${caseLabel}</a>.`,
   /** HTML. A set name that would give a case a short form that is another case's id. */
   setShortFormIsId: (address: string, caseLabel: string, caseUrl: string, otherId: string) =>
-    `PLACEHOLDER: these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which is the id of another case (${otherId}), and an id always opens its own case.`,
-  // PLACEHOLDER: Joey to word this
-  setNameBadPath: (name: string) => `PLACEHOLDER: “${name}” can’t be a set name: every name of a set is also an address, so it can’t contain a slash or be only dots.`,
+    `these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which is the id of another case (${otherId}), and an id always opens its own case.`,
+  setNameBadPath: (name: string) => `“${name}” can’t be a set name: every name of a set is also an address, so it can’t contain a slash or be only dots.`,
   nameTooLong: (name: string, limit: number) => `“${name}” is too long for a name (the limit is ${limit} characters).`,
   tooManyAliases: (limit: number) => `That’s too many other names (the limit is ${limit}).`,
   /** HTML. `caseUrl` links to the case that already uses the name. */
