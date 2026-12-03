@@ -16,6 +16,13 @@ export const parseCaseAliases = (text: string, name: string | null): string[] =>
 
 export type CaseNameProblem = NameProblem | { kind: 'badPath', name: string } | { kind: 'idTaken', name: string, caseId: string }
 
+/**
+ * Whether a name can't be the last segment of a case's path: only dots would be
+ * read as a different path, and Astro strips a ".html" suffix before routing,
+ * so a segment that is nothing but ".html" reaches no page (a 500).
+ */
+const unroutable = (name: string): boolean => /^(\.+|(\.html)+)$/.test(name)
+
 /** A path segment decoded exactly once, or undefined if it isn't valid percent-encoding. */
 export function decodeSegment (segment: string): string | undefined {
   try {
@@ -34,8 +41,8 @@ export function decodeSegment (segment: string): string | undefined {
 export function caseNameProblem (r: Names, otherIds: Iterable<string> = []): CaseNameProblem | undefined {
   const problem = nameProblem(r)
   if (problem !== undefined) return problem
-  // A slash or a name of only dots would be read as a different path, and a name of only underscores and spaces has no name to look up.
-  const bad = allNames(r).find((n) => n.includes('/') || /^\.+$/.test(n) || caseKey(n) === '')
+  // A slash or an unroutable name can't be a path, and a name of only underscores and spaces has no name to look up.
+  const bad = allNames(r).find((n) => n.includes('/') || unroutable(n) || caseKey(n) === '')
   if (bad !== undefined) return { kind: 'badPath', name: bad }
   const ids = new Map([...otherIds].map((id) => [caseKey(id), id]))
   for (const name of allNames(r)) {
@@ -50,7 +57,7 @@ export function caseNameProblem (r: Names, otherIds: Iterable<string> = []): Cas
  * name or an alias, never its id) and a space or underscore, so "OLL 1" in a set
  * called OLL gives "1". When several of the set's names match, the longest
  * prefix comes first. A name that is only the prefix has none, nor does one
- * whose rest can't be a path (only dots).
+ * whose rest can't be a path (see `unroutable`).
  */
 export function shortForms (name: string, setNames: readonly string[]): string[] {
   const prefixes = new Set(setNames.map(caseKey))
@@ -59,7 +66,7 @@ export function shortForms (name: string, setNames: readonly string[]): string[]
   for (const { index } of clean.matchAll(/[ _]/g)) {
     if (!prefixes.has(caseKey(clean.slice(0, index)))) continue
     const rest = clean.slice(index).replace(/^[ _]+/, '')
-    if (caseKey(rest) === '' || /^\.+$/.test(rest)) continue
+    if (caseKey(rest) === '' || unroutable(rest)) continue
     out.set(caseKey(rest), rest)
   }
   return [...out.values()].reverse()
@@ -68,15 +75,18 @@ export function shortForms (name: string, setNames: readonly string[]): string[]
 /**
  * The case a URL name leads to: the one called that now, or the one with that
  * alias, or the one with that short form (of its name before an alias), or else
- * the one that most recently had that name or alias (`past`) or short form
- * (`pastShort`), both newest first. A full name or alias always beats another
- * case's short form. `via` is the alias, name or old name as the case spells it.
+ * the one that most recently had that name, alias or short form (`past`, as
+ * `pastClaims` orders it). A full name or alias always beats another case's
+ * short form, and so does a case's id in any capitalization: a short form that
+ * another case's id matches, now or before, opens the id's case ('id'). `via`
+ * is the alias, name or old name as the case spells it.
  */
 export type FoundCase =
-  | { kind: 'current', caseId: string }
+  | { kind: 'current' | 'id', caseId: string }
   | { kind: 'alias' | 'short' | 'renamed', caseId: string, via: string }
 
-type PastName = { caseId: string, name: string }
+/** A name or short form (`short`) that a case has had. */
+export interface PastName { caseId: string, name: string, short?: boolean }
 
 /** Every current address of a set's cases but their ids, by lookup key; the first claim on a key wins. */
 function currentIndex (records: ReadonlyArray<[caseId: string, record: Names]>, setNames: readonly string[]): Map<string, FoundCase> {
@@ -96,22 +106,29 @@ export function findCaseByName (
   current: Iterable<[caseId: string, record: Names]>,
   past: Iterable<PastName> = [],
   setNames: readonly string[] = [],
-  pastShort: Iterable<PastName> = []
+  caseIds: Iterable<string> = []
 ): FoundCase | undefined {
   const key = caseKey(name)
+  const owner = idsByKey(caseIds).get(key)
+  /** Whether a short form of this case gives way to another case's id. */
+  const reserved = (caseId: string): boolean => owner !== undefined && owner !== caseId
   const now = currentIndex([...current], setNames).get(key)
-  if (now !== undefined) return now
-  for (const list of [past, pastShort]) {
-    for (const p of list) if (caseKey(p.name) === key) return { kind: 'renamed', caseId: p.caseId, via: p.name }
+  if (now !== undefined) return now.kind === 'short' && reserved(now.caseId) ? { kind: 'id', caseId: owner ?? '' } : now
+  for (const p of past) {
+    if (caseKey(p.name) !== key) continue
+    return p.short === true && reserved(p.caseId) ? { kind: 'id', caseId: owner ?? '' } : { kind: 'renamed', caseId: p.caseId, via: p.name }
   }
   return undefined
 }
 
+const idsByKey = (caseIds: Iterable<string>): Map<string, string> => new Map([...caseIds].map((id) => [caseKey(id), id]))
+
 /**
  * What each named case of a set goes by in its canonical URL, by case id: the
  * short form of its name, or the name itself when it has none. A short form
- * that would open another case (one with that id, name or alias, which a set
- * rename can bring about) is passed over. `caseIds` are the set's case ids.
+ * that would open another case (one with that id, name or alias) is passed
+ * over; saves refuse to bring that about, but names saved before short forms
+ * existed can. `caseIds` are the set's case ids.
  */
 export function caseUrlNames (
   records: Iterable<[caseId: string, record: Names]>,
@@ -120,7 +137,7 @@ export function caseUrlNames (
 ): Map<string, string> {
   const all = [...records]
   const index = currentIndex(all, setNames)
-  const ids = new Map([...caseIds].map((id) => [caseKey(id), id]))
+  const ids = idsByKey(caseIds)
   const out = new Map<string, string>()
   for (const [caseId, r] of all) {
     if (r.name === null) continue
@@ -132,27 +149,34 @@ export function caseUrlNames (
 }
 
 /**
- * What a case page does with a request that a name led to. The canonical URL,
- * the full name, every alias and every other short form load in place. Another
- * spelling of the canonical URL or of the full name redirects for good (301),
- * and an old name or short form with a 302, since another case may take it.
- * `name` is the case's canonical name, `urlName` what its canonical URL spells.
+ * What a case page does with a request that a name led to. A URL that spells
+ * the canonical URL, a name, an alias or a short form exactly loads in place,
+ * as does an alias in any spelling. Another spelling of the canonical URL or of
+ * the canonical name redirects for good (301), and an old name or short form
+ * with a 302, since another case may take it. `record` is the case's current
+ * one, `urlName` what its canonical URL spells.
  */
-export function caseRoute (found: FoundCase, segment: string, name: string, urlName: string): MethodRoute {
+export function caseRoute (found: FoundCase, segment: string, record: Names, setNames: readonly string[], urlName: string): MethodRoute {
   if (found.kind === 'renamed') return { action: 'redirect', status: 302 }
-  if (isCanonicalSlug(segment, urlName) || isCanonicalSlug(segment, name)) return { action: 'serve' }
+  if (found.kind === 'alias' || found.kind === 'id') return { action: 'serve' }
+  const exact = [urlName, ...addresses(record, setNames).map((a) => a.address)]
+  if (exact.some((name) => isCanonicalSlug(segment, name))) return { action: 'serve' }
   const requested = methodNameFromSlug(segment)
   const misspelled = found.kind === 'current' || (requested !== undefined && caseKey(requested) === caseKey(urlName))
   return misspelled ? { action: 'redirect', status: 301 } : { action: 'serve' }
 }
 
-/** A way a case is reached by name: a name or alias in full, or a short form of one (`name` is the one it comes from). */
-interface Address { key: string, address: string, name: string, short: boolean }
+/**
+ * A way a case is reached by name: a name or alias in full, or a short form of
+ * one (`name` is the one it comes from). The kind says which claim wins.
+ */
+interface Address { key: string, address: string, name: string, kind: 'full' | 'nameShort' | 'aliasShort' }
 
 function addresses (r: Names, setNames: readonly string[]): Address[] {
   return allNames(r).flatMap((name) => [
-    { key: caseKey(name), address: name, name, short: false },
-    ...shortForms(name, setNames).map((address) => ({ key: caseKey(address), address, name, short: true }))
+    { key: caseKey(name), address: name, name, kind: 'full' as const },
+    ...shortForms(name, setNames).map((address) =>
+      ({ key: caseKey(address), address, name, kind: name === r.name ? 'nameShort' as const : 'aliasShort' as const }))
   ])
 }
 
@@ -162,9 +186,9 @@ export type ShortFormClash = { kind: 'taken' | 'id', name: string, address: stri
  * What a case's new names would collide with through a short form: a short form
  * of one of them matching another case's name, alias, short form or id, or one
  * of them in full matching another case's short form. (Two full names are
- * `nameClash`'s business.) Only what the save would bring about counts: an
- * address the case already has is let be, so a clash that a set rename left
- * behind doesn't stop the case being edited.
+ * `nameClash`'s business.) Only what the save would bring about counts: a claim
+ * the case already makes on an address, in the same way, is let be, so a clash
+ * left from before doesn't stop the case being edited.
  */
 export function shortFormClash (
   mine: Names,
@@ -173,16 +197,18 @@ export function shortFormClash (
   setNames: readonly string[],
   otherIds: Iterable<string> = []
 ): ShortFormClash | undefined {
-  const had = new Set(addresses(previous, setNames).map((a) => a.key))
+  const claim = (a: Address): string => `${a.kind} ${a.key}`
+  const had = new Set(addresses(previous, setNames).map(claim))
   const full = new Map<string, string>()
   const short = new Map<string, string>()
-  for (const [caseId, r] of others) for (const a of addresses(r, setNames)) (a.short ? short : full).set(a.key, caseId)
-  const ids = new Map([...otherIds].map((id) => [caseKey(id), id]))
+  for (const [caseId, r] of others) for (const a of addresses(r, setNames)) (a.kind === 'full' ? full : short).set(a.key, caseId)
+  const ids = idsByKey(otherIds)
   for (const a of addresses(mine, setNames)) {
-    if (had.has(a.key)) continue
-    const id = a.short ? ids.get(a.key) : undefined
+    if (had.has(claim(a))) continue
+    const isShort = a.kind !== 'full'
+    const id = isShort ? ids.get(a.key) : undefined
     if (id !== undefined) return { kind: 'id', name: a.name, address: a.address, caseId: id }
-    const caseId = short.get(a.key) ?? (a.short ? full.get(a.key) : undefined)
+    const caseId = short.get(a.key) ?? (isShort ? full.get(a.key) : undefined)
     if (caseId !== undefined) return { kind: 'taken', name: a.name, address: a.address, caseId }
   }
   return undefined
@@ -193,7 +219,7 @@ function shortFormHolders (records: ReadonlyArray<[caseId: string, record: Names
   const holders = new Map<string, Map<string, string>>()
   for (const [caseId, r] of records) {
     for (const a of addresses(r, setNames)) {
-      if (!a.short) continue
+      if (a.kind === 'full') continue
       const cases = holders.get(a.key) ?? new Map<string, string>()
       holders.set(a.key, cases.set(caseId, a.address))
     }
@@ -202,23 +228,37 @@ function shortFormHolders (records: ReadonlyArray<[caseId: string, record: Names
 }
 
 /**
- * Two cases whose short forms would newly clash if the set's names went from
- * `before` to `after`. A clash the old names already caused doesn't count.
+ * What a set's new names would make a case's short form collide with: another
+ * case's id ('id'), name or alias ('name'), or short form ('short'). `caseIds`
+ * are the case with the short form, then the other one.
+ */
+export interface SetShortFormClash { kind: 'id' | 'name' | 'short', address: string, caseIds: [string, string] }
+
+/**
+ * The first collision that the set's names going from `before` to `after` would
+ * bring about; one the old names already caused doesn't count. `caseIds` are
+ * the set's case ids.
  */
 export function setShortFormClash (
   records: Iterable<[caseId: string, record: Names]>,
   before: readonly string[],
-  after: readonly string[]
-): { address: string, caseIds: [string, string] } | undefined {
+  after: readonly string[],
+  caseIds: Iterable<string> = []
+): SetShortFormClash | undefined {
   const all = [...records]
   const old = shortFormHolders(all, before)
+  const ids = idsByKey(caseIds)
   for (const [key, cases] of shortFormHolders(all, after)) {
-    const added = [...cases].find(([id]) => old.get(key)?.has(id) !== true)
-    // With nobody new to the short form, these cases shared it already.
-    if (added === undefined) continue
-    const [caseId, address] = added
-    const other = [...cases.keys()].find((id) => id !== caseId)
-    if (other !== undefined) return { address, caseIds: [other, caseId] }
+    for (const [caseId, address] of cases) {
+      if (old.get(key)?.has(caseId) === true) continue
+      const clash = (kind: SetShortFormClash['kind'], other: string): SetShortFormClash => ({ kind, address, caseIds: [caseId, other] })
+      const id = ids.get(key)
+      if (id !== undefined && id !== caseId) return clash('id', id)
+      const named = all.find(([other, r]) => other !== caseId && allNames(r).some((n) => caseKey(n) === key))
+      if (named !== undefined) return clash('name', named[0])
+      const sharing = [...cases.keys()].find((other) => other !== caseId)
+      if (sharing !== undefined) return clash('short', sharing)
+    }
   }
   return undefined
 }
@@ -227,28 +267,36 @@ export function setShortFormClash (
 export interface NamedRevision extends Names { id: number }
 
 /**
- * Every short form that cases of a set have had: each case revision's names
- * under each set revision's names that were current at the same time. Newest
- * first, as `findCaseByName` wants them. Both lists must be oldest first.
+ * Every name, alias and short form that cases of a set have had, the one let go
+ * of most recently first (a full name before a short form let go of at once), as
+ * `findCaseByName` wants them. A case had the short forms its names gave under
+ * the set names current at the same time. Both lists must be oldest first.
  */
-export function pastShortForms (
+export function pastClaims (
   caseRevisions: Iterable<NamedRevision & { caseId: string }>,
   setRevisions: readonly NamedRevision[]
-): Array<{ caseId: string, name: string }> {
+): Array<Required<PastName>> {
   const byCase = new Map<string, NamedRevision[]>()
-  for (const r of caseRevisions) byCase.set(r.caseId, [...(byCase.get(r.caseId) ?? []), r])
-  const found: Array<{ caseId: string, name: string, at: number }> = []
+  for (const r of caseRevisions) {
+    const revisions = byCase.get(r.caseId)
+    if (revisions === undefined) byCase.set(r.caseId, [r])
+    else revisions.push(r)
+  }
+  const found: Array<Required<PastName> & { until: number }> = []
   for (const [caseId, revisions] of byCase) {
     revisions.forEach((c, i) => {
-      const caseEnd = revisions[i + 1]?.id ?? Infinity
+      const caseEnd = revisions[i + 1]?.id ?? Number.MAX_SAFE_INTEGER
+      for (const name of allNames(c)) found.push({ caseId, name, short: false, until: caseEnd })
       setRevisions.forEach((s, j) => {
-        const setEnd = setRevisions[j + 1]?.id ?? Infinity
+        const setEnd = setRevisions[j + 1]?.id ?? Number.MAX_SAFE_INTEGER
         if (s.id >= caseEnd || c.id >= setEnd) return
         for (const full of allNames(c)) {
-          for (const name of shortForms(full, allNames(s))) found.push({ caseId, name, at: Math.max(c.id, s.id) })
+          for (const name of shortForms(full, allNames(s))) found.push({ caseId, name, short: true, until: Math.min(caseEnd, setEnd) })
         }
       })
     })
   }
-  return found.sort((a, b) => b.at - a.at).map(({ caseId, name }) => ({ caseId, name }))
+  return found
+    .sort((a, b) => a.until === b.until ? Number(a.short) - Number(b.short) : b.until - a.until)
+    .map(({ caseId, name, short }) => ({ caseId, name, short }))
 }

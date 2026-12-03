@@ -133,7 +133,7 @@ for (const { set_page_id: setPageId, set_id: setId } of setPages) {
     if (!r.ok) {
       const why = r.reason === 'nameTaken'
         ? `“${r.name}” is now used by set ${r.setId}`
-        : r.reason === 'shortFormClash' ? `${setId} cases ${r.caseIds.join(' and ')} would share the short form “${r.address}”` : r.reason
+        : r.reason === 'shortFormClash' ? `${setId} case ${r.clash.caseIds[0]}’s short form “${r.clash.address}” would clash with case ${r.clash.caseIds[1]}` : r.reason
       console.log(`skip   ${page}: can't restore ${target} (${why}); check its history by hand`)
       continue
     }

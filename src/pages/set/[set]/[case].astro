@@ -24,7 +24,7 @@ import { caseCards } from '../../../lib/server/cases'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
   caseHistory, caseRecords, findCase, findCasePage, getCaseRevision, latestCaseRevision, previousCaseRevision, saveCaseRevision,
-  setCaseUrlNames, type CaseRevisionRow, type SaveCaseResult
+  setCaseUrlNames, setPrefixes, type CaseRevisionRow, type SaveCaseResult
 } from '../../../lib/server/case-pages'
 import { setForSegment, setNames } from '../../../lib/server/set-pages'
 import { setLabel } from '../../../lib/set-names'
@@ -169,7 +169,7 @@ const urlName = card ? (await setCaseUrlNames(sql, set.id)).get(caseId) : undefi
 
 // A spelling of the name that isn't the name's own, such as /set/PLL/t-perm, gets a 301. A former name, alias or short form gets a 302, since another case may take it later.
 if (card && via !== undefined && Astro.request.method === 'GET') {
-  const route = caseRoute(via, caseSegment, current.name ?? '', urlName ?? '')
+  const route = caseRoute(via, caseSegment, current, await setPrefixes(sql, set.id), urlName ?? '')
   if (route.action === 'redirect') return Astro.redirect(`${casePath(set.id, caseId, '', urlName)}${Astro.url.search}`, route.status)
 }
 

@@ -11,7 +11,7 @@ import { caseDiagram, findSet } from '../lib/server/cases'
 import { directTarget, search, type CaseHit } from '../lib/server/search'
 import { parseQuery } from '../lib/search-query'
 import { setNames } from '../lib/server/set-pages'
-import { urlNamesOfSets } from '../lib/server/case-pages'
+import { caseNaming } from '../lib/server/case-pages'
 import { analysis, casePage, searchPage as copy, site } from '../copy'
 
 const q = Astro.url.searchParams.get('q') ?? ''
@@ -20,7 +20,7 @@ if (target !== undefined) {
   const to = target.kind === 'set'
     ? setPath(target.id)
     : target.kind === 'case'
-      ? casePath(target.setId, target.caseId, '', (await urlNamesOfSets(sql, [target.setId])).get(`${target.setId}/${target.caseId}`))
+      ? casePath(target.setId, target.caseId, '', (await caseNaming(sql, [target.setId])).urlNames.get(`${target.setId}/${target.caseId}`))
       : methodPath(target.name)
   return Astro.redirect(to, 302)
 }
@@ -29,7 +29,7 @@ const results = await search(sql, q)
 const text = results.query.text
 const names = await setNames(sql)
 const setName = (id: string): string => setLabel(id, names.get(id))
-const urlNames = await urlNamesOfSets(sql, results.cases.hits.map((c) => c.setId))
+const { urlNames } = await caseNaming(sql, results.cases.hits.map((c) => c.setId))
 const caseHref = (c: CaseHit): string => casePath(c.setId, c.caseId, '', urlNames.get(`${c.setId}/${c.caseId}`))
 const caseTitle = (c: CaseHit): string => c.name ?? casePage.title(setName(c.setId), c.caseId)
 const caseDiagrams = await Promise.all(results.cases.hits.map(async (c) => {

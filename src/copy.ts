@@ -298,7 +298,7 @@ export const writeErrors = {
   // PLACEHOLDER: Joey to word this
   setAliasesWithoutName: 'PLACEHOLDER: a set needs a name before it can have other names.',
   // PLACEHOLDER: Joey to word this
-  caseNameBadPath: (name: string) => `PLACEHOLDER: “${name}” can’t be a case name: every name of a case is also an address, so it can’t contain a slash, be only dots, or be only underscores.`,
+  caseNameBadPath: (name: string) => `PLACEHOLDER: “${name}” can’t be a case name: every name of a case is also an address, so it can’t contain a slash, be only dots, be only underscores, or be “.html”.`,
   // PLACEHOLDER: Joey to word this
   caseNameIsId: (name: string, caseId: string) => `PLACEHOLDER: “${name}” can’t be a name here: it is the id of another case in this set (${caseId}), and an id always opens its own case.`,
   // PLACEHOLDER: Joey to word this
@@ -312,6 +312,14 @@ export const writeErrors = {
   /** HTML. A set name that would give two of the set's cases the same short form; the URLs link to them. */
   setShortFormClash: (address: string, firstLabel: string, firstUrl: string, secondLabel: string, secondUrl: string) =>
     `PLACEHOLDER: these set names would give two cases the short form “${address}”: <a href="${firstUrl}">${firstLabel}</a> and <a href="${secondUrl}">${secondLabel}</a>.`,
+  // PLACEHOLDER: Joey to word this
+  /** HTML. A set name that would give a case a short form that another case has as its name or an alias. */
+  setShortFormTaken: (address: string, caseLabel: string, caseUrl: string, otherLabel: string, otherUrl: string) =>
+    `PLACEHOLDER: these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which <a href="${otherUrl}">${otherLabel}</a> is already called.`,
+  // PLACEHOLDER: Joey to word this
+  /** HTML. A set name that would give a case a short form that is another case's id. */
+  setShortFormIsId: (address: string, caseLabel: string, caseUrl: string, otherId: string) =>
+    `PLACEHOLDER: these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which is the id of another case (${otherId}), and an id always opens its own case.`,
   // PLACEHOLDER: Joey to word this
   setNameBadPath: (name: string) => `PLACEHOLDER: “${name}” can’t be a set name: every name of a set is also an address, so it can’t contain a slash or be only dots.`,
   nameTooLong: (name: string, limit: number) => `“${name}” is too long for a name (the limit is ${limit} characters).`,

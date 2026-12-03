@@ -51,7 +51,13 @@ async function refusalMessage (r: Exclude<SaveSetResult, { ok: true }>, restorin
     const other = setLabel(r.setId, (await setNames(sql)).get(r.setId))
     errorHtml = writeErrors.setNameTaken(escapeHtml(r.name), escapeHtml(other), setPath(r.setId))
   } else if (r.reason === 'shortFormClash') {
-    errorHtml = writeErrors.setShortFormClash(escapeHtml(r.address), ...await caseLink(r.caseIds[0]), ...await caseLink(r.caseIds[1]))
+    const { kind, address, caseIds: [first, second] } = r.clash
+    const shown = escapeHtml(address)
+    if (kind === 'id') errorHtml = writeErrors.setShortFormIsId(shown, ...await caseLink(first), escapeHtml(second))
+    else {
+      const message = kind === 'name' ? writeErrors.setShortFormTaken : writeErrors.setShortFormClash
+      errorHtml = message(shown, ...await caseLink(first), ...await caseLink(second))
+    }
   } else if (r.reason === 'conflict') {
     error = restoring ? writeErrors.historyConflict : writeErrors.editConflict
   } else {
@@ -149,7 +155,7 @@ const showView = !editView && action !== 'history' && action !== 'diff' && actio
 const showCases = showView
 const { cards, skip } = showCases ? caseCards({ ...set, name }, await algsInSet(sql, set.id)) : { cards: [], skip: null }
 const records = showCases ? await caseRecords(sql, set.id) : new Map()
-const urlNames = showCases ? await setCaseUrlNames(sql, set.id) : new Map<string, string>()
+const urlNames = showCases ? await setCaseUrlNames(sql, set.id, records) : new Map<string, string>()
 const withAlgs = cards.filter((c) => c.algs.length)
 const without = cards.filter((c) => !c.algs.length)
 const usedBy = showView ? methodsUsingSet(await currentMethods(sql), set.id) : []

@@ -1,42 +1,33 @@
 // Case URLs and the checks on saves, against Postgres. Like the search tests,
 // these run only when SEARCH_TEST_DATABASE_URL names a database to build a
 // throwaway schema in, which is dropped afterwards.
-import { readdirSync, readFileSync } from 'node:fs'
-import { randomBytes } from 'node:crypto'
-import type postgres from 'postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { enumerateCases } from '../src/lib/analyzer/cases'
-import { connect } from '../src/lib/server/pg'
 import { findCase, latestCaseRevision, findCasePage, saveCaseRevision, setCaseUrlNames, type SaveCaseResult } from '../src/lib/server/case-pages'
 import { findSetPage, latestSetRevision, saveSetRevision, type SaveSetResult } from '../src/lib/server/set-pages'
+import { createTestDb, type TestDb } from './test-db'
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
 const NOBODY = { ipHash: null, prefixHash: null }
 const [A = '', B = '', C = ''] = (enumerateCases('OLL')?.cases ?? []).map((c) => c.id)
 
 describe.skipIf(url === undefined)('case short forms in the database', () => {
-  const schema = `test_cases_${Date.now()}_${randomBytes(3).toString('hex')}`
-  let admin: postgres.Sql<{ bigint: number }>
-  let sql: postgres.Sql<{ bigint: number }>
+  let db: TestDb
+  let sql: TestDb['sql']
 
   beforeAll(async () => {
     if (url === undefined) return
-    admin = connect(url, { max: 1 })
-    await admin.unsafe(`create schema ${schema}`)
-    sql = connect(url, { max: 1, searchPath: `${schema},public` })
-    const dir = new URL('../db/migrations/', import.meta.url)
-    for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) await sql.unsafe(readFileSync(new URL(f, dir), 'utf8'))
+    db = await createTestDb(url, 'cases')
+    sql = db.sql
   }, 120_000)
 
   beforeEach(async () => {
-    await sql`truncate revisions, case_pages, set_pages cascade`
+    await sql`truncate revisions, case_pages, set_pages restart identity cascade`
   })
 
   afterAll(async () => {
     if (url === undefined) return
-    await sql.end()
-    await admin.unsafe(`drop schema if exists ${schema} cascade`)
-    await admin.end()
+    await db.drop()
   }, 60_000)
 
   const trySet = async (name: string | null, aliases: string[] = [], body = ''): Promise<SaveSetResult> => {
@@ -48,6 +39,12 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
     const page = await findCasePage(sql, 'OLL', caseId)
     const base = page !== undefined ? (await latestCaseRevision(sql, page.id))?.id ?? 0 : 0
     return await saveCaseRevision(sql, { setId: 'OLL', caseId, baseRevisionId: base, record: { name, aliases, body }, summary: '', kind: 'edit', editor: NOBODY })
+  }
+  /** A set record written straight to the database, past the checks: how names saved before short forms can stand. */
+  const forceSet = async (name: string, aliases: string[] = []): Promise<void> => {
+    const page = await findSetPage(sql, 'OLL') ??
+      (await sql<Array<{ id: number }>>`insert into set_pages (set_id) values ('OLL') returning id`)[0]
+    await sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, ${name}, ${aliases}::text[], '', '', 'edit')`
   }
   const saveSet = async (...args: Parameters<typeof trySet>): Promise<void> => { expect(await trySet(...args)).toMatchObject({ ok: true }) }
   const saveCase = async (...args: Parameters<typeof tryCase>): Promise<void> => { expect(await tryCase(...args)).toMatchObject({ ok: true }) }
@@ -102,19 +99,76 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
     await saveCase(A, 'OLL 1')
     await saveCase(B, 'Orient 1')
     await saveSet('OLL')
-    expect(await trySet('OLL', ['Orient'])).toEqual({ ok: false, reason: 'shortFormClash', address: '1', caseIds: [A, B] })
+    expect(await trySet('OLL', ['Orient'])).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'short', address: '1', caseIds: [B, A] } })
     expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'shortFormClash' })
     await saveSet('Orient') // swapping one for the other is fine
-    expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'shortFormClash' }) // as restoring an old set record would
+    expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'shortFormClash' })
   })
 
-  it('lets a full name beat a short form a set rename made, and still lets that case be edited', async () => {
+  it('refuses set saves that would make a short form equal another case\'s name, alias or id', async () => {
+    await saveCase(A, 'OLL 1', ['Fresh Two', `New ${C.toUpperCase()}`])
+    await saveCase(B, '1', ['two'])
+    expect(await trySet('OLL')).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'name', address: '1', caseIds: [A, B] } })
+    expect(await trySet('Fresh')).toMatchObject({ ok: false, clash: { kind: 'name', address: 'Two', caseIds: [A, B] } })
+    expect(await trySet('New')).toMatchObject({ ok: false, clash: { kind: 'id', caseIds: [A, C] } })
+    await saveSet('Other')
+  })
+
+  it('sends a former URL to the case that most recently held it, as a name or short form', async () => {
+    await saveSet('OLL')
+    await saveCase(A, '9')
+    await saveCase(A, 'Former Full')
+    await saveCase(B, 'OLL 9')
+    expect(await findCase(sql, 'OLL', '9')).toMatchObject({ kind: 'short', caseId: B })
+    await saveCase(B, 'Recent Owner')
+    expect(await findCase(sql, 'OLL', '9')).toEqual({ kind: 'renamed', caseId: B, via: '9' })
+    await saveCase(C, '9')
+    await saveCase(C, 'Latest')
+    expect(await findCase(sql, 'OLL', '9')).toEqual({ kind: 'renamed', caseId: C, via: '9' })
+  })
+
+  it('refuses a new short-form claim on an address the case held in another way', async () => {
+    await saveCase(A, 'Fresh 72')
+    await saveCase(B, '72')
+    await forceSet('OLL', ['Fresh'])
+    expect(await tryCase(B, 'OLL 72')).toMatchObject({ ok: false, reason: 'shortFormClash', clash: { address: '72', caseId: A } })
+    await saveCase(B, '72', [], 'Only the text changes.')
+    await saveCase(A, 'Fresh 72', [], 'Only the text changes.')
+  })
+
+  it('gives an id in any capitalization to its own case over a short form', async () => {
+    await saveCase(A, `Fresh ${B.toUpperCase()}`)
+    await forceSet('Fresh')
+    for (const spelling of [B.toUpperCase(), B.charAt(0).toUpperCase() + B.slice(1)]) {
+      expect(await findCase(sql, 'OLL', spelling), spelling).toEqual({ kind: 'id', caseId: B })
+    }
+    expect((await setCaseUrlNames(sql, 'OLL')).get(A)).toBe(`Fresh ${B.toUpperCase()}`)
+    await saveCase(A, 'Gone')
+    expect(await findCase(sql, 'OLL', B.toUpperCase())).toEqual({ kind: 'id', caseId: B })
+  })
+
+  it('lets a full name beat a short form left from before, and still lets that case be edited', async () => {
     await saveCase(A, 'OLL 1')
     await saveCase(B, '1')
-    await saveSet('OLL')
+    await forceSet('OLL')
     expect(await findCase(sql, 'OLL', '1')).toEqual({ kind: 'current', caseId: B })
     expect((await setCaseUrlNames(sql, 'OLL')).get(A)).toBe('OLL 1')
     await saveCase(A, 'OLL 1', [], 'Some text.')
     await saveCase(B, '1', [], 'Some text.')
+    await saveSet('OLL', [], 'The set\'s text can change too.')
+  })
+
+  it('looks up former URLs with revision ids past the range of an int', async () => {
+    await sql`alter table revisions alter column id restart with 2147483648`
+    await saveSet('OLL')
+    await saveCase(A, 'OLL 1')
+    await saveCase(A, 'OLL 2')
+    expect(await findCase(sql, 'OLL', '1')).toEqual({ kind: 'renamed', caseId: A, via: '1' })
+    expect(await findCase(sql, 'OLL', 'unknown')).toBeUndefined()
+  })
+
+  it('keeps the extension every suite needs out of any suite\'s schema', async () => {
+    const [at] = await sql<Array<{ s: string }>>`select n.nspname as s from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'unaccent'`
+    expect(at?.s).not.toMatch(/^test_/)
   })
 })

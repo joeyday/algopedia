@@ -6,7 +6,8 @@ import { sql } from '../lib/server/db'
 import { algExists } from '../lib/server/algs'
 import { editingDisabled } from '../lib/server/policy'
 import { setNames } from '../lib/server/set-pages'
-import { allCaseNames, urlNamesOfSets } from '../lib/server/case-pages'
+import { caseNaming } from '../lib/server/case-pages'
+import { ALG_SETS } from '../lib/analyzer/sets'
 import { submitPage, site } from '../copy'
 
 const alg = Astro.url.searchParams.get('alg') ?? ''
@@ -14,9 +15,9 @@ const result = alg.trim() ? await analyze(alg) : undefined
 // Set names are few, so the page carries them all for the browser's own analysis.
 const names = Object.fromEntries(await setNames(sql))
 // So are case names and what their URLs spell, which the browser's links to cases need to be canonical.
-const named = await allCaseNames(sql)
-const caseNames = Object.fromEntries(named)
-const caseUrls = Object.fromEntries(await urlNamesOfSets(sql, [...named.keys()].map((k) => k.slice(0, k.indexOf('/')))))
+const naming = await caseNaming(sql, ALG_SETS.map((s) => s.id))
+const caseNames = Object.fromEntries(naming.names)
+const caseUrls = Object.fromEntries(naming.urlNames)
 let actions = ''
 if (result?.ok) {
   const canonical = result.analysis.canonical

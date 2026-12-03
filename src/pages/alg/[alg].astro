@@ -13,7 +13,7 @@ import {
   createAlg, findAlg, getRevision, history, latestRevision, previousRevision, purgeOldIpHashes, saveRevision,
   type AlgRow, type RevisionRow
 } from '../../lib/server/algs'
-import { caseNames, urlNamesOfSets } from '../../lib/server/case-pages'
+import { caseNaming } from '../../lib/server/case-pages'
 import { setNames } from '../../lib/server/set-pages'
 import { disallowedLinks, renderMarkdown } from '../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtected, LIMITS, writeRefusal } from '../../lib/server/policy'
@@ -102,9 +102,8 @@ if (alg && (action === 'diff' || action === 'oldid')) {
   if (rev && action === 'diff') prev = await previousRevision(sql, alg.id, rev.id)
   if (!rev) Astro.response.status = 404
 }
-const names = shownAnalysis ? await caseNames(sql, shownAnalysis.sets.map((s) => ({ setId: s.id, caseId: s.caseId }))) : new Map()
+const { names, urlNames } = await caseNaming(sql, shownAnalysis?.sets.map((s) => s.id) ?? [])
 const caseName = (setId: string, caseId: string) => names.get(`${setId}/${caseId}`)
-const urlNames = await urlNamesOfSets(sql, shownAnalysis?.sets.map((s) => s.id) ?? [])
 const caseUrlName = (setId: string, caseId: string) => urlNames.get(`${setId}/${caseId}`)
 const sets = shownAnalysis ? await setNames(sql) : new Map<string, string>()
 const setName = (setId: string) => sets.get(setId)
