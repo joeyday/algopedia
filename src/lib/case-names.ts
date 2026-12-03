@@ -24,6 +24,31 @@ export function nameKey (name: string): string {
   return cleanName(name).normalize('NFKC').toLowerCase()
 }
 
+// A fixed locale, so the order doesn't depend on the server's.
+const nameCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'accent' })
+
+/**
+ * Alphabetical order of two names, ignoring case, with numbers compared by value
+ * ("OLL 2" before "OLL 10"). Names that differ only in ways this ignores, such
+ * as case or leading zeros, are ordered by code unit, so the order is always the same.
+ */
+export function compareNames (a: string, b: string): number {
+  const order = nameCollator.compare(a, b)
+  if (order !== 0) return order
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/**
+ * A copy of a set's cases in the order its page lists them: named cases
+ * alphabetically by canonical name (`compareNames`), then those with no name (or
+ * a blank one), in the order given.
+ */
+export function sortByName<T> (cases: readonly T[], nameOf: (item: T) => string | null | undefined): T[] {
+  const entries = cases.map((item) => ({ item, name: cleanName(nameOf(item) ?? '') }))
+  const named = entries.filter((e) => e.name !== '').sort((a, b) => compareNames(a.name, b.name))
+  return [...named, ...entries.filter((e) => e.name === '')].map((e) => e.item)
+}
+
 /**
  * Aliases from the edit form, one per line: cleaned, blanks dropped, duplicates
  * and the canonical name removed. `key` says which names count as the same.

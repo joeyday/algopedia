@@ -17,7 +17,7 @@ import {
   findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
   setForSegment, type SaveSetResult, type SetRevisionRow
 } from '../../../lib/server/set-pages'
-import { NAME_LIMITS, cleanName } from '../../../lib/case-names'
+import { NAME_LIMITS, cleanName, sortByName } from '../../../lib/case-names'
 import { EMPTY_SET_RECORD, parseSetAliases, setLabel, setNameProblem, type SetRecord } from '../../../lib/set-names'
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } from '../../../lib/server/policy'
@@ -156,8 +156,9 @@ const showCases = showView
 const { cards, skip } = showCases ? caseCards({ ...set, name }, await algsInSet(sql, set.id)) : { cards: [], skip: null }
 const records = showCases ? await caseRecords(sql, set.id) : new Map()
 const urlNames = showCases ? await setCaseUrlNames(sql, set.id, records) : new Map<string, string>()
-const withAlgs = cards.filter((c) => c.algs.length)
-const without = cards.filter((c) => !c.algs.length)
+const sorted = sortByName(cards, (c) => records.get(c.id)?.name)
+const withAlgs = sorted.filter((c) => c.algs.length)
+const without = sorted.filter((c) => !c.algs.length)
 const usedBy = showView ? methodsUsingSet(await currentMethods(sql), set.id) : []
 const shownName = setLabel(set.id, shown.name)
 ---
