@@ -319,6 +319,10 @@ describe('case short forms', () => {
     const cases: Array<[string, Names]> = [['a', n('OLL 1')], ['b', n('Orient 1')]]
     expect(setShortFormClash(cases, ['OLL'], ['Orient'])).toBeUndefined()
   })
+  it('lets a set name be dropped where cases share an address that is a case\'s id anyway', () => {
+    const cases: Array<[string, Names]> = [['a', n('OLL c')], ['b', n('Orient c')]]
+    expect(setShortFormClash(cases, ['OLL', 'Orient'], ['Orient'], ['a', 'b', 'c'])).toBeUndefined()
+  })
   it('refuses set names that change the kind of a claim on a shared address', () => {
     const cases: Array<[string, Names]> = [['a', n('New 9', ['Old 9'])], ['b', n('Static 9')]]
     expect(setShortFormClash(cases, ['Static', 'Old'], ['Static', 'New'])).toEqual({ kind: 'short', address: '9', caseIds: ['a', 'b'] })

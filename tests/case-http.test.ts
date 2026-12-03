@@ -13,6 +13,7 @@ import { routable } from '../src/lib/case-urls'
 import { createAlg } from '../src/lib/server/algs'
 import { setCaseUrlNames } from '../src/lib/server/case-pages'
 import { startSubmit } from '../src/lib/ui/submit-client'
+import { writeErrors } from '../src/copy'
 import { createTestDb, type TestDb } from './test-db'
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
@@ -288,6 +289,19 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(r.status).toBe(200)
     expect(canonical(r.html)).toBe('/set/OLL/1')
     expect(r.html).toMatch(/<h1[^>]*>Orient 1<\/h1>/)
+  })
+
+  it('refuses set names that would change which case a shared address opens, and says so', async () => {
+    await saveCase(other, 'OLL 1')
+    await saveCase(third, 'Orient 1')
+    // Both cases share /1, which only names saved before short forms could bring about.
+    const [page] = await db.sql<Array<{ id: number }>>`insert into set_pages (set_id) values ('OLL') returning id`
+    await db.sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, 'OLL', '{Orient}', '', '', 'edit')`
+    const before = await revisions('OLL')
+    const r = await edit('/set/OLL', 'OLL', 'Orient', [], '')
+    expect(r.status).toBe(400)
+    expect(r.html).toContain(writeErrors.setShortFormMoved('1', 'Orient 1', '/set/OLL/Orient_1', 'OLL 1', '/set/OLL/1'))
+    expect(await revisions('OLL')).toEqual(before)
   })
 
   it('loads an alias that reads like the canonical short form in place', async () => {
