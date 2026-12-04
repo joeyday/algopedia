@@ -1,0 +1,261 @@
+---
+// The diagram lab: a hidden page for the #48 diagram decisions (issue #66). It
+// draws case diagrams live under any combination of the research's options.
+// Local and dev only: production returns 404. Nothing links here, and it is
+// kept out of search engines. Its UI text is the lab's own, not site copy.
+import { DEPLOY_ENV } from 'astro:env/server'
+import { sql } from '../lib/server/db'
+import { labData } from '../lib/server/diagram-lab'
+import { CONDITIONS } from '../lib/diagram-engine/cvd'
+import notices from '../../THIRD_PARTY_NOTICES.md?raw'
+
+if (DEPLOY_ENV === 'prod') return new Response(null, { status: 404 })
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+const data = await labData(sql)
+const json = JSON.stringify(data).replace(/</g, '\\u003c')
+const sets = data.sets.map((s) => ({ id: s.id, label: s.id === 'Mixed' ? 'Mixed (the mockups’ 11)' : `${s.name} (${s.cases.length})` }))
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="Internal tool: case diagrams drawn live under every option from the diagram research." />
+    <title>Diagram lab</title>
+  </head>
+  <body>
+    <header class="lab-head" id="lab-top">
+      <h1>Diagram lab</h1>
+      <p>Every row is a design. Each draws the same cases under its own options; the stats beside it update as you change them. Rows are kept in this browser.</p>
+    </header>
+
+    <form class="toolbar" action="#" aria-label="Page settings">
+      <fieldset>
+        <legend>Sets</legend>
+        {sets.map((s) => <label class="opt"><input type="checkbox" name="set" value={s.id} /> {s.label}</label>)}
+      </fieldset>
+      <fieldset>
+        <legend>Cases</legend>
+        <label for="sample">Show</label>
+        <select id="sample">
+          <option value="curated">Curated sample</option>
+          <option value="all">All cases</option>
+          <option value="random">Random nine</option>
+        </select>
+        <button type="button" id="reshuffle">Reshuffle</button>
+      </fieldset>
+      <fieldset>
+        <legend>Color vision</legend>
+        <label for="cvd">Condition</label>
+        <select id="cvd">
+          {CONDITIONS.map((c) => <option value={c.id}>{c.label}</option>)}
+        </select>
+        <label for="severity">Anomaly severity</label>
+        <input type="range" id="severity" min="0" max="1" step="0.1" />
+        <output for="severity"></output>
+        <label class="opt"><input type="checkbox" id="show-all" /> Show all conditions</label>
+      </fieldset>
+      <fieldset>
+        <legend>Grayscale and blur</legend>
+        <label class="opt"><input type="checkbox" id="grayscale" /> Grayscale</label>
+        <label class="opt"><input type="checkbox" id="blur" /> Blur</label>
+        <label for="blur-radius">Radius</label>
+        <input type="range" id="blur-radius" min="0.25" max="6" step="0.25" />
+        <output for="blur-radius"></output>
+      </fieldset>
+      <fieldset>
+        <legend>Pixels</legend>
+        <label for="ratio">Pixel ratio</label>
+        <select id="ratio">
+          <option value="0">This screen’s own</option>
+          <option value="1">1 (simulated)</option>
+          <option value="1.25">1.25 (simulated)</option>
+          <option value="1.5">1.5 (simulated)</option>
+          <option value="2">2 (simulated)</option>
+          <option value="3">3 (simulated)</option>
+        </select>
+        <label for="enlarge">Enlarge simulated pixels</label>
+        <input type="range" id="enlarge" min="1" max="8" step="1" />
+        <output for="enlarge"></output>
+        <label class="opt"><input type="checkbox" id="magnifier" /> Magnifier</label>
+        <label for="zoom">Zoom</label>
+        <input type="range" id="zoom" min="2" max="8" step="1" />
+        <output for="zoom"></output>
+      </fieldset>
+      <fieldset>
+        <legend>Rows</legend>
+        <label for="add-preset">Start from</label>
+        <select id="add-preset"></select>
+        <button type="button" id="add-row">Add row</button>
+      </fieldset>
+      <fieldset class="share">
+        <legend>Share</legend>
+        <label for="import-text">Paste one configuration as JSON, or several as JSONL</label>
+        <textarea id="import-text" rows="3" spellcheck="false"></textarea>
+        <div class="buttons">
+          <button type="button" id="import-button">Import</button>
+          <label class="file">Import a file <input type="file" id="import-file" accept=".json,.jsonl,application/json" /></label>
+          <button type="button" id="copy-all">Copy all rows (JSONL)</button>
+          <button type="button" id="download-all">Download all rows (JSONL)</button>
+        </div>
+      </fieldset>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+
+    <div id="rows"></div>
+    <canvas id="loupe" width="240" height="240" hidden></canvas>
+
+    <footer class="credits">
+      <h2>Credits</h2>
+      <ul>
+        <li>Color naming: the c3 model by Jeffrey Heer and Maureen Stone, from the XKCD color survey. Copyright © 2011, Stanford University; used under the BSD 3-Clause License (<a href="https://github.com/StanfordHCI/c3">github.com/StanfordHCI/c3</a>). The license texts are below.</li>
+        <li>Color math, APCA and CAM16: <a href="https://colorjs.io">colorjs.io</a> by Lea Verou and Chris Lilley, MIT License.</li>
+        <li>Brettel 1997 and Viénot 1999 simulation parameters: <a href="https://github.com/DaltonLens/libDaltonLens">libDaltonLens</a> by Nicolas Burrus, public domain. Machado, Oliveira and Fernandes 2009 matrices, as published by the authors.</li>
+        <li>Size-scaled color difference: Szafir 2018; Stone, Szafir and Setlur 2014.</li>
+      </ul>
+      <details>
+        <summary>License texts</summary>
+        <pre class="notices">{notices}</pre>
+      </details>
+    </footer>
+
+    <script type="application/json" id="lab-data" set:html={json}></script>
+    <script>
+      import '../lib/diagram-lab/main'
+    </script>
+  </body>
+</html>
+<style is:global>
+  :root {
+    --bg: oklch(98.5% 0.004 91);
+    --surface: oklch(100% 0 0);
+    --text: oklch(22.7% 0.004 85);
+    --muted: oklch(51.8% 0.01 85);
+    --border: oklch(90.7% 0.01 88);
+    --ui-accent: oklch(47.8% 0.098 165);
+    /* Badges: one lightness and chroma, varying hue. */
+    --pass: oklch(48% 0.12 150);
+    --fail: oklch(48% 0.12 25);
+    --wait: oklch(48% 0 0);
+    --pass-bg: oklch(94% 0.04 150);
+    --fail-bg: oklch(94% 0.04 25);
+    --wait-bg: oklch(94% 0 0);
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: oklch(19.9% 0.004 107);
+      --surface: oklch(23.8% 0.006 107);
+      --text: oklch(94% 0.005 95);
+      --muted: oklch(70.3% 0.012 90);
+      --border: oklch(32.1% 0.007 95);
+      --ui-accent: oklch(73.9% 0.123 167);
+      --pass: oklch(78% 0.12 150);
+      --fail: oklch(78% 0.12 25);
+      --wait: oklch(78% 0 0);
+      --pass-bg: oklch(30% 0.05 150);
+      --fail-bg: oklch(30% 0.05 25);
+      --wait-bg: oklch(30% 0 0);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); }
+  a { color: var(--ui-accent); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .lab-head, .toolbar, #status, #rows, .credits { padding-left: 16px; padding-right: 16px; }
+  .lab-head h1 { font-size: 24px; margin: 16px 0 4px; }
+  .lab-head p { margin: 0 0 12px; color: var(--muted); max-width: 70ch; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  select, input[type="text"], input[type="number"], textarea { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+  :focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+  .toolbar fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; background: var(--surface); }
+  .toolbar legend { font-weight: 600; padding: 0 4px; }
+  .toolbar .opt { white-space: nowrap; }
+  .toolbar .share { flex: 1 1 420px; }
+  .toolbar .share textarea { width: 100%; font: 12px var(--mono); }
+  .toolbar .buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .toolbar .file input { max-width: 200px; }
+  #status { min-height: 1.4em; margin: 6px 0; color: var(--muted); }
+  #status.error, .error { color: var(--fail); }
+
+  .row { border: 1px solid var(--border); border-radius: 10px; margin: 0 0 16px; background: var(--surface); overflow: hidden; }
+  .row-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .row-name { font-weight: 600; flex: 1 1 200px; min-width: 0; }
+  .diagrams { background: var(--row-bg); color: var(--row-ink); padding: 10px; }
+  .set-block h2 { font-size: 13px; margin: 4px 0 6px; font-weight: 600; }
+  .cases { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-start; }
+  .cases figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .cases figcaption { font-size: 11px; display: flex; gap: 4px; align-items: center; }
+  .cases .dl { font-size: 10px; padding: 0 4px; background: transparent; color: inherit; border-color: color-mix(in oklch, var(--row-ink) 30%, transparent); }
+  .holder svg, .holder canvas { display: block; image-rendering: pixelated; }
+  .cvd-group { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; border: 1px dashed color-mix(in oklch, var(--row-ink) 30%, transparent); border-radius: 6px; }
+  .accent-demo { display: flex; gap: 16px; align-items: center; margin-bottom: 6px; font-size: 12px; }
+  .accent-demo a { color: var(--accent); }
+  .accent-demo .ring { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; padding: 0 6px; }
+
+  .row-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+  @media (min-width: 1100px) { .row-panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  .panel { padding: 6px 10px 10px; border-top: 1px solid var(--border); min-width: 0; }
+  .panel > summary { font-weight: 600; cursor: pointer; }
+  .controls { display: flex; flex-direction: column; gap: 4px; }
+  .section { border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; }
+  .section > summary { cursor: pointer; padding: 3px 0; }
+  .section[open] { padding-bottom: 8px; }
+  .section h3 { margin: 8px 0 2px; font-size: 13px; }
+  .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 3px 0; }
+  .ctl > label:first-child { min-width: 150px; }
+  .ctl.check > label { min-width: 0; }
+  .ctl input[type="range"] { flex: 1 1 140px; min-width: 100px; max-width: 280px; }
+  .ctl .num { width: 76px; }
+  .ctl .css { width: 210px; font: 12px var(--mono); }
+  .ctl .hex { width: 90px; font: 12px var(--mono); }
+  .ctl .unit, .hint { color: var(--muted); font-size: 12px; }
+  .ctl .warn { color: var(--fail); font-size: 12px; }
+  .swatch { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--border); display: inline-block; }
+  .picker { width: 100%; padding-left: 158px; }
+  .picker summary { color: var(--muted); font-size: 12px; cursor: pointer; }
+  .okl { display: flex; align-items: center; gap: 6px; }
+  .okl input { flex: 1 1 auto; max-width: 280px; }
+  .themed { border-left: 2px solid var(--border); padding-left: 6px; margin: 4px 0; }
+  .perset { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 12px; }
+  .perset-row { display: flex; align-items: center; gap: 6px; }
+  .perset-row > span:first-child { width: 44px; font-weight: 600; }
+  .net { display: grid; grid-template-columns: repeat(12, 18px); grid-template-rows: repeat(9, 18px); gap: 2px; margin: 6px 0; }
+  .net .sticker { width: 18px; height: 18px; padding: 0; border-radius: 3px; border: 1px solid oklch(30% 0 0); opacity: 0.35; }
+  .net .sticker[aria-pressed="true"] { opacity: 1; outline: 2px solid var(--text); }
+
+  .headline { margin: 4px 0 8px; }
+  .badges { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+  .badges li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 0 8px; padding: 3px 6px; border-radius: 6px; }
+  .badges .val { grid-column: 2; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .badges .badge { font-weight: 700; font-size: 12px; text-transform: uppercase; grid-row: span 2; align-self: start; }
+  .badges li.pass { background: var(--pass-bg); } .badges li.pass .badge { color: var(--pass); }
+  .badges li.fail { background: var(--fail-bg); } .badges li.fail .badge { color: var(--fail); }
+  .badges li.wait { background: var(--wait-bg); } .badges li.wait .badge { color: var(--wait); }
+  .stats-body details { margin: 4px 0; }
+  .stats-body summary { cursor: pointer; }
+  .scroll { overflow-x: auto; }
+  table.stats { border-collapse: collapse; font-size: 12px; margin: 4px 0; }
+  table.stats th, table.stats td { border-bottom: 1px solid var(--border); padding: 2px 6px; text-align: left; white-space: nowrap; }
+  table.stats td { font-variant-numeric: tabular-nums; }
+  table.stats .low { color: var(--fail); font-weight: 600; }
+  ul.plain { margin: 0; padding-left: 18px; font-size: 12px; }
+
+  #loupe { position: fixed; z-index: 10; width: 240px; height: 240px; border: 2px solid var(--text); border-radius: 8px; image-rendering: pixelated; pointer-events: none; background: var(--surface); }
+  .credits { color: var(--muted); font-size: 12px; padding-bottom: 32px; }
+  .credits h2 { font-size: 14px; }
+  .credits .notices { white-space: pre-wrap; font: 11px/1.4 var(--mono); max-width: 90ch; }
+  @media (max-width: 600px) {
+    .ctl > label:first-child { min-width: 0; width: 100%; }
+    .picker { padding-left: 0; }
+  }
+</style>

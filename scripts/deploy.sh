@@ -20,7 +20,7 @@ gcloud run deploy algopedia \
   --image="$IMAGE" \
   --service-account="algopedia-run@$PROJECT.iam.gserviceaccount.com" \
   --set-secrets=DATABASE_URL=database-url:latest,IP_HASH_KEY=ip-hash-key:latest \
-  --update-env-vars=TRUSTED_PROXY_HOPS=1 \
+  --update-env-vars=TRUSTED_PROXY_HOPS=1,DEPLOY_ENV="$ENV" \
   --allow-unauthenticated \
   --min-instances=0 \
   --max-instances="$MAX_INSTANCES" \

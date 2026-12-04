@@ -37,8 +37,13 @@ function cellOf (face: Face, row: number, col: number): [number, number] | undef
 
 interface Sticker { face: Face, row: number, col: number, fill: string }
 
-export function stickers (state: CubeState, mask: Mask): Sticker[] {
-  const out: Sticker[] = []
+/** What a sticker shows: the face whose color it has, or M when it's masked. */
+export type StickerColor = Face | 'M'
+export interface StickerKey { face: Face, row: number, col: number, color: StickerColor }
+
+/** Every sticker's position and color, before colors are chosen (the new diagram engine draws from these). */
+export function stickerKeys (state: CubeState, mask: Mask): StickerKey[] {
+  const out: StickerKey[] = []
   for (const orbit of ['EDGES', 'CORNERS'] as const) {
     const n = orbit === 'EDGES' ? 2 : 3
     FACELETS[orbit].forEach((slotStickers, slot) => {
@@ -47,9 +52,8 @@ export function stickers (state: CubeState, mask: Mask): Sticker[] {
       slotStickers.forEach(([face, row, col], k) => {
         const [home] = at(at(FACELETS[orbit], piece), (((k - o) % n) + n) % n)
         const m = mask(orbit, piece)
-        const fill =
-          m === 'dim' ? MASKED : m === 'top-only' ? (home === 'U' ? FACE_COLORS.U : MASKED) : FACE_COLORS[home]
-        out.push({ face, row, col, fill })
+        const color = m === 'dim' ? 'M' : m === 'top-only' ? (home === 'U' ? 'U' : 'M') : home
+        out.push({ face, row, col, color })
       })
     })
   }
@@ -57,9 +61,13 @@ export function stickers (state: CubeState, mask: Mask): Sticker[] {
   FACELETS.CENTERS.forEach((slotStickers) => {
     const [face, row, col] = at(slotStickers, 0)
     const dim = face === 'U' && mask('EDGES', 0) === 'dim'
-    out.push({ face, row, col, fill: dim ? MASKED : FACE_COLORS[face] })
+    out.push({ face, row, col, color: dim ? 'M' : face })
   })
   return out
+}
+
+export function stickers (state: CubeState, mask: Mask): Sticker[] {
+  return stickerKeys(state, mask).map(({ face, row, col, color }) => ({ face, row, col, fill: color === 'M' ? MASKED : FACE_COLORS[color] }))
 }
 
 type Point = readonly [number, number]

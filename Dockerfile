@@ -8,7 +8,8 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:22-slim
 WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0
+# DEPLOY_ENV defaults to prod, so dev-only pages stay hidden unless a deploy says otherwise.
+ENV NODE_ENV=production HOST=0.0.0.0 DEPLOY_ENV=prod
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
