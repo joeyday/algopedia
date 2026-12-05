@@ -1,0 +1,41 @@
+---
+// A set page's cards for some of its cases, each headed at the given level so
+// the page's outline stays whole at any depth of case groups.
+import { casePath } from '../lib/alg-url'
+import type { CaseRecord } from '../lib/case-names'
+import type { AlgSetId } from '../lib/analyzer/sets'
+import type { CaseCard } from '../lib/server/cases'
+import { setPage as copy } from '../copy'
+
+interface Props {
+  setId: AlgSetId
+  cases: CaseCard[]
+  records: ReadonlyMap<string, CaseRecord>
+  /** What the set's named cases go by in their URLs, by case id. */
+  urlNames: ReadonlyMap<string, string>
+  heading: 'h3' | 'h4'
+}
+
+const { setId, cases, records, urlNames, heading: Heading } = Astro.props
+---
+<ul class="sets cases">
+  {cases.map((c) => {
+    const path = casePath(setId, c.id, '', urlNames.get(c.id))
+    return (
+      <li class="set">
+        <Heading><a href={path}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></Heading>
+        <a class="diagram" href={path} set:html={c.diagram}></a>
+        <p class="case-facts">
+          {c.probability && <>{copy.probability(c.probability)}<br /></>}
+          {c.algs.length ? copy.algCount(c.algs.length) : <span class="hint">{copy.noAlgs}</span>}
+        </p>
+      </li>
+    )
+  })}
+</ul>
+
+<style>
+  .cases .set { padding: 10px 12px 12px; }
+  .cases :global(.diagram svg) { width: 120px; height: 120px; }
+  .case-facts { margin: 6px 0 0; font-size: 13px; }
+</style>

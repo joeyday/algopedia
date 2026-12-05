@@ -14,7 +14,8 @@ Algopedia is a wiki where anyone can collaborate on an encyclopedia of twisty-pu
 - **Alg set.** All the algs that can do a step, named after the step: F2L, OLL, PLL and so on. **An alg set and its step are one-to-one (decided 2026-11-30),** so one page and one id cover both. That's safe because membership is defined by the step: an alg is in the set when its case state is one of the step's states (see [Layer 1](#layer-1-alg-set-membership-and-diagrams)). It is not the same thing as someone's chosen list of one alg per case, which is a *learning set* (see [#9](https://github.com/joeyday/algopedia/issues/9)).
 - **Case** (layer 2, built 2026-11-30). A class of states that a step treats as the same. Cases belong to the step, not to any alg: an alg *solves* a case, and a case has many algs. Case names like "T-perm" are names for cases, never for algs.
 - **Unsubmitted alg** (working name, 2026-11-30; may change). A valid alg nobody has submitted yet. Its page still works at its usual URL and shows the analysis, which is worked out on the fly, but it has no record, community text or history until someone submits it.
-- **Case family** (a later layer). A named group of cases that the same alg can solve, such as J-perm, which includes its rotations and mirrors.
+- **Case group** (built 2026-12-05). Some of one set's cases, gathered by the case each makes in another set: PLL's cases grouped by the CPLL case their corners make. See [Case groups](#case-groups-built-2026-12-05).
+- **Case family** (a later layer). A named group of cases that the same alg can solve, such as J-perm, which includes its rotations and mirrors. It is not a case group.
 
 ## Analyzer pipeline
 
@@ -112,10 +113,30 @@ Each alg set is a predicate on the alg's net effect, evaluated for every set. **
 
 ### Layer 3: set and case pages (built 2026-11-30)
 
-- `/set` lists every set, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, cases with algs first. Within each of those two groups, named cases come alphabetically by canonical name, ignoring case and with numbers by value (`OLL 2` before `OLL 10`), then unnamed cases, most likely first (for F2L, whose probabilities aren't known, by their shortest alg) ([#62](https://github.com/joeyday/algopedia/issues/62)). `/set/PLL/T-perm` shows one case and every alg on the site for it, each with its own exact diagram; a case with no name yet lives at `/set/PLL/<case id>`.
+- `/set` lists every set, and the alg entry form lives at `/submit`. `/set/PLL` shows the set's cases with their canonical diagrams, probabilities and how many algs on the site solve each, in [case groups](#case-groups-built-2026-12-05) if the set has them, and otherwise as one list. In each list, named cases come alphabetically by canonical name, ignoring case and with numbers by value (`OLL 2` before `OLL 10`), then unnamed cases, most likely first (for F2L, whose probabilities aren't known, by their shortest alg) ([#62](https://github.com/joeyday/algopedia/issues/62)). Cases with and without algs aren't listed apart. `/set/PLL/T-perm` shows one case and every alg on the site for it, each with its own exact diagram; a case with no name yet lives at `/set/PLL/<case id>`.
 - Alg pages link each set diagram to its set and to the case the alg solves, and each set in the facts list's "Alg sets" row to its set page ([#41](https://github.com/joeyday/algopedia/issues/41)).
 - Set and case pages both have community names, aliases and text (see [Set names](#set-names-built-2026-11-30) and [Case names](#case-names-built-2026-11-30)).
 - Methods sit one level above sets: the home page (`/`) lists them and `/method/CFOP` shows one (see [Methods](#methods-built-2026-12-01)).
+
+#### Case groups (built 2026-12-05)
+
+A set page can show its cases in case groups, a level between the set and its cases ([#4](https://github.com/joeyday/algopedia/issues/4)). Big sets such as ZBLL need it to be browsable; smaller ones get meaningful groupings.
+
+- **A group is a case of another set.** A set's definition (`src/lib/analyzer/sets.ts`) may name the set its cases are grouped by, and a second set that divides each of those groups again. Groups use the grouping set's predicate, mask and case division, with AUF factored out as for alg sets: a case goes in the group of the grouping set's case that its states make. Only the states the grouping set can face (its cases and its skip) decide that, which matters for CMLL: it ignores the edges that OCLL needs oriented.
+- **The grouping set's solved state is a group too,** the skip, so every case lands in exactly one group at each level. PLL's "CPLL skip" holds the cases whose corners are already permuted; nothing checks that they're EPLLs. Building the groups fails if a case would be in two groups or none.
+- **The groupings so far,** written in code until the community can define them along with predicates ([#7](https://github.com/joeyday/algopedia/issues/7)):
+
+  | Set | Grouped by | Groups (cases in each) |
+  | --- | --- | --- |
+  | PLL | CPLL | adjacent swap 12, diagonal swap 5 (including E-perm), CPLL skip 4 |
+  | ZBLL | OCLL, then COLL | H 40; Pi, U, T, S, AS and L 72 each; OCLL skip 21. T is six COLL groups of 12, and OCLL skip divides as PLL does |
+  | COLL, CMLL | OCLL | H 4; Pi, U, T, S, AS and L 6 each; OCLL skip 2 |
+  | OLL | EOLL | the three EOLL cases, and EOLL skip 7 |
+
+  F2L, ZBLS, EOLL, OCLL, CPLL and EPLL aren't grouped.
+- **Names come from the grouping set.** A group is called what the grouping set's case is called, or shown as an unnamed case is ("CPLL case" and its id). The skip group is named for the grouping set, such as "CPLL skip", using the set's current name.
+- **Order.** Named groups come first, alphabetically as cases are, then unnamed ones (most likely first), and the skip group last. A group with no cases isn't shown. The cases in a group are in the same order as an ungrouped set's.
+- **On the page,** each group is a section with a heading and its count of cases, nested groups one heading level down. There are no group pages yet, and case URLs don't mention groups. Group pages, with editable names and descriptions, wait for [#5](https://github.com/joeyday/algopedia/issues/5).
 
 #### Methods (built 2026-12-01)
 

@@ -105,8 +105,10 @@ export const setPage = {
   summary: (cases: number, skip: string) => `${cases} cases. The step is already done (a skip) ${skip} of the time.`,
   f2lSummary: 'F2L has too many states to list every case, so its cases appear here as algs for them are added.',
   howCasesWork: 'Two states are the same case when a U turn before and after makes their diagrams match. Mirrors are different cases. Case ids are worked out from the set’s definition, so they stay the same as long as it does. Anyone can give a case a name.',
-  withAlgsHeading: 'Cases with algs',
-  withoutAlgsHeading: 'Cases with no algs yet',
+  /** Over the list of cases of a set that has no case groups. */
+  casesHeading: 'Cases',
+  /** The heading of the group of cases that are no case of the grouping set, such as "CPLL skip". */
+  skipGroup: (groupingSetName: string) => `${groupingSetName} skip`,
   noAlgs: 'No algs yet',
   probability: (p: string) => `Probability ${p}`,
   algCount: (n: number) => `${n} ${n === 1 ? 'alg' : 'algs'}`,
