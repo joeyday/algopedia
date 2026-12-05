@@ -21,7 +21,7 @@ const Heading = nested ? 'h3' : 'h2'
 ---
 {groups.map((g) => (
   <section>
-    <Heading class="group-heading">{g.name} <span class="hint">({g.cases.length})</span></Heading>
+    <Heading class="group-heading">{g.name}{' '}<span class="hint">({g.cases.length})</span></Heading>
     {g.groups.length > 0 ? (
       <Astro.self setId={setId} groups={g.groups} records={records} urlNames={urlNames} nested />
     ) : (

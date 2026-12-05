@@ -188,6 +188,16 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(card?.slice(1)).toEqual(['/set/OLL/27', '/set/OLL/27'])
   })
 
+  it('keeps a space between a case group\'s name and its count, at both heading levels', async () => {
+    /** The text of a page's headings of one level, tags stripped. */
+    const headings = (html: string, level: 2 | 3): string[] =>
+      [...html.matchAll(new RegExp(`<h${level}\\b[^>]*>(.*?)</h${level}>`, 'gs'))].map((m) => (m[1] ?? '').replace(/<[^>]*>/g, ''))
+    expect(headings((await get('/set/PLL')).html, 2)).toContain('CPLL skip (4)')
+    const zbll = (await get('/set/ZBLL')).html
+    expect(headings(zbll, 2)).toContain('OCLL skip (21)')
+    expect(headings(zbll, 3)).toContain('COLL skip (4)')
+  })
+
   // Names whose URLs Astro treats specially, each tried as a full name and after the set's name.
   const AWKWARD = [
     '.html', '.html.html', '.html.html.html', '.html.html.html.html', 'x.html', 'index.html', 'index.html.html', '.index.html', '.HTML', '.htm', '..html',
