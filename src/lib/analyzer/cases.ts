@@ -270,6 +270,8 @@ function lastSlotOrbits (): Orbit16[] {
   return lsOrbits
 }
 
+const orbitsOf = (space: 'last-layer' | 'last-slot'): Orbit16[] => space === 'last-layer' ? lastLayerOrbits() : lastSlotOrbits()
+
 const setCaseCache = new Map<AlgSetId, SetCases>()
 
 /**
@@ -286,7 +288,7 @@ export function enumerateCases (setId: AlgSetId): SetCases | null {
 
   const skip = solvedKey(set)
   const byKey = new Map<string, { representative: CubeState, states: number, member: boolean }>()
-  for (const o of set.space === 'last-layer' ? lastLayerOrbits() : lastSlotOrbits()) {
+  for (const o of orbitsOf(set.space)) {
     const { key, representative } = caseKeyFromVariants(o.variants, set.mask)
     const member = matchesUpToAuf(set, o.variants)
     const entry = byKey.get(key)
@@ -306,4 +308,42 @@ export function enumerateCases (setId: AlgSetId): SetCases | null {
   const result = { setId, cases, total, skipProbability: skipStates / total }
   setCaseCache.set(setId, result)
   return result
+}
+
+// ---- Case groups ----
+
+const groupCache = new Map<string, ReadonlyMap<string, string | null>>()
+
+/**
+ * Which case of `groupSetId` each case of `setId` makes, by case id; null when
+ * it's the grouping set's skip. Only the states the grouping set can face (its
+ * cases and its skip) say which: CMLL ignores edges that OCLL needs oriented,
+ * so a CMLL case's group is read from its states that have them oriented.
+ * Throws unless every case lands in exactly one group.
+ */
+export function caseGroupIds (setId: AlgSetId, groupSetId: AlgSetId): ReadonlyMap<string, string | null> {
+  const cacheKey = `${setId}/${groupSetId}`
+  const cached = groupCache.get(cacheKey)
+  if (cached != null) return cached
+
+  const set = ALG_SETS.find((s) => s.id === setId)
+  const groupSet = ALG_SETS.find((s) => s.id === groupSetId)
+  const all = enumerateCases(setId)
+  if (set?.space == null || groupSet == null || all == null) throw new Error(`${setId} can't be grouped by ${groupSetId}.`)
+  const caseIds = new Map(all.cases.map((c) => [c.key, c.id]))
+  const skip = solvedKey(groupSet)
+  const found = new Map<string, string | null>()
+  for (const o of orbitsOf(set.space)) {
+    const { key: groupKey } = caseKeyFromVariants(o.variants, groupSet.mask)
+    if (groupKey !== skip && !matchesUpToAuf(groupSet, o.variants)) continue
+    const id = caseIds.get(caseKeyFromVariants(o.variants, set.mask).key)
+    if (id === undefined) continue
+    const group = groupKey === skip ? null : caseIdOf(groupSetId, groupKey)
+    if (found.has(id) && found.get(id) !== group) throw new Error(`${setId} case ${id} is in two ${groupSetId} groups.`)
+    found.set(id, group)
+  }
+  const missing = all.cases.find((c) => !found.has(c.id))
+  if (missing !== undefined) throw new Error(`${setId} case ${missing.id} is in no ${groupSetId} group.`)
+  groupCache.set(cacheKey, found)
+  return found
 }

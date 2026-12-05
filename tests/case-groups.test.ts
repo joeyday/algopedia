@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest'
+import { analyze } from '../src/lib/analyzer'
+import { aufVariants, caseGroupIds, enumerateCases, identifyCase } from '../src/lib/analyzer/cases'
+import { ALG_SETS, type AlgSetId } from '../src/lib/analyzer/sets'
+import { caseCards, findSet } from '../src/lib/server/cases'
+import { type CaseGroup, type GroupNaming, groupCases, groupingSets } from '../src/lib/server/case-groups'
+import { casePage, setPage } from '../src/copy'
+import { CASE_NAMES } from '../scripts/data/case-names'
+
+/** The id of the case of a set that an alg solves. */
+async function caseOf (setId: AlgSetId, alg: string): Promise<string> {
+  const r = await analyze(alg)
+  if (!r.ok) throw new Error(`${alg}: ${r.error}`)
+  const found = r.analysis.sets.find((s) => s.id === setId)
+  if (found === undefined) throw new Error(`${alg} isn't in ${setId}.`)
+  return found.caseId
+}
+
+/** Names for every grouping set, with the standard names of `named` sets' cases. */
+async function standardNaming (...named: AlgSetId[]): Promise<Map<AlgSetId, GroupNaming>> {
+  const naming = new Map<AlgSetId, GroupNaming>()
+  for (const { id } of ALG_SETS) {
+    const caseNames = new Map<string, string>()
+    if (named.includes(id)) {
+      // OCLL's cases go by the short names of the OLL cases that orient only corners.
+      for (const e of CASE_NAMES.filter((e) => e.set === (id === 'OCLL' ? 'OLL' : id))) {
+        if (id !== 'OCLL') caseNames.set(await caseOf(id, e.alg), e.name)
+        else if (/^OLL 2[1-7]$/.test(e.name)) caseNames.set(await caseOf(id, e.alg), (e.aliases[0] ?? '').replace('Antisune', 'AS').replace('Sune', 'S'))
+      }
+    }
+    naming.set(id, { setName: id, caseNames })
+  }
+  return naming
+}
+
+async function grouped (setId: AlgSetId, naming: Map<AlgSetId, GroupNaming>): Promise<Array<CaseGroup<{ id: string }>>> {
+  const set = findSet(setId)
+  if (set === undefined) throw new Error(`No ${setId} set.`)
+  return groupCases(set, caseCards(set, []).cards, naming)
+}
+
+const sizes = (groups: Array<CaseGroup<unknown>>): Array<[string, number]> => groups.map((g) => [g.name, g.cases.length])
+const named = (groups: Array<CaseGroup<{ id: string }>>, name: string): CaseGroup<{ id: string }> => {
+  const found = groups.find((g) => g.name === name)
+  if (found === undefined) throw new Error(`No ${name} group.`)
+  return found
+}
+const ids = (g: { cases: Array<{ id: string }> }): string[] => g.cases.map((c) => c.id).sort()
+
+const AA = "x R' U R' D2 R U' R' D2 R2 [x']"
+const E = "x' R U' R' D R U R' D' R U R' D R U' R' D' [x]"
+const UA = "R U' R U R U R U' R' U' R2"
+const CORNERS_ADJACENT = "R U R' U' R' F R2 U' R' U' R U R' F'" // T-perm
+const CORNERS_DIAGONAL = "F R U' R' U' R U R' F' R U R' U' R' F R F'" // Y-perm
+
+describe('case groups', () => {
+  it('groups only the sets that name a grouping', () => {
+    expect(Object.fromEntries(ALG_SETS.map((s) => [s.id, groupingSets(s)]))).toEqual({
+      F2L: [], ZBLS: [], OLL: ['EOLL'], EOLL: [], OCLL: [], PLL: ['CPLL'], CPLL: [], EPLL: [], ZBLL: ['OCLL', 'COLL'], COLL: ['OCLL'], CMLL: ['OCLL']
+    })
+  })
+
+  it('puts every case in exactly one group at each level, adding up to the set', async () => {
+    const naming = await standardNaming()
+    for (const set of ALG_SETS.filter((s) => s.grouping !== undefined)) {
+      const all = enumerateCases(set.id)?.cases.map((c) => c.id).sort() ?? []
+      let level = await grouped(set.id, naming)
+      for (const groupSet of groupingSets(set)) {
+        expect(level.flatMap(ids).sort(), `${set.id} by ${groupSet}`).toEqual(all)
+        expect(level.reduce((n, g) => n + g.cases.length, 0)).toBe(all.length)
+        expect(caseGroupIds(set.id, groupSet).size).toBe(all.length)
+        for (const g of level.filter((g) => g.groups.length > 0)) expect(g.groups.flatMap(ids).sort()).toEqual(ids(g))
+        level = level.flatMap((g) => g.groups)
+      }
+    }
+  })
+
+  it('groups PLL by CPLL', async () => {
+    const naming = await standardNaming()
+    const adjacent = await caseOf('CPLL', CORNERS_ADJACENT)
+    const diagonal = await caseOf('CPLL', CORNERS_DIAGONAL)
+    naming.set('CPLL', { setName: 'CPLL', caseNames: new Map([[adjacent, 'Adjacent swap'], [diagonal, 'Diagonal swap']]) })
+    const groups = await grouped('PLL', naming)
+    expect(sizes(groups)).toEqual([['Adjacent swap', 12], ['Diagonal swap', 5], [setPage.skipGroup('CPLL'), 4]])
+    expect(groups.map((g) => g.caseId)).toEqual([adjacent, diagonal, null])
+    expect(ids(named(groups, 'Adjacent swap'))).toContain(await caseOf('PLL', AA))
+    expect(ids(named(groups, 'Diagonal swap'))).toContain(await caseOf('PLL', E))
+    expect(ids(named(groups, 'CPLL skip'))).toContain(await caseOf('PLL', UA))
+    expect(groups.every((g) => g.groups.length === 0)).toBe(true)
+  })
+
+  it('groups ZBLL by OCLL, then by COLL', async () => {
+    const groups = await grouped('ZBLL', await standardNaming('OCLL'))
+    expect(sizes(groups)).toEqual([['AS', 72], ['H', 40], ['L', 72], ['Pi', 72], ['S', 72], ['T', 72], ['U', 72], ['OCLL skip', 21]])
+    expect(named(groups, 'T').groups.map((g) => g.cases.length)).toEqual([12, 12, 12, 12, 12, 12])
+    for (const g of groups) expect(g.groups.reduce((n, sub) => n + sub.cases.length, 0), g.name).toBe(g.cases.length)
+
+    // Within the OCLL skip are the PLLs, divided as PLL by CPLL divides them.
+    const skip = named(groups, 'OCLL skip')
+    expect(skip.groups.map((g) => g.cases.length).sort((a, b) => a - b)).toEqual([4, 5, 12])
+    expect(skip.groups.at(-1)).toMatchObject({ caseId: null, name: 'COLL skip' })
+    const pll = await grouped('PLL', await standardNaming())
+    const zbll = findSet('ZBLL')
+    if (zbll === undefined) throw new Error('No ZBLL set.')
+    const zbllOf = new Map(enumerateCases('PLL')?.cases.map((c) => [c.id, identifyCase(zbll, aufVariants(c.representative))?.id ?? '']))
+    expect(zbllOf.size).toBe(21)
+    const partition = (lists: string[][]): string[] => lists.map((l) => [...l].sort().join()).sort()
+    expect(partition(skip.groups.map(ids))).toEqual(partition(pll.map((g) => g.cases.map((c) => zbllOf.get(c.id) ?? ''))))
+  })
+
+  it.each(['COLL', 'CMLL'] as const)('groups %s by OCLL', async (setId) => {
+    const groups = await grouped(setId, await standardNaming('OCLL'))
+    expect(sizes(groups)).toEqual([['AS', 6], ['H', 4], ['L', 6], ['Pi', 6], ['S', 6], ['T', 6], ['U', 6], ['OCLL skip', 2]])
+    const sune = CASE_NAMES.find((e) => e.name === 'OLL 27')?.alg ?? ''
+    expect(ids(named(groups, 'S'))).toContain(await caseOf(setId, sune))
+    expect(ids(named(groups, 'OCLL skip'))).toContain(await caseOf(setId, CORNERS_DIAGONAL))
+  })
+
+  it('groups OLL by EOLL', async () => {
+    const groups = await grouped('OLL', await standardNaming())
+    expect(groups).toHaveLength(4)
+    expect(groups.at(-1)).toMatchObject({ caseId: null, name: 'EOLL skip' })
+    expect(groups.at(-1)?.cases).toHaveLength(7)
+    expect(groups.reduce((n, g) => n + g.cases.length, 0)).toBe(57)
+  })
+
+  it('names unnamed groups as unnamed cases are, and orders named, unnamed, then skip', async () => {
+    const eoll = enumerateCases('EOLL')?.cases.map((c) => c.id) ?? []
+    const [first = '', second = '', third = ''] = eoll
+    const naming = await standardNaming()
+    naming.set('EOLL', { setName: 'Edges', caseNames: new Map([[third, 'Line']]) })
+    const groups = await grouped('OLL', naming)
+    expect(groups.map((g) => g.name)).toEqual(['Line', casePage.title('Edges', first), casePage.title('Edges', second), 'Edges skip'])
+
+    naming.set('EOLL', { setName: 'EOLL', caseNames: new Map([[first, 'Case 10'], [second, 'case 9'], [third, 'Dot']]) })
+    expect((await grouped('OLL', naming)).map((g) => g.name)).toEqual(['case 9', 'Case 10', 'Dot', 'EOLL skip'])
+  })
+
+  it('keeps the order of the cases it\'s given within each group', async () => {
+    const set = findSet('ZBLL')
+    if (set === undefined) throw new Error('No ZBLL set.')
+    const cards = caseCards(set, []).cards.reverse()
+    const position = new Map(cards.map((c, i) => [c.id, i]))
+    const all = groupCases(set, cards, await standardNaming()).flatMap((g) => [g, ...g.groups])
+    for (const g of all) {
+      const at = g.cases.map((c) => position.get(c.id) ?? -1)
+      expect(at).toEqual([...at].sort((a, b) => a - b))
+    }
+  })
+})
