@@ -5,12 +5,15 @@
 // community text) at once.
 import Base from '../../../layouts/Base.astro'
 import SetDiff from '../../../components/SetDiff.astro'
+import CaseGroups from '../../../components/CaseGroups.astro'
+import CaseList from '../../../components/CaseList.astro'
 import { casePath, setPath } from '../../../lib/alg-url'
 import { methodPath, methodsUsingSet } from '../../../lib/method-names'
 import { currentMethods } from '../../../lib/server/methods'
 import { sql } from '../../../lib/server/db'
 import { algsInSet } from '../../../lib/server/sets'
 import { caseCards } from '../../../lib/server/cases'
+import { groupCases, groupNaming, groupingSets } from '../../../lib/server/case-groups'
 import { caseNaming, caseRecords, setCaseUrlNames } from '../../../lib/server/case-pages'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
@@ -157,8 +160,8 @@ const { cards, skip } = showCases ? caseCards({ ...set, name }, await algsInSet(
 const records = showCases ? await caseRecords(sql, set.id) : new Map()
 const urlNames = showCases ? await setCaseUrlNames(sql, set.id, records) : new Map<string, string>()
 const sorted = sortByName(cards, (c) => records.get(c.id)?.name)
-const withAlgs = sorted.filter((c) => c.algs.length)
-const without = sorted.filter((c) => !c.algs.length)
+const grouped = showCases && groupingSets(set).length > 0
+const groups = grouped ? groupCases(set, sorted, await groupNaming(sql, set)) : []
 const usedBy = showView ? methodsUsingSet(await currentMethods(sql), set.id) : []
 const shownName = setLabel(set.id, shown.name)
 ---
@@ -247,24 +250,14 @@ const shownName = setLabel(set.id, shown.name)
       </section>
       <p class="hint">{copy.howCasesWork}</p>
 
-      {[[copy.withAlgsHeading, withAlgs], [copy.withoutAlgsHeading, without]].map(([heading, list]) =>
-        (list as typeof cards).length > 0 && (
-          <section>
-            <h2>{heading as string} <span class="hint">({(list as typeof cards).length})</span></h2>
-            <ul class="sets cases">
-              {(list as typeof cards).map((c) => (
-                <li class="set">
-                  <h3><a href={casePath(set.id, c.id, '', urlNames.get(c.id))}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></h3>
-                  <a class="diagram" href={casePath(set.id, c.id, '', urlNames.get(c.id))} set:html={c.diagram}></a>
-                  <p class="case-facts">
-                    {c.probability && <>{copy.probability(c.probability)}<br /></>}
-                    {c.algs.length ? copy.algCount(c.algs.length) : <span class="hint">{copy.noAlgs}</span>}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+      {grouped ? (
+        <CaseGroups setId={set.id} groups={groups} records={records} urlNames={urlNames} />
+      ) : sorted.length > 0 && (
+        <section>
+          <h2>{copy.casesHeading} <span class="hint">({sorted.length})</span></h2>
+          <CaseList setId={set.id} cases={sorted} records={records} urlNames={urlNames} heading="h3" />
+        </section>
+      )}
     </>
   )}
 </Base>
@@ -291,7 +284,4 @@ const shownName = setLabel(set.id, shown.name)
   .used-by { padding-left: 24px; max-width: 65ch; overflow-wrap: anywhere; }
   .used-by li { margin: 6px 0; }
   .used-by a { font-weight: 600; }
-  .cases .set { padding: 10px 12px 12px; }
-  .cases :global(.diagram svg) { width: 120px; height: 120px; }
-  .case-facts { margin: 6px 0 0; font-size: 13px; }
 </style>
