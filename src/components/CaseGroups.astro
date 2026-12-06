@@ -1,0 +1,37 @@
+---
+// A set page's case groups, a section each: h2 for the outer groups, h3 for
+// the groups nested in them, and the cases' own headings one level below.
+import CaseList from './CaseList.astro'
+import type { CaseRecord } from '../lib/case-names'
+import type { AlgSetId } from '../lib/analyzer/sets'
+import type { CaseCard } from '../lib/server/cases'
+import type { CaseGroup } from '../lib/server/case-groups'
+
+interface Props {
+  setId: AlgSetId
+  groups: Array<CaseGroup<CaseCard>>
+  records: ReadonlyMap<string, CaseRecord>
+  urlNames: ReadonlyMap<string, string>
+  /** True for the groups inside another group. */
+  nested?: boolean
+}
+
+const { setId, groups, records, urlNames, nested = false } = Astro.props
+const Heading = nested ? 'h3' : 'h2'
+---
+{groups.map((g) => (
+  <section>
+    <Heading class="group-heading">{g.name}{' '}<span class="hint">({g.cases.length})</span></Heading>
+    {g.groups.length > 0 ? (
+      <Astro.self setId={setId} groups={g.groups} records={records} urlNames={urlNames} nested />
+    ) : (
+      <CaseList setId={setId} cases={g.cases} records={records} urlNames={urlNames} heading={nested ? 'h4' : 'h3'} />
+    )}
+  </section>
+))}
+
+<style>
+  .group-heading { overflow-wrap: anywhere; }
+  h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
+  h3 { font: 600 17px var(--serif); margin: 20px 0 10px; }
+</style>
