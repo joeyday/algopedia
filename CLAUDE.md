@@ -27,7 +27,7 @@ Joey is the owner. He's a long-time software engineer and is opinionated about c
 
 ## Secrets
 
-Joey shares credentials with agents through 1Password. Read them from the `Agents` vault with `op read "op://Agents/<item>/<field>"`; under T3 Code the service account token is already in the environment. Prefer `op://` references over pasting values or adding new ones to `.env`. If something isn't in the vault, tell Joey which item and field to add; the service account is read-only. Never ask him to paste a secret into the chat.
+Joey shares credentials with agents through 1Password. Read them from the `Claude Code` vault with `op read "op://xajjpgr6yxttl5nhura6rtd5tu/<item>/<field>"` (always the vault ID, never its name); under T3 Code the service account token is already in the environment. Prefer `op://` references over pasting values or adding new ones to `.env`. If something isn't in the vault, tell Joey which item and field to add; the service account is read-only. Never ask him to paste a secret into the chat.
 
 ## Troubleshooting
 
