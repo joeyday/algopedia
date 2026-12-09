@@ -27,6 +27,8 @@ Admin scripts: `npm run db:reanalyze` (after bumping `ANALYZER_VERSION`), `npm r
 
 Each deployed environment is its own GCP project, deployed through GitHub Actions ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)): lint, test, check, build the image, apply migrations, then deploy to Cloud Run. A push to `main` deploys dev, and a release tag deploys production. Nothing else deploys.
 
+The same checks run on every pull request ([.github/workflows/ci.yml](.github/workflows/ci.yml)). `main` is protected: changes land only through a pull request whose checks passed on a branch that's up to date with `main`, and nobody can push to it directly or force-push.
+
 | Environment | Deployed from | GCP project | Neon branch | URL |
 | --- | --- | --- | --- | --- |
 | Local | any branch | none | `dev` | http://localhost:4321 |
@@ -41,7 +43,9 @@ Each deployed environment is its own GCP project, deployed through GitHub Action
 
 ### Releasing
 
-Merge to `main` to ship to dev.algopedia.wiki. To release that to production, tag the commit `v` plus the date and that day's release number, starting at 1: `v2026.12.08.1`, then `v2026.12.08.2` for a second release the same day. Push the tag, or publish a GitHub Release that creates it:
+Only Joey merges pull requests and releases. Agents never merge a PR, approve one, or enable auto-merge. When a change should reach dev, an agent opens a pull request against `main` and Joey merges it. Agents also never create a release tag or GitHub Release unless Joey asks for a production release.
+
+A merged pull request ships to dev.algopedia.wiki. To release that to production, tag the commit `v` plus the date and that day's release number, starting at 1: `v2026.12.08.1`, then `v2026.12.08.2` for a second release the same day. Push the tag, or publish a GitHub Release that creates it:
 
 ```sh
 git tag v2026.12.08.1 && git push origin v2026.12.08.1
@@ -51,7 +55,7 @@ gh release create v2026.12.08.1 --target main --generate-notes
 
 The deploy rebuilds the image from the tagged commit and applies production's migrations. Production can be several releases behind dev, so each migration has to work with the previous release's code. `npm run db:migrate:prod` still applies production migrations by hand if you need it.
 
-A hotfix doesn't have to wait for `main`: branch off the last release tag, fix it there, and tag that branch's commit with the next version. Pushing the branch deploys nothing; the tag deploys it. Then merge the fix into `main` too, so the next release keeps it.
+A hotfix doesn't have to wait for `main`: branch off the last release tag, fix it there, and tag that branch's commit with the next version. Pushing the branch deploys nothing; the tag deploys it. Then open a pull request to merge the fix into `main` too, so the next release keeps it.
 
 ```sh
 git switch -c hotfix v2026.12.08.1
