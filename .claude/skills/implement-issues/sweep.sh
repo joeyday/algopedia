@@ -5,8 +5,9 @@
 # everything in it (no unpushed commits) and it has no uncommitted or untracked
 # changes. A local branch that isn't checked out is deleted when a merged PR
 # contains it, or when main already contains it. Anything else is kept and
-# listed with the reason. The main checkout and `main` are never touched.
-# GitHub deletes the remote branch itself on merge.
+# listed with the reason. The main checkout, `main`, and the checkout the
+# sweep runs from are never touched. GitHub deletes the remote branch itself
+# on merge.
 #
 # Usage: sweep.sh [--dry-run]
 set -euo pipefail
@@ -14,7 +15,8 @@ set -euo pipefail
 dry_run=false
 if [[ ${1:-} == --dry-run ]]; then dry_run=true; fi
 
-cd "$(git rev-parse --show-toplevel)"
+self_wt=$(git rev-parse --show-toplevel)
+cd "$self_wt"
 if $dry_run; then echo "Dry run: nothing will change."; fi
 main_wt=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 
@@ -54,7 +56,7 @@ worktrees=$(git worktree list --porcelain | awk '
   END { if (path != "") print path "\t" head "\t" branch }
 ')
 while IFS=$'\t' read -r path head branch; do
-  [[ -n $path && $path != "$main_wt" ]] || continue
+  [[ -n $path && $path != "$main_wt" && $path != "$self_wt" ]] || continue
   if [[ -z $branch ]]; then
     echo "  kept $path: detached HEAD, check it by hand"
     continue
