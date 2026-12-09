@@ -18,8 +18,8 @@ def verdict:
     elif ($labels | index("in-progress")) != null then "already in-progress"
     elif [.blockedBy.nodes[] | select(.state == "OPEN")] | length > 0 then "open blockers"
     elif last_agent_ready_actor != owner then "agent-ready not added by \(owner)"
-    elif .author.login != owner then "body not written by \(owner)"
-    elif .editor != null and .editor.login != owner then "body last edited by someone else"
+    elif .lastEditedAt != null and .editor.login != owner then "body last edited by someone else"
+    elif .lastEditedAt == null and .author.login != owner then "body not written by \(owner)"
     else "ok" end;
 
 .[] | verdict as $v | { number, title, qualifies: ($v == "ok"), reason: $v }

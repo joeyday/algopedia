@@ -12,7 +12,5 @@
   <true/>
   <key>StartInterval</key>
   <integer>300</integer>
-  <key>StandardErrorPath</key>
-  <string>/Users/joeyday/Library/Logs/algopedia-issue-poller.err</string>
 </dict>
 </plist>

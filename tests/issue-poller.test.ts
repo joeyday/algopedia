@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ interface Overrides {
   labels?: string[]
   author?: string | null
   editor?: string | null
+  edited?: boolean // defaults to true when there's an editor
   blockers?: Array<{ number: number, state: string }>
   labeledBy?: Array<[string, string]> // [label, actor], oldest first
 }
@@ -21,6 +22,7 @@ function issue (number: number, o: Overrides = {}): object {
     title: `Issue ${number}`,
     author: o.author === null ? null : { login: o.author ?? 'joeyday' },
     editor: o.editor === undefined || o.editor === null ? null : { login: o.editor },
+    lastEditedAt: (o.edited ?? (o.editor !== undefined && o.editor !== null)) ? '2026-12-05T00:00:00Z' : null,
     labels: { nodes: (o.labels ?? ['agent-ready', 'ready']).map(name => ({ name })) },
     blockedBy: { nodes: o.blockers ?? [] },
     timelineItems: {
@@ -45,8 +47,20 @@ describe('which issues the poller starts', () => {
     expect(qualify([issue(1)])).toEqual([{ number: 1, title: 'Issue 1', qualifies: true, reason: 'ok' }])
   })
 
-  it('accepts an issue joeyday edited', () => {
+  it('accepts an issue joeyday wrote and edited', () => {
     expect(reasonFor({ editor: 'joeyday' })).toBe('ok')
+  })
+
+  it('accepts a body written by someone else that joeyday edited last', () => {
+    expect(reasonFor({ author: 'mallory', editor: 'joeyday' })).toBe('ok')
+  })
+
+  it('skips a body joeyday wrote that someone else edited last', () => {
+    expect(reasonFor({ author: 'joeyday', editor: 'mallory' })).toMatch(/edited by someone else/)
+  })
+
+  it('skips an edited body whose editor account is gone', () => {
+    expect(reasonFor({ author: 'joeyday', editor: null, edited: true })).toMatch(/edited by someone else/)
   })
 
   it('skips an issue that lacks ready', () => {
@@ -76,27 +90,51 @@ describe('which issues the poller starts', () => {
   it('skips a body someone else wrote or last edited, or a deleted author', () => {
     expect(reasonFor({ author: 'mallory' })).toMatch(/not written by/)
     expect(reasonFor({ author: null })).toMatch(/not written by/)
-    expect(reasonFor({ editor: 'mallory' })).toMatch(/edited by someone else/)
   })
 })
 
 describe('poll.sh with GitHub and T3 faked', () => {
-  function run (args: string[], issues: object[], t3Fails = false): { stdout: string, calls: string[], log: string } {
+  interface RunOptions { t3Fails?: boolean, addFails?: boolean, log?: string, maxLog?: string, lock?: 'fresh' | 'stale' }
+  interface RunResult { stdout: string, stderr: string, status: number | null, calls: string[], log: string, rotated: string, dir: string, lockLeft: boolean }
+
+  function run (args: string[], issues: object[], opts: RunOptions = {}): RunResult {
+    const t3Fails = opts.t3Fails ?? false
     const dir = mkdtempSync(join(tmpdir(), 'poller-'))
     const calls = join(dir, 'calls.txt')
     const response = JSON.stringify({ data: { repository: { issues: { nodes: issues } } } })
     writeFileSync(join(dir, 'response.json'), response)
-    writeFileSync(join(dir, 'gh'), `#!/bin/bash\necho "gh $*" >> "${calls}"\n[[ $1 == api ]] && cat "${dir}/response.json"\nexit 0\n`)
+    const addFailure = opts.addFails === true ? '[[ "$*" == *--add-label* ]] && { echo "boom" >&2; exit 1; }\n' : ''
+    writeFileSync(join(dir, 'gh'), `#!/bin/bash\necho "gh $*" >> "${calls}"\n${addFailure}[[ $1 == api ]] && cat "${dir}/response.json"\nexit 0\n`)
     writeFileSync(join(dir, 't3'), `#!/bin/bash\necho "t3 $*" >> "${calls}"\n${t3Fails ? 'echo down >&2; exit 1' : 'echo thread-123'}\n`)
     chmodSync(join(dir, 'gh'), 0o755)
     chmodSync(join(dir, 't3'), 0o755)
     const logFile = join(dir, 'poll.log')
+    if (opts.log !== undefined) writeFileSync(logFile, opts.log)
+    if (opts.lock !== undefined) {
+      mkdirSync(`${logFile}.lock`)
+      if (opts.lock === 'stale') utimesSync(`${logFile}.lock`, 1, 1)
+    }
     const result = spawnSync(join(skill, 'poll.sh'), args, {
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}`, ALGOPEDIA_POLL_LOG: logFile, TMPDIR: dir },
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH ?? ''}`,
+        ALGOPEDIA_POLL_LOG: logFile,
+        ALGOPEDIA_POLL_RETRY_SLEEP: '0',
+        ...(opts.maxLog !== undefined ? { ALGOPEDIA_POLL_MAX_LOG_BYTES: opts.maxLog } : {})
+      },
       encoding: 'utf8'
     })
     const read = (file: string): string => { try { return readFileSync(file, 'utf8') } catch { return '' } }
-    return { stdout: result.stdout, calls: read(calls).split('\n').filter(l => l !== ''), log: read(logFile) }
+    return {
+      stdout: result.stdout,
+      stderr: result.stderr,
+      status: result.status,
+      calls: read(calls).split('\n').filter(l => l !== ''),
+      log: read(logFile),
+      rotated: read(`${logFile}.1`),
+      dir,
+      lockLeft: existsSync(`${logFile}.lock`)
+    }
   }
 
   const issues = [issue(1), issue(2, { labels: ['agent-ready'] })]
@@ -122,7 +160,7 @@ describe('poll.sh with GitHub and T3 faked', () => {
   })
 
   it('leaves the labels alone when the thread will not start', () => {
-    const { calls, log } = run([], issues, true)
+    const { calls, log } = run([], issues, { t3Fails: true })
     expect(calls.some(c => c.includes('issue edit'))).toBe(false)
     expect(log).toContain('could not start a thread for #1')
   })
@@ -130,5 +168,50 @@ describe('poll.sh with GitHub and T3 faked', () => {
   it('starts one thread for each qualifying issue', () => {
     const { calls } = run([], [issue(1), issue(3)])
     expect(calls.filter(c => c.startsWith('t3 thread start'))).toHaveLength(2)
+  })
+
+  it('keeps the issue title out of the brief but in the thread title', () => {
+    const { calls } = run([], issues)
+    const line = calls.find(c => c.startsWith('t3 thread start')) ?? ''
+    const [brief, title] = line.split(' --title ')
+    expect(brief).not.toContain('Issue 1')
+    expect(brief).toContain('#1')
+    expect(title).toBe('Implement #1: Issue 1')
+  })
+
+  it('refuses any argument but --dry-run, without starting anything', () => {
+    for (const args of [['--help'], ['--dryrun'], ['--dry-run', 'extra']]) {
+      const { status, stderr, calls } = run(args, issues)
+      expect(status).toBe(2)
+      expect(stderr).toContain('usage')
+      expect(calls).toEqual([])
+    }
+  })
+
+  it('still removes agent-ready when adding in-progress fails, and logs why', () => {
+    const { calls, log } = run([], issues, { addFails: true })
+    expect(calls.some(c => c.includes('--remove-label agent-ready'))).toBe(true)
+    expect(log).toContain('could not add in-progress: boom')
+  })
+
+  it('rotates a log that has grown past the cap', () => {
+    const { log, rotated } = run([], issues, { log: 'old line\n'.repeat(10), maxLog: '20' })
+    expect(rotated).toContain('old line')
+    expect(log).not.toContain('old line')
+    expect(log).toContain('run done')
+  })
+
+  it('skips while another run holds a fresh lock, and leaves the lock alone', () => {
+    const { calls, log, lockLeft } = run([], issues, { lock: 'fresh' })
+    expect(log).toContain('another run is in progress')
+    expect(calls).toEqual([])
+    expect(lockLeft).toBe(true)
+  })
+
+  it('takes over a stale lock and releases it afterwards', () => {
+    const { calls, log, lockLeft } = run([], issues, { lock: 'stale' })
+    expect(log).toContain('run done')
+    expect(calls.some(c => c.startsWith('t3 thread start'))).toBe(true)
+    expect(lockLeft).toBe(false)
   })
 })
