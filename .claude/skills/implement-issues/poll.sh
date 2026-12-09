@@ -22,11 +22,12 @@ set -uo pipefail
 export PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 
 dry_run=false
-case ${1:-} in
-  '') ;;
-  --dry-run) if [[ $# -eq 1 ]]; then dry_run=true; else echo "usage: poll.sh [--dry-run]" >&2; exit 2; fi ;;
-  *) echo "usage: poll.sh [--dry-run]" >&2; exit 2 ;;
-esac
+if [[ $# -eq 1 && $1 == --dry-run ]]; then
+  dry_run=true
+elif [[ $# -ne 0 ]]; then
+  echo "usage: poll.sh [--dry-run]" >&2
+  exit 2
+fi
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=${ALGOPEDIA_REPO:-joeyday/algopedia}

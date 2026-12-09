@@ -180,7 +180,7 @@ describe('poll.sh with GitHub and T3 faked', () => {
   })
 
   it('refuses any argument but --dry-run, without starting anything', () => {
-    for (const args of [['--help'], ['--dryrun'], ['--dry-run', 'extra']]) {
+    for (const args of [['--help'], ['--dryrun'], ['--dry-run', 'extra'], [''], ['', '--dry-run']]) {
       const { status, stderr, calls } = run(args, issues)
       expect(status).toBe(2)
       expect(stderr).toContain('usage')
@@ -213,5 +213,59 @@ describe('poll.sh with GitHub and T3 faked', () => {
     expect(log).toContain('run done')
     expect(calls.some(c => c.startsWith('t3 thread start'))).toBe(true)
     expect(lockLeft).toBe(false)
+  })
+})
+
+describe('read-issue.sh', () => {
+  function read (args: string[], nodes: object[]): { stdout: string, stderr: string, status: number | null } {
+    const dir = mkdtempSync(join(tmpdir(), 'reader-'))
+    const response = JSON.stringify({ data: { repository: { issue: nodes[0], issues: { nodes } } } })
+    writeFileSync(join(dir, 'response.json'), response)
+    writeFileSync(join(dir, 'gh'), `#!/bin/bash\ncat "${dir}/response.json"\n`)
+    chmodSync(join(dir, 'gh'), 0o755)
+    const result = spawnSync(join(skill, 'read-issue.sh'), args, {
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}` },
+      encoding: 'utf8'
+    })
+    return { stdout: result.stdout, stderr: result.stderr, status: result.status }
+  }
+
+  const node = (o: Overrides & { body?: string }): object => ({ ...issue(7, o), state: 'OPEN', body: o.body ?? 'the body' })
+
+  it('prints the title and body of an issue joeyday wrote', () => {
+    const { stdout, status } = read(['7'], [node({})])
+    expect(status).toBe(0)
+    expect(JSON.parse(stdout)).toEqual({ number: 7, body: 'the body', title: 'Issue 7', state: 'OPEN', labels: ['agent-ready', 'ready'] })
+  })
+
+  it('prints the body but not the title when someone else opened it and joeyday edited it last', () => {
+    const parsed = JSON.parse(read(['7'], [node({ author: 'mallory', editor: 'joeyday' })]).stdout)
+    expect(parsed.body).toBe('the body')
+    expect(parsed.title).toBeUndefined()
+  })
+
+  it('withholds the body, and exits 3, when someone else edited it last or the editor is gone', () => {
+    for (const o of [{ editor: 'mallory' }, { editor: null, edited: true }, { author: 'mallory' }]) {
+      const { stdout, status, stderr } = read(['7'], [node(o)])
+      expect(status).toBe(3)
+      expect(stdout).not.toContain('the body')
+      expect(JSON.parse(stdout).untrusted).toBe(true)
+      expect(stderr).toContain('Stop and report')
+    }
+  })
+
+  it('lists in-progress issues with the same rules', () => {
+    const { stdout } = read(['--in-progress'], [node({}), { ...node({ author: 'mallory', editor: 'joeyday' }), number: 8 }, { ...node({ editor: 'mallory' }), number: 9 }])
+    const lines = stdout.replace(/\n\s*/g, '').replace(/}{/g, '}\n{').split('\n').map(l => JSON.parse(l))
+    expect(lines).toEqual([
+      { number: 7, body: 'the body', title: 'Issue 7' },
+      { number: 8, body: 'the body' },
+      { number: 9, untrusted: true }
+    ])
+  })
+
+  it('refuses anything but a number or --in-progress', () => {
+    expect(read(['abc'], []).status).toBe(2)
+    expect(read([], []).status).toBe(2)
   })
 })
