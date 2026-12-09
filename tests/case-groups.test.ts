@@ -28,7 +28,7 @@ async function standardNaming (...named: AlgSetId[]): Promise<Map<AlgSetId, Grou
         else if (/^OLL 2[1-7]$/.test(e.name)) caseNames.set(await caseOf(id, e.alg), (e.aliases[0] ?? '').replace('Antisune', 'AS').replace('Sune', 'S'))
       }
     }
-    naming.set(id, { setName: id, caseNames })
+    naming.set(id, { setName: id, caseNames, urlNames: new Map(caseNames) })
   }
   return naming
 }
@@ -79,7 +79,7 @@ describe('case groups', () => {
     const naming = await standardNaming()
     const adjacent = await caseOf('CPLL', CORNERS_ADJACENT)
     const diagonal = await caseOf('CPLL', CORNERS_DIAGONAL)
-    naming.set('CPLL', { setName: 'CPLL', caseNames: new Map([[adjacent, 'Adjacent swap'], [diagonal, 'Diagonal swap']]) })
+    naming.set('CPLL', { setName: 'CPLL', caseNames: new Map([[adjacent, 'Adjacent swap'], [diagonal, 'Diagonal swap']]), urlNames: new Map() })
     const groups = await grouped('PLL', naming)
     expect(sizes(groups)).toEqual([['Adjacent swap', 12], ['Diagonal swap', 5], [setPage.skipGroup('CPLL'), 4]])
     expect(groups.map((g) => g.caseId)).toEqual([adjacent, diagonal, null])
@@ -128,12 +128,40 @@ describe('case groups', () => {
     const eoll = enumerateCases('EOLL')?.cases.map((c) => c.id) ?? []
     const [first = '', second = '', third = ''] = eoll
     const naming = await standardNaming()
-    naming.set('EOLL', { setName: 'Edges', caseNames: new Map([[third, 'Line']]) })
+    naming.set('EOLL', { setName: 'Edges', caseNames: new Map([[third, 'Line']]), urlNames: new Map() })
     const groups = await grouped('OLL', naming)
     expect(groups.map((g) => g.name)).toEqual(['Line', casePage.title('Edges', first), casePage.title('Edges', second), 'Edges skip'])
 
-    naming.set('EOLL', { setName: 'EOLL', caseNames: new Map([[first, 'Case 10'], [second, 'case 9'], [third, 'Dot']]) })
+    naming.set('EOLL', { setName: 'EOLL', caseNames: new Map([[first, 'Case 10'], [second, 'case 9'], [third, 'Dot']]), urlNames: new Map() })
     expect((await grouped('OLL', naming)).map((g) => g.name)).toEqual(['case 9', 'Case 10', 'Dot', 'EOLL skip'])
+  })
+
+  it('groups to any number of levels, and gives a page to each group that divides again', async () => {
+    const zbll = findSet('ZBLL')
+    if (zbll === undefined) throw new Error('No ZBLL set.')
+    const three = { ...zbll, grouping: ['OCLL', 'COLL', 'ZBLL'] as const }
+    expect(groupingSets(three)).toEqual(['OCLL', 'COLL', 'ZBLL'])
+    const groups = groupCases(three, caseCards(zbll, []).cards, await standardNaming('OCLL'))
+    const levels = [groups, groups.flatMap((g) => g.groups), groups.flatMap((g) => g.groups).flatMap((g) => g.groups)]
+    // Every group of the first two levels divides again, so it has a page; the third level's are sections.
+    for (const level of levels.slice(0, 2)) expect(level.every((g) => g.groups.length > 0)).toBe(true)
+    expect(levels[2]?.every((g) => g.groups.length === 0)).toBe(true)
+    for (const level of levels) expect(level.reduce((n, g) => n + g.cases.length, 0)).toBe(493)
+    expect(levels.map((l) => l.length)).toEqual([8, 43, 493])
+    expect(named(groups, 'T').groups.map((g) => g.cases.length)).toEqual([12, 12, 12, 12, 12, 12])
+    expect(named(groups, 'T').groups[0]?.groups.map((g) => g.cases.length).every((n) => n === 1)).toBe(true)
+  })
+
+  it('names each group by its grouping set\'s case, with a URL segment', async () => {
+    const naming = await standardNaming('OCLL')
+    const groups = await grouped('ZBLL', naming)
+    expect(groups.map((g) => g.segment)).toEqual(['AS', 'H', 'L', 'Pi', 'S', 'T', 'U', 'skip'])
+    // A grouping case whose URL name is "skip" goes by its id, so it isn't taken for the skip group.
+    const [first = ''] = naming.get('OCLL')?.caseNames.keys() ?? []
+    naming.set('OCLL', { setName: 'OCLL', caseNames: new Map([[first, 'Skip']]), urlNames: new Map([[first, 'Skip']]) })
+    const again = await grouped('ZBLL', naming)
+    expect(again.find((g) => g.caseId === first)?.segment).toBe(first)
+    expect(again.filter((g) => g.segment === 'skip')).toHaveLength(1)
   })
 
   it('keeps the order of the cases it\'s given within each group', async () => {

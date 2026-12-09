@@ -15,6 +15,11 @@
 // canonical name's is the canonical URL: "OLL 1" lives at /set/OLL/1. The full
 // name and every alias and its short form load in place, and a short form the
 // case no longer has redirects as an old name does.
+//
+// A group page below a set's page has a URL of the same shape (/set/ZBLL/T), so
+// this route serves those too (see src/lib/server/group-pages.ts).
+import Breadcrumbs from '../../../components/Breadcrumbs.astro'
+import GroupView from '../../../components/GroupView.astro'
 import Base from '../../../layouts/Base.astro'
 import CaseDiff from '../../../components/CaseDiff.astro'
 import { algPath, casePath, setPath } from '../../../lib/alg-url'
@@ -27,6 +32,7 @@ import {
   setCaseUrlNames, setPrefixes, type CaseRevisionRow, type SaveCaseResult
 } from '../../../lib/server/case-pages'
 import { setForSegment, setNames } from '../../../lib/server/set-pages'
+import { caseGroupCrumbs, findGroup } from '../../../lib/server/group-pages'
 import { setLabel } from '../../../lib/set-names'
 import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, type CaseRecord } from '../../../lib/case-names'
 import { caseNameProblem, caseRoute, decodeSegment, parseCaseAliases, type CaseNameProblem } from '../../../lib/case-urls'
@@ -43,20 +49,22 @@ if (!foundSet) return new Response(null, { status: 404 })
 if (foundSet.upper && Astro.request.method === 'GET') return Astro.redirect(`/set/${foundSet.set.id}/${caseSegment}${Astro.url.search}`, 301)
 const set = foundSet.set
 const setName = setLabel(set.id, (await setNames(sql)).get(set.id))
+const group = await findGroup(sql, set, [caseSegment])
+if (group?.redirect !== undefined && Astro.request.method === 'GET') return Astro.redirect(`${group.crumbs.at(-1)!.path}${Astro.url.search}`, group.redirect)
 const lookUp = async (id: string) => {
   const members = await algsInSet(sql, set.id, id)
   return { id, algs: members, card: caseCards({ ...set, name: setName }, members).cards.find((c) => c.id === id) }
 }
 // The case's id, or else a name, alias or short form of one (the id wins, as a set's does).
-let found = await lookUp(decodeSegment(caseSegment) ?? '')
+let found: Awaited<ReturnType<typeof lookUp>> = group ? { id: '', algs: [], card: undefined } : await lookUp(decodeSegment(caseSegment) ?? '')
 let via: Awaited<ReturnType<typeof findCase>>
-if (!found.card) {
+if (!group && !found.card) {
   const requested = methodNameFromSlug(caseSegment)
   via = requested !== undefined && requested !== '' ? await findCase(sql, set.id, requested) : undefined
   if (via !== undefined) found = await lookUp(via.caseId)
 }
 const { id: caseId, algs, card } = found
-if (!card) Astro.response.status = 404
+if (!group && !card) Astro.response.status = 404
 
 const protectedPage = isProtectedCase(set.id, caseId)
 const canEdit = !!card && !protectedPage && !editingDisabled()
@@ -187,118 +195,125 @@ const pageName = current.name ? copy.namedTitle(setName, current.name) : copy.ti
 const title = site.pageTitle(!card ? copy.notFound : editView ? copy.titleEditing(pageName) : action === 'history' ? copy.titleHistory(pageName) : pageName)
 const tab = (query = '') => casePath(set.id, caseId, query, urlName)
 const postUrl = casePath(set.id, caseId) // the id URL, which doesn't change when the case is renamed
+const crumbs = [
+  { label: setName, href: setPath(set.id) },
+  ...card
+    ? [...(await caseGroupCrumbs(sql, set, caseId)).map((c) => ({ label: c.name, href: c.path })), { label: current.name ?? copy.title(setName, caseId) }]
+    : []
+]
 ---
-<Base title={title} canonical={card ? tab() : undefined}>
-  <p class="crumbs"><a href={setPath(set.id)}>{copy.backToSet(setName)}</a></p>
-  {!card ? (
+{group ? <GroupView set={set} setName={setName} found={group} /> : (
+  <Base title={title} canonical={card ? tab() : undefined}>
+    <Breadcrumbs items={crumbs} />
+    {!card ? (
     <h1>{copy.notFound}</h1>
     <p>{copy.notFoundBody(setName)}</p>
-  ) : (
-    <>
-      {shown.name ? (
-        <>
-          <h1>{shown.name}</h1>
-          <p class="id-line">{copy.idLine(setName)} <code>{caseId}</code></p>
-        </>
-      ) : <h1>{setName} case <code>{caseId}</code></h1>}
-      {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}
-      <nav class="tabs" aria-label="Page">
-        <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.case}</a>
-        {canEdit && <a href={tab('action=edit')} aria-current={editView ? 'page' : undefined}>{copy.tabs.edit}</a>}
-        <a href={tab('action=history')} aria-current={action === 'history' || action === 'diff' || action === 'oldid' ? 'page' : undefined}>{copy.tabs.history}</a>
-      </nav>
-      {error && <p class="error" role="alert">{error}</p>}
-      {errorHtml && <p class="error" role="alert" set:html={errorHtml}></p>}
+    ) : (
+      <>
+        {shown.name ? (
+          <>
+            <h1>{shown.name}</h1>
+            <p class="id-line">{copy.idLine(setName)} <code>{caseId}</code></p>
+          </>
+        ) : <h1>{setName} case <code>{caseId}</code></h1>}
+        {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}
+        <nav class="tabs" aria-label="Page">
+          <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.case}</a>
+          {canEdit && <a href={tab('action=edit')} aria-current={editView ? 'page' : undefined}>{copy.tabs.edit}</a>}
+          <a href={tab('action=history')} aria-current={action === 'history' || action === 'diff' || action === 'oldid' ? 'page' : undefined}>{copy.tabs.history}</a>
+        </nav>
+        {error && <p class="error" role="alert">{error}</p>}
+        {errorHtml && <p class="error" role="alert" set:html={errorHtml}></p>}
 
-      {editView ? (
-        <form method="post" action={postUrl} class="editor">
-          <input type="hidden" name="intent" value="save" />
-          <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
-          <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(setName)}</span></label>
-          <input id="name" name="name" maxlength={NAME_LIMITS.nameMaxChars} value={(draft?.record ?? current).name ?? ''} autocomplete="off" />
-          <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
-          <textarea id="aliases" name="aliases" rows="3">{(draft?.record ?? current).aliases.join('\n')}</textarea>
-          <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
-          <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{(draft?.record ?? current).body}</textarea>
-          <label for="summary">{algPage.summaryLabel} <span class="hint">{algPage.summaryHint}</span></label>
-          <input id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={draft?.summary ?? ''} autocomplete="off" />
-          <p class="hint" set:html={algPage.licenseNotice}></p>
-          <div class="buttons"><button type="submit">{algPage.save}</button><a href={tab()}>{algPage.cancel}</a></div>
-          {draft && conflict && (<><h2>{algPage.currentVersionHeading}</h2><CaseDiff before={current} after={draft.record} /></>)}
-        </form>
-      ) : action === 'history' ? (
-        <section>
-          <h2 class="visually-hidden">{algPage.historyHeading}</h2>
-          {rows.length === 0 ? <p class="hint">{copy.emptyBody}</p> : (
-            <ol class="history">
-              {rows.map((r, i) => (
-                <li>
-                  <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
-                  {' · '}<a href={tab(`diff=${r.id}`)}>{changeKinds[r.kind]}</a>
-                  {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
-                  {r.summary && <> · <span class="summary">{r.summary}</span></>}
-                  {i > 0 && canEdit && (
-                    <form method="post" action={casePath(set.id, caseId, 'action=history')} class="inline">
-                      <input type="hidden" name="intent" value="restore" />
-                      <input type="hidden" name="revision_id" value={r.id} />
-                      <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
-                      <button type="submit" class="link">{algPage.restoreButton}</button>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-      ) : rev ? (
-        <section>
-          <p class="hint">
-            {algPage.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
-            {action === 'diff' ? <a href={tab(`oldid=${rev.id}`)}>{algPage.viewThisVersion}</a> : <a href={tab(`diff=${rev.id}`)}>{algPage.whatChanged}</a>}
-          </p>
-          {action === 'diff' ? <CaseDiff before={prev ?? EMPTY_CASE_RECORD} after={rev} /> : (
-            rev.body.trim() ? <div class="prose" set:html={renderMarkdown(rev.body)}></div> : <p class="hint">{copy.emptyBody}</p>
-          )}
-        </section>
-      ) : action === 'diff' || action === 'oldid' ? (
-        <p class="error">{writeErrors.revisionMissing}</p>
-      ) : (
-        <>
-          <div class="case-head">
-            <div class="diagram big" set:html={card.diagram}></div>
-            <div>
-              {card.probability && <p>{copy.probability(card.probability)}</p>}
-              <p class="hint">{copy.diagramNote}</p>
-            </div>
-          </div>
-          <h2>{copy.aboutHeading}</h2>
-          {current.body.trim() ? <div class="prose" set:html={renderMarkdown(current.body)}></div> : (
-            <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</p>
-          )}
-          {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
-          <h2>{copy.algsHeading}</h2>
-          {algs.length === 0 ? <p class="hint">{copy.noAlgs}</p> : (
-            <>
-              <p class="hint">{copy.algsNote}</p>
-              <ul class="alg-list">
-                {algs.map((a) => (
+        {editView ? (
+          <form method="post" action={postUrl} class="editor">
+            <input type="hidden" name="intent" value="save" />
+            <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
+            <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(setName)}</span></label>
+            <input id="name" name="name" maxlength={NAME_LIMITS.nameMaxChars} value={(draft?.record ?? current).name ?? ''} autocomplete="off" />
+            <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
+            <textarea id="aliases" name="aliases" rows="3">{(draft?.record ?? current).aliases.join('\n')}</textarea>
+            <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
+            <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{(draft?.record ?? current).body}</textarea>
+            <label for="summary">{algPage.summaryLabel} <span class="hint">{algPage.summaryHint}</span></label>
+            <input id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={draft?.summary ?? ''} autocomplete="off" />
+            <p class="hint" set:html={algPage.licenseNotice}></p>
+            <div class="buttons"><button type="submit">{algPage.save}</button><a href={tab()}>{algPage.cancel}</a></div>
+            {draft && conflict && (<><h2>{algPage.currentVersionHeading}</h2><CaseDiff before={current} after={draft.record} /></>)}
+          </form>
+        ) : action === 'history' ? (
+          <section>
+            <h2 class="visually-hidden">{algPage.historyHeading}</h2>
+            {rows.length === 0 ? <p class="hint">{copy.emptyBody}</p> : (
+              <ol class="history">
+                {rows.map((r, i) => (
                   <li>
-                    <div class="diagram small" set:html={a.membership.diagram}></div>
-                    <a href={algPath(a.canonical)}><code>{a.canonical}</code></a>
-                    <span class="hint">{a.stm} STM</span>
+                    <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
+                    {' · '}<a href={tab(`diff=${r.id}`)}>{changeKinds[r.kind]}</a>
+                    {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
+                    {r.summary && <> · <span class="summary">{r.summary}</span></>}
+                    {i > 0 && canEdit && (
+                      <form method="post" action={casePath(set.id, caseId, 'action=history')} class="inline">
+                        <input type="hidden" name="intent" value="restore" />
+                        <input type="hidden" name="revision_id" value={r.id} />
+                        <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
+                        <button type="submit" class="link">{algPage.restoreButton}</button>
+                      </form>
+                    )}
                   </li>
                 ))}
-              </ul>
-            </>
-          )}
-        </>
-      )}
-    </>
-  )}
-</Base>
+              </ol>
+            )}
+          </section>
+        ) : rev ? (
+          <section>
+            <p class="hint">
+              {algPage.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
+              {action === 'diff' ? <a href={tab(`oldid=${rev.id}`)}>{algPage.viewThisVersion}</a> : <a href={tab(`diff=${rev.id}`)}>{algPage.whatChanged}</a>}
+            </p>
+            {action === 'diff' ? <CaseDiff before={prev ?? EMPTY_CASE_RECORD} after={rev} /> : (
+              rev.body.trim() ? <div class="prose" set:html={renderMarkdown(rev.body)}></div> : <p class="hint">{copy.emptyBody}</p>
+            )}
+          </section>
+        ) : action === 'diff' || action === 'oldid' ? (
+          <p class="error">{writeErrors.revisionMissing}</p>
+        ) : (
+          <>
+            <div class="case-head">
+              <div class="diagram big" set:html={card.diagram}></div>
+              <div>
+                {card.probability && <p>{copy.probability(card.probability)}</p>}
+                <p class="hint">{copy.diagramNote}</p>
+              </div>
+            </div>
+            <h2>{copy.aboutHeading}</h2>
+            {current.body.trim() ? <div class="prose" set:html={renderMarkdown(current.body)}></div> : (
+              <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</p>
+            )}
+            {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
+            <h2>{copy.algsHeading}</h2>
+            {algs.length === 0 ? <p class="hint">{copy.noAlgs}</p> : (
+              <>
+                <p class="hint">{copy.algsNote}</p>
+                <ul class="alg-list">
+                  {algs.map((a) => (
+                    <li>
+                      <div class="diagram small" set:html={a.membership.diagram}></div>
+                      <a href={algPath(a.canonical)}><code>{a.canonical}</code></a>
+                      <span class="hint">{a.stm} STM</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+      </>
+    )}
+  </Base>
+)}
 
 <style>
-  .crumbs { margin: 20px 0 0; font-size: 14px; }
   h1 { overflow-wrap: anywhere; }
   h1 code { font-weight: 600; }
   .id-line { margin: -4px 0 8px; color: var(--muted); }

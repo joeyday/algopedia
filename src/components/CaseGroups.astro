@@ -1,37 +1,55 @@
 ---
-// A set page's case groups, a section each: h2 for the outer groups, h3 for
-// the groups nested in them, and the cases' own headings one level below.
+// The case groups of a set page or group page. A group that divides into more
+// groups is a card linking to its own page; one that doesn't is a section of
+// its cases. The groups of one page are all at one level, so all one or the other.
 import CaseList from './CaseList.astro'
 import type { CaseRecord } from '../lib/case-names'
 import type { AlgSetId } from '../lib/analyzer/sets'
-import type { CaseCard } from '../lib/server/cases'
+import { findSet, groupDiagram, type CaseCard } from '../lib/server/cases'
 import type { CaseGroup } from '../lib/server/case-groups'
+import { setPage as copy } from '../copy'
 
 interface Props {
   setId: AlgSetId
   groups: Array<CaseGroup<CaseCard>>
+  /** The set whose cases these groups are. */
+  groupingSetId: AlgSetId
+  /** The URL of the page showing them, which their own pages are under. */
+  path: string
   records: ReadonlyMap<string, CaseRecord>
   urlNames: ReadonlyMap<string, string>
-  /** True for the groups inside another group. */
-  nested?: boolean
 }
 
-const { setId, groups, records, urlNames, nested = false } = Astro.props
-const Heading = nested ? 'h3' : 'h2'
+const { setId, groups, groupingSetId, path, records, urlNames } = Astro.props
+const groupingSet = findSet(groupingSetId)!
+const linked = groups.filter((g) => g.groups.length > 0)
+const sections = groups.filter((g) => g.groups.length === 0)
 ---
-{groups.map((g) => (
+{linked.length > 0 && (
+  <ul class="sets groups">
+    {linked.map((g) => {
+      const href = `${path}/${g.segment}`
+      return (
+        <li class="set">
+          <h2 class="group-name"><a href={href}>{g.name}</a></h2>
+          <a class="diagram" href={href} set:html={groupDiagram(groupingSet, g.caseId, g.name)}></a>
+          <p class="group-count">{copy.caseCount(g.cases.length)}</p>
+        </li>
+      )
+    })}
+  </ul>
+)}
+{sections.map((g) => (
   <section>
-    <Heading class="group-heading">{g.name}{' '}<span class="hint">({g.cases.length})</span></Heading>
-    {g.groups.length > 0 ? (
-      <Astro.self setId={setId} groups={g.groups} records={records} urlNames={urlNames} nested />
-    ) : (
-      <CaseList setId={setId} cases={g.cases} records={records} urlNames={urlNames} heading={nested ? 'h4' : 'h3'} />
-    )}
+    <h2 class="group-heading">{g.name}{' '}<span class="hint">({g.cases.length})</span></h2>
+    <CaseList setId={setId} cases={g.cases} records={records} urlNames={urlNames} />
   </section>
 ))}
 
 <style>
-  .group-heading { overflow-wrap: anywhere; }
-  h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
-  h3 { font: 600 17px var(--serif); margin: 20px 0 10px; }
+  .group-heading { overflow-wrap: anywhere; font: 600 20px var(--serif); margin: 32px 0 12px; }
+  .groups { margin-top: 24px; }
+  .groups .set { padding: 10px 12px 12px; width: 146px; overflow-wrap: anywhere; }
+  .groups :global(.diagram svg) { width: 120px; height: 120px; }
+  .group-count { margin: 6px 0 0; font-size: 13px; }
 </style>

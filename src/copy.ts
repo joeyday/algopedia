@@ -17,6 +17,8 @@ export const site = {
     privacy: 'Privacy',
     terms: 'Terms'
   },
+  /** Names the trail of links above group and case pages, for screen readers. */
+  breadcrumbs: 'Breadcrumbs',
   /** The search box in the header. */
   search: {
     label: 'Search',
@@ -109,6 +111,12 @@ export const setPage = {
   casesHeading: 'Cases',
   /** The heading of the group of cases that are no case of the grouping set, such as "CPLL skip". */
   skipGroup: (groupingSetName: string) => `${groupingSetName} skip`,
+  /** On a group's card and under a group page's heading. */
+  caseCount: (n: number) => `${n} ${n === 1 ? 'case' : 'cases'}`,
+  /** The title of the second and later pages of a set too long for one. */
+  titlePage: (name: string, page: number) => `${name} cases, page ${page}`,
+  /** Names the links between those pages, and is shown before them. */
+  pagesLabel: 'Pages',
   noAlgs: 'No algs yet',
   probability: (p: string) => `Probability ${p}`,
   algCount: (n: number) => `${n} ${n === 1 ? 'alg' : 'algs'}`,
@@ -138,6 +146,12 @@ export const setPage = {
   aliasesHint: '(other names for it, one per line)',
   /** Field labels in diffs. */
   diffLabels: { name: 'Name', aliases: 'Also known as', body: 'Description' }
+}
+
+/** The page of a case group that divides into more groups. */
+export const groupPage = {
+  /** Its heading and title, such as "ZBLL: T". */
+  heading: (setName: string, groupName: string) => `${setName}: ${groupName}`
 }
 
 export const methodsIndex = {
@@ -203,7 +217,6 @@ export const casePage = {
   algsHeading: 'Algs for this case',
   algsNote: 'Each alg is shown with its own case state, since algs can start from different U turns of the case.',
   noAlgs: 'No algs for this case have been added yet.',
-  backToSet: (setName: string) => `All ${setName} cases`,
   notFound: 'No such case',
   notFoundBody: (setName: string) => `${setName} has no case with that id.`,
 

@@ -1,0 +1,20 @@
+---
+// Group pages below the first level, such as /set/X/a/b. (The first level's URL
+// looks like a case's, so the case route serves those.)
+import GroupView from '../../../../components/GroupView.astro'
+import { sql } from '../../../../lib/server/db'
+import { findGroup } from '../../../../lib/server/group-pages'
+import { setForSegment, setNames } from '../../../../lib/server/set-pages'
+import { setLabel } from '../../../../lib/set-names'
+
+const [setSegment = '', ...segments] = new URL(Astro.request.url).pathname.replace(/^\/set\//, '').replace(/\/$/, '').split('/')
+const foundSet = await setForSegment(sql, setSegment)
+if (!foundSet) return new Response(null, { status: 404 })
+if (foundSet.upper && Astro.request.method === 'GET') return Astro.redirect(`/set/${foundSet.set.id}/${segments.join('/')}${Astro.url.search}`, 301)
+const set = foundSet.set
+const found = await findGroup(sql, set, segments)
+if (!found) return new Response(null, { status: 404 })
+if (found.redirect !== undefined && Astro.request.method === 'GET') return Astro.redirect(`${found.crumbs.at(-1)!.path}${Astro.url.search}`, found.redirect)
+const setName = setLabel(set.id, (await setNames(sql)).get(set.id))
+---
+<GroupView set={set} setName={setName} found={found} />

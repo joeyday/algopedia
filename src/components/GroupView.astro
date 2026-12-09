@@ -1,0 +1,53 @@
+---
+// A group page: a case group that divides into more groups. It has no record of
+// its own, so no edit or history tabs. The route showing it has already found
+// the group and dealt with any redirect.
+import Base from '../layouts/Base.astro'
+import Breadcrumbs from './Breadcrumbs.astro'
+import CaseGroups from './CaseGroups.astro'
+import { setPath } from '../lib/alg-url'
+import type { AlgSetDefinition } from '../lib/analyzer/sets'
+import { at } from '../lib/at'
+import { sortByName } from '../lib/case-names'
+import { sql } from '../lib/server/db'
+import { algsInSet } from '../lib/server/sets'
+import { caseCards, type CaseCard } from '../lib/server/cases'
+import { groupCases, groupNaming, groupingSets, type CaseGroup } from '../lib/server/case-groups'
+import { caseRecords, setCaseUrlNames } from '../lib/server/case-pages'
+import type { FoundGroup } from '../lib/server/group-pages'
+import { groupPage as copy, setPage, site } from '../copy'
+
+interface Props {
+  set: AlgSetDefinition
+  setName: string
+  found: FoundGroup
+}
+
+const { set, setName, found } = Astro.props
+const { cards } = caseCards({ ...set, name: setName }, await algsInSet(sql, set.id))
+const records = await caseRecords(sql, set.id)
+const urlNames = await setCaseUrlNames(sql, set.id, records)
+let groups = groupCases(set, sortByName(cards, (c) => records.get(c.id)?.name), await groupNaming(sql, set))
+let group: CaseGroup<CaseCard> | undefined
+for (const caseId of found.caseIds) {
+  group = groups.find((g) => g.caseId === caseId)
+  groups = group?.groups ?? []
+}
+const here = at(found.crumbs, found.crumbs.length - 1)
+const heading = copy.heading(setName, here.name)
+const crumbs = [
+  { label: setName, href: setPath(set.id) },
+  ...found.crumbs.slice(0, -1).map((c) => ({ label: c.name, href: c.path })),
+  { label: here.name }
+]
+---
+<Base title={site.pageTitle(heading)} canonical={here.path}>
+  <Breadcrumbs items={crumbs} />
+  <h1>{heading}</h1>
+  <p>{setPage.caseCount(group!.cases.length)}</p>
+  <CaseGroups setId={set.id} groups={groups} groupingSetId={at(groupingSets(set), found.caseIds.length)} path={here.path} records={records} urlNames={urlNames} />
+</Base>
+
+<style>
+  h1 { overflow-wrap: anywhere; }
+</style>

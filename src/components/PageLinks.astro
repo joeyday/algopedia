@@ -1,0 +1,23 @@
+---
+// Links between the pages of a long set's cases.
+import { setPage as copy } from '../copy'
+
+interface Props {
+  count: number
+  current: number
+  href: (page: number) => string
+}
+
+const { count, current, href } = Astro.props
+const pages = Array.from({ length: count }, (_, i) => i + 1)
+---
+<nav class="pages" aria-label={copy.pagesLabel}>
+  <span class="hint" aria-hidden="true">{copy.pagesLabel}:</span>
+  {pages.map((n) => <a href={href(n)} aria-current={n === current ? 'page' : undefined}>{n}</a>)}
+</nav>
+
+<style>
+  .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+  a { min-width: 32px; padding: 2px 8px; text-align: center; border: 1px solid var(--border); border-radius: 8px; text-decoration: none; }
+  a[aria-current="page"] { color: var(--text); border-color: var(--accent); font-weight: 600; }
+</style>

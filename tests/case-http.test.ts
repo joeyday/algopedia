@@ -188,14 +188,125 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(card?.slice(1)).toEqual(['/set/OLL/27', '/set/OLL/27'])
   })
 
-  it('keeps a space between a case group\'s name and its count, at both heading levels', async () => {
-    /** The text of a page's headings of one level, tags stripped. */
-    const headings = (html: string, level: 2 | 3): string[] =>
-      [...html.matchAll(new RegExp(`<h${level}\\b[^>]*>(.*?)</h${level}>`, 'gs'))].map((m) => (m[1] ?? '').replace(/<[^>]*>/g, ''))
-    expect(headings((await get('/set/PLL')).html, 2)).toContain('CPLL skip (4)')
-    const zbll = (await get('/set/ZBLL')).html
-    expect(headings(zbll, 2)).toContain('OCLL skip (21)')
-    expect(headings(zbll, 3)).toContain('COLL skip (4)')
+  /** The text of a page's headings of one level, tags stripped. */
+  const headings = (html: string, level: 1 | 2 | 3): string[] =>
+    [...html.matchAll(new RegExp(`<h${level}\\b[^>]*>(.*?)</h${level}>`, 'gs'))].map((m) => (m[1] ?? '').replace(/<[^>]*>/g, ''))
+  /** The headings of the groups on a set page, after its own sections. */
+  const groupHeadings = (html: string): string[] => headings(html, 2).filter((h) => !['About this set', 'Methods'].includes(h))
+  /** The text of a page's breadcrumbs, its links and current page separated by bars. */
+  const crumbs = (html: string): string =>
+    (/<nav class="crumbs"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? '').replace(/<[^>]*>/g, '|').replace(/\s+/g, '').replace(/\|+/g, '|')
+
+  it('keeps a space between a case group\'s name and its count', async () => {
+    expect(groupHeadings((await get('/set/PLL')).html)).toContain('CPLL skip (4)')
+    expect(groupHeadings((await get('/set/ZBLL/skip')).html)).toContain('COLL skip (4)')
+  })
+
+  /** The OCLL case that Sune makes, which is ZBLL's S group. */
+  const ocllSune = async (): Promise<string> => {
+    const r = await analyze(SUNE)
+    if (!r.ok) throw new Error(r.error)
+    return r.analysis.sets.find((s) => s.id === 'OCLL')?.caseId ?? ''
+  }
+  const saveOcll = async (caseId: string, name: string, aliases: string[] = []): Promise<void> => {
+    const r = await edit(`/set/OCLL/${caseId}`, caseId, name, aliases, '')
+    expect(r.status, r.html).toBe(303)
+  }
+
+  it('links a set to its group pages and a group page to its sections of cases', async () => {
+    await saveOcll(await ocllSune(), 'S', ['Sune'])
+    const zbll = await get('/set/ZBLL')
+    expect(zbll.status).toBe(200)
+    expect(groupHeadings(zbll.html)).toHaveLength(8)
+    expect(groupHeadings(zbll.html)).toContain('S')
+    expect(zbll.html.match(/class="diagram"/g)).toHaveLength(8)
+    expect(zbll.html).not.toContain('<h3')
+    expect(hrefs(zbll.html)).toContain('/set/ZBLL/S')
+    expect(hrefs(zbll.html)).toContain('/set/ZBLL/skip')
+    expect(zbll.html).toContain('72 cases')
+
+    const group = await get('/set/ZBLL/S')
+    expect(group.status).toBe(200)
+    expect(headings(group.html, 1)).toEqual(['ZBLL: S'])
+    expect(group.html).toContain('72 cases')
+    expect(groupHeadings(group.html)).toHaveLength(6)
+    expect(groupHeadings(group.html).every((h) => h.endsWith(' (12)'))).toBe(true)
+    expect(group.html).not.toContain('action=edit')
+    expect(group.html).not.toContain('action=history')
+    expect(canonical(group.html)).toBe('/set/ZBLL/S')
+  })
+
+  it('opens a group at anything that opens its grouping case, with that case\'s canonical links and redirects', async () => {
+    const sune = await ocllSune()
+    expect((await edit('/set/OCLL', 'OCLL', 'OCLL', [], '')).status).toBe(303)
+    await saveOcll(sune, 'OCLL S', ['Sune'])
+    expect(canonical((await get('/set/OCLL/S')).html)).toBe('/set/OCLL/S')
+    for (const form of ['S', sune, 'Sune']) {
+      const r = await get(`/set/ZBLL/${form}`)
+      expect(r.status, form).toBe(200)
+      expect(canonical(r.html), form).toBe('/set/ZBLL/S')
+    }
+    expect(await get('/set/ZBLL/s')).toMatchObject({ status: 301, location: '/set/ZBLL/S' })
+    // The full name loads in place, as it does on the case's own page.
+    const full = await get('/set/ZBLL/OCLL_S')
+    expect(full.status).toBe(200)
+    expect(canonical(full.html)).toBe('/set/ZBLL/S')
+    expect(await get('/set/ZBLL/ocll_s')).toMatchObject({ status: 301, location: '/set/ZBLL/S' })
+    expect(await get('/set/Zbll/S')).toMatchObject({ status: 301, location: '/set/ZBLL/S' })
+    await saveOcll(sune, 'OCLL Sune')
+    expect(await get('/set/ZBLL/S')).toMatchObject({ status: 302, location: '/set/ZBLL/Sune' })
+    expect((await get('/set/ZBLL/Sune')).status).toBe(200)
+    expect((await get('/set/ZBLL/nope')).status).toBe(404)
+    expect((await get('/set/ZBLL/Sune/x')).status).toBe(404)
+    // A set with one level of grouping has no group pages.
+    expect((await get('/set/PLL/CPLL_skip')).status).toBe(404)
+  })
+
+  it('serves the skip group at /skip, and a case id still opens its case', async () => {
+    const skip = await get('/set/ZBLL/skip')
+    expect(skip.status).toBe(200)
+    expect(headings(skip.html, 1)).toEqual(['ZBLL: OCLL skip'])
+    expect(groupHeadings(skip.html)).toHaveLength(3)
+    expect(await get('/set/ZBLL/Skip')).toMatchObject({ status: 301, location: '/set/ZBLL/skip' })
+    const { enumerateCases } = await import('../src/lib/analyzer/cases')
+    const [zbllCase = ''] = enumerateCases('ZBLL')?.cases.map((c) => c.id) ?? []
+    const r = await get(`/set/ZBLL/${zbllCase}`)
+    expect(r.status).toBe(200)
+    expect(headings(r.html, 1)[0]).toContain(zbllCase)
+  })
+
+  it('shows breadcrumbs of the set, each group page above and the page itself', async () => {
+    const sune = await ocllSune()
+    await saveOcll(sune, 'S')
+    expect(crumbs((await get('/set/ZBLL/S')).html)).toBe('|ZBLL|S|')
+    const { caseGroupIds } = await import('../src/lib/analyzer/cases')
+    const inS = [...caseGroupIds('ZBLL', 'OCLL')].find(([, g]) => g === sune)?.[0] ?? ''
+    const r = await get(`/set/ZBLL/${inS}`)
+    expect(crumbs(r.html)).toBe(`|ZBLL|S|ZBLLcase${inS}|`)
+    expect(hrefs(r.html)).toContain('/set/ZBLL/S')
+    // PLL's CPLL groups are sections, not pages, so they're no level.
+    expect(crumbs((await get(`/set/OLL/${other}`)).html)).toBe(`|OLL|OLLcase${other}|`)
+  })
+
+  it('splits a long ungrouped set into pages that link to each other', async () => {
+    const page = async (n: number): ReturnType<typeof get> => await get(n === 1 ? '/set/ZBLS' : `/set/ZBLS?page=${n}`)
+    const sizes: number[] = []
+    for (const n of [1, 2, 3, 4]) {
+      const r = await page(n)
+      expect(r.status, `page ${n}`).toBe(200)
+      sizes.push(headings(r.html, 3).length)
+      expect(canonical(r.html)).toBe(n === 1 ? '/set/ZBLS' : `/set/ZBLS?page=${n}`)
+      // Each page links to every page, above and below its cases.
+      const links = hrefs(r.html).filter((h) => h === '/set/ZBLS' || h.startsWith('/set/ZBLS?page='))
+      expect([...new Set(links)].sort()).toEqual(['/set/ZBLS', '/set/ZBLS?page=2', '/set/ZBLS?page=3', '/set/ZBLS?page=4'])
+    }
+    expect(sizes).toEqual([84, 84, 84, 50])
+    expect(await get('/set/ZBLS?page=1')).toMatchObject({ status: 301, location: '/set/ZBLS' })
+    for (const bad of ['5', '0', '-1', 'x', '2.5', '02', '']) expect((await get(`/set/ZBLS?page=${bad}`)).status, bad).toBe(404)
+    // Short sets and grouped sets are one page.
+    expect((await get('/set/OLL?page=2')).status).toBe(404)
+    expect((await get('/set/ZBLL?page=2')).status).toBe(404)
+    expect((await get('/set/OLL?page=1')).location).toBe('/set/OLL')
   })
 
   // Names whose URLs Astro treats specially, each tried as a full name and after the set's name.

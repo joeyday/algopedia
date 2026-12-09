@@ -21,17 +21,12 @@ export interface AlgSetDefinition {
    * slot (FR) plus the last layer. Null when there are too many to list.
    */
   space: 'last-layer' | 'last-slot' | null
-  /** How its page groups its cases into case groups, if it does. */
-  grouping?: Grouping
-}
-
-/**
- * Case groups (see "Case groups" in docs/design-spec.md): `by` names the set
- * whose cases are the groups, and `then` a set that divides each of those again.
- */
-export interface Grouping {
-  by: AlgSetId
-  then?: AlgSetId
+  /**
+   * The sets whose cases are its case groups, outermost first: each after the
+   * first divides the groups before it again (see "Case groups" in
+   * docs/design-spec.md). Absent when it isn't grouped.
+   */
+  grouping?: readonly AlgSetId[]
 }
 
 // Slot numbers follow cubing.js's 3×3×3: edges UF UR UB UL DF DR DB DL FR FL BR BL,
@@ -94,7 +89,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
   {
     id: 'OLL',
     name: 'OLL',
-    grouping: { by: 'EOLL' },
+    grouping: ['EOLL'],
     matches: (n) => outsideUPreserved(n) && uOrientationChanged(n),
     view: 'last-layer',
     space: 'last-layer',
@@ -121,7 +116,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
   {
     id: 'PLL',
     name: 'PLL',
-    grouping: { by: 'CPLL' },
+    grouping: ['CPLL'],
     matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && uPermutationChanged(n),
     view: 'last-layer',
     space: 'last-layer',
@@ -149,7 +144,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     // Corner orientation is ignored; every PLL is a ZBLL.
     id: 'ZBLL',
     name: 'ZBLL',
-    grouping: { by: 'OCLL', then: 'COLL' },
+    grouping: ['OCLL', 'COLL'],
     matches: (n) => outsideUPreserved(n) && !eoChanged(n) && uPermutationChanged(n),
     view: 'last-layer',
     space: 'last-layer',
@@ -159,7 +154,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     // Edge permutation is ignored; corners may orient, permute, or both.
     id: 'COLL',
     name: 'COLL',
-    grouping: { by: 'OCLL' },
+    grouping: ['OCLL'],
     matches: (n) => outsideUPreserved(n) && !eoChanged(n) && (coChanged(n) || cpChanged(n)),
     view: 'last-layer',
     space: 'last-layer',
@@ -169,7 +164,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     // Preserve both Roux blocks; the six remaining edges are unrestricted.
     id: 'CMLL',
     name: 'CMLL',
-    grouping: { by: 'OCLL' },
+    grouping: ['OCLL'],
     matches: (n) =>
       allPreserved(n.EDGES, BLOCK_EDGES) &&
       allPreserved(n.CORNERS, D_CORNERS) &&
