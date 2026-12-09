@@ -5,7 +5,8 @@
 # (workflow_dispatch), it redeploys dev on `main` or a release on a `v*` tag and
 # fails on any other ref. Each project trusts only its own refs of this repo
 # (`main` for dev, `v*` tags for production) through Workload Identity
-# Federation, so no keys are stored here.
+# Federation, so no keys are stored here. Every deploy first runs the checks
+# in ci.yml and stops if they fail.
 name: Deploy
 
 on:
@@ -20,11 +21,17 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: ci
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     environment:
       name: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'dev' }}
       url: ${{ startsWith(github.ref, 'refs/tags/v') && 'https://algopedia-329676455890.us-east4.run.app' || 'https://dev.algopedia.wiki' }}
@@ -45,9 +52,6 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run check
 
       - uses: google-github-actions/auth@v3
         with:
