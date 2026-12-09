@@ -128,7 +128,7 @@ while IFS= read -r verdict; do
   [[ -n $verdict ]] || continue
   seen=$((seen + 1))
   number=$(jq -r .number <<< "$verdict")
-  title=$(jq -r .title <<< "$verdict")
+  title=$(jq -r '.title // empty' <<< "$verdict")
   if [[ $(jq -r .qualifies <<< "$verdict") != true ]]; then
     skipped=$((skipped + 1))
     log "skipped #$number: $(jq -r .reason <<< "$verdict")"
@@ -141,11 +141,11 @@ while IFS= read -r verdict; do
 
   if $dry_run; then
     started=$((started + 1))
-    log "would start #$number: $title"
+    log "would start #$number${title:+: $title}"
     continue
   fi
   if ! out=$(t3 thread start "$project" "$brief" --provider claudeAgent --model claude-opus-5-5 \
-    --option effort=high --title "Implement #$number: $title" 2>"$err"); then
+    --option effort=high --title "Implement #$number${title:+: $title}" 2>"$err"); then
     log "could not start a thread for #$number, will try again next run: $(last_error) $out"
     continue
   fi

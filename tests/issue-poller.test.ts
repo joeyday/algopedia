@@ -179,6 +179,16 @@ describe('poll.sh with GitHub and T3 faked', () => {
     expect(title).toBe('Implement #1: Issue 1')
   })
 
+  it('names the thread of an outsider-opened issue just Implement #N', () => {
+    const outsider = issue(9, { author: 'mallory', editor: 'joeyday' })
+    const { calls, log } = run([], [outsider])
+    const line = calls.find(c => c.startsWith('t3 thread start')) ?? ''
+    expect(line.endsWith(' --title Implement #9')).toBe(true)
+    expect(line).not.toContain('Issue 9')
+    expect(log).not.toContain('Issue 9')
+    expect(qualify([outsider])[0]).toEqual({ number: 9, title: null, qualifies: true, reason: 'ok' })
+  })
+
   it('refuses any argument but --dry-run, without starting anything', () => {
     for (const args of [['--help'], ['--dryrun'], ['--dry-run', 'extra'], [''], ['', '--dry-run']]) {
       const { status, stderr, calls } = run(args, issues)

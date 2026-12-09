@@ -1,6 +1,6 @@
 # Pick the issues the poller should start, from the GraphQL `issues` nodes
 # that poll.sh fetches. Reads a JSON array of issue nodes; prints one object
-# per issue: {number, title, qualifies, reason}. `reason` says why an issue
+# per issue: {number, title, qualifies, reason}, where `title` is null unless joeyday opened the issue (anyone else can retitle it). `reason` says why an issue
 # was skipped, and is "ok" for the ones that qualify.
 def owner: "joeyday";
 
@@ -22,4 +22,4 @@ def verdict:
     elif .lastEditedAt == null and .author.login != owner then "body not written by \(owner)"
     else "ok" end;
 
-.[] | verdict as $v | { number, title, qualifies: ($v == "ok"), reason: $v }
+.[] | verdict as $v | { number, title: (if .author.login == owner then .title else null end), qualifies: ($v == "ok"), reason: $v }
