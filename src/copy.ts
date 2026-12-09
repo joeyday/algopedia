@@ -308,23 +308,12 @@ export const writeErrors = {
   setAliasesWithoutName: 'a set needs a name before it can have other names.',
   caseNameBadPath: (name: string) => `“${name}” can’t be a case name: every name of a case is also an address, so it can’t contain a slash, be only dots, be only underscores, or be “.html”.`,
   caseNameIsId: (name: string, caseId: string) => `“${name}” can’t be a name here: it is the id of another case in this set (${caseId}), and an id always opens its own case.`,
-  /** HTML. `address` is `name` or its short form (without the set's name); `caseUrl` links to the case that has it. */
-  shortFormTaken: (name: string, address: string, caseLabel: string, caseUrl: string) =>
-    `“${name}” can’t be a name here: “${address}” would also be an address of another case in this set: <a href="${caseUrl}">${caseLabel}</a>.`,
-  shortFormIsId: (name: string, address: string, caseId: string) =>
-    `“${name}” can’t be a name here: its short form “${address}” is the id of another case in this set (${caseId}), and an id always opens its own case.`,
-  /** HTML. A set name that would give two of the set's cases the same short form; the URLs link to them. */
-  setShortFormClash: (address: string, firstLabel: string, firstUrl: string, secondLabel: string, secondUrl: string) =>
-    `these set names would give two cases the short form “${address}”: <a href="${firstUrl}">${firstLabel}</a> and <a href="${secondUrl}">${secondLabel}</a>.`,
-  /** HTML. A set name that would give a case a short form that another case has as its name or an alias. */
-  setShortFormTaken: (address: string, caseLabel: string, caseUrl: string, otherLabel: string, otherUrl: string) =>
-    `these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which <a href="${otherUrl}">${otherLabel}</a> is already called.`,
-  /** HTML. A change of set names that would change which of the cases sharing a short form's address it opens. */
-  setShortFormMoved: (address: string, caseLabel: string, caseUrl: string, otherLabel: string, otherUrl: string) =>
-    `these set names would change which case the shared address “${address}” opens, from <a href="${otherUrl}">${otherLabel}</a> to <a href="${caseUrl}">${caseLabel}</a>.`,
-  /** HTML. A set name that would give a case a short form that is another case's id. */
-  setShortFormIsId: (address: string, caseLabel: string, caseUrl: string, otherId: string) =>
-    `these set names would give <a href="${caseUrl}">${caseLabel}</a> the short form “${address}”, which is the id of another case (${otherId}), and an id always opens its own case.`,
+  /** HTML. A change of names that would give two cases of a set the same address; the URLs link to them. */
+  addressTaken: (address: string, caseLabel: string, caseUrl: string, otherLabel: string, otherUrl: string) =>
+    `that would give two cases the same address, “${address}”: <a href="${caseUrl}">${caseLabel}</a> and <a href="${otherUrl}">${otherLabel}</a>.`,
+  /** HTML. A change of names that would give a case an address that is another case's id. */
+  addressIsId: (address: string, caseLabel: string, caseUrl: string, otherId: string) =>
+    `that would give <a href="${caseUrl}">${caseLabel}</a> the address “${address}”, which is the id of another case (${otherId}), and an id always opens its own case.`,
   setNameBadPath: (name: string) => `“${name}” can’t be a set name: every name of a set is also an address, so it can’t contain a slash or be only dots.`,
   nameTooLong: (name: string, limit: number) => `“${name}” is too long for a name (the limit is ${limit} characters).`,
   tooManyAliases: (limit: number) => `That’s too many other names (the limit is ${limit}).`,

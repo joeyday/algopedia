@@ -1,9 +1,12 @@
-// Case URLs and the checks on saves, against Postgres. Like the search tests,
+// Case addresses and the checks on saves, against Postgres. Like the search tests,
 // these run only when SEARCH_TEST_DATABASE_URL names a database to build a
 // throwaway schema in, which is dropped afterwards.
+import postgres from 'postgres'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { enumerateCases } from '../src/lib/analyzer/cases'
-import { findCase, latestCaseRevision, findCasePage, saveCaseRevision, setCaseUrlNames, type SaveCaseResult } from '../src/lib/server/case-pages'
+import { latestCaseRevision, findCasePage, saveCaseRevision, type SaveCaseResult } from '../src/lib/server/case-pages'
+import { findCase, replayAddresses, setCaseAddresses } from '../src/lib/server/case-addresses'
+import { findSet } from '../src/lib/server/cases'
 import { findSetPage, latestSetRevision, saveSetRevision, type SaveSetResult } from '../src/lib/server/set-pages'
 import { connect } from '../src/lib/server/pg'
 import { createTestDb, type TestDb } from './test-db'
@@ -11,8 +14,10 @@ import { createTestDb, type TestDb } from './test-db'
 const url = process.env.SEARCH_TEST_DATABASE_URL
 const NOBODY = { ipHash: null, prefixHash: null }
 const [A = '', B = '', C = ''] = (enumerateCases('OLL')?.cases ?? []).map((c) => c.id)
+const OLL = findSet('OLL')
+if (OLL === undefined) throw new Error('No OLL set.')
 
-describe.skipIf(url === undefined)('case short forms in the database', () => {
+describe.skipIf(url === undefined)('case addresses in the database', () => {
   let db: TestDb
   let sql: TestDb['sql']
 
@@ -23,7 +28,7 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
   }, 120_000)
 
   beforeEach(async () => {
-    await sql`truncate revisions, case_pages, set_pages restart identity cascade`
+    await sql`truncate revisions, case_pages, set_pages, case_addresses restart identity cascade`
   })
 
   afterAll(async () => {
@@ -41,51 +46,112 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
     const base = page !== undefined ? (await latestCaseRevision(sql, page.id))?.id ?? 0 : 0
     return await saveCaseRevision(sql, { setId: 'OLL', caseId, baseRevisionId: base, record: { name, aliases, body }, summary: '', kind: 'edit', editor: NOBODY })
   }
-  /** A set record written straight to the database, past the checks: how names saved before short forms can stand. */
-  const forceSet = async (name: string, aliases: string[] = []): Promise<void> => {
-    const page = await findSetPage(sql, 'OLL') ??
-      (await sql<Array<{ id: number }>>`insert into set_pages (set_id) values ('OLL') returning id`)[0]
-    await sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, ${name}, ${aliases}::text[], '', '', 'edit')`
-  }
   const saveSet = async (...args: Parameters<typeof trySet>): Promise<void> => { expect(await trySet(...args)).toMatchObject({ ok: true }) }
   const saveCase = async (...args: Parameters<typeof tryCase>): Promise<void> => { expect(await tryCase(...args)).toMatchObject({ ok: true }) }
 
-  it('has short forms from the set\'s name and aliases, not its id', async () => {
+  /** What a path below /set/OLL/ leads to, as the case page reads it. */
+  const find = async (path: string): ReturnType<typeof findCase> => await findCase(sql, OLL, path.split('/'))
+  /** A case's canonical address now, below /set/OLL/. */
+  const addressOf = async (caseId: string): Promise<string | undefined> => (await setCaseAddresses(sql, OLL)).get(caseId)
+  const label = (caseId: string): string => ['A', 'B', 'C'][[A, B, C].indexOf(caseId)] ?? caseId
+  /** The table as `key case state` lines, for a quick look. */
+  const table = async (): Promise<string[]> => (await sql<Array<{ key: string, case_id: string, is_current: boolean, is_canonical: boolean }>>`
+    select key, case_id, is_current, is_canonical from case_addresses where set_id = 'OLL' order by key`)
+    .map((r) => `${r.key} ${label(r.case_id)} ${r.is_current ? (r.is_canonical ? 'canonical' : 'alias') : 'former'}`)
+
+  it('has addresses from the set\'s name and aliases, not its id', async () => {
     await saveCase(A, 'OLL 1', ['Orient 2'])
-    expect((await setCaseUrlNames(sql, 'OLL')).get(A)).toBe('OLL 1')
-    expect(await findCase(sql, 'OLL', '1')).toBeUndefined()
+    expect(await addressOf(A)).toBe('OLL 1')
+    expect(await find('1')).toBeUndefined()
     await saveSet('OLL', ['Orient'])
-    expect((await setCaseUrlNames(sql, 'OLL')).get(A)).toBe('1')
-    expect(await findCase(sql, 'OLL', '1')).toMatchObject({ kind: 'short', caseId: A })
-    expect(await findCase(sql, 'OLL', '2')).toMatchObject({ kind: 'short', caseId: A })
-    expect(await findCase(sql, 'OLL', '3')).toBeUndefined()
+    expect(await addressOf(A)).toBe('1')
+    expect(await find('1')).toEqual({ caseId: A, redirect: undefined })
+    expect(await find('2')).toEqual({ caseId: A, redirect: undefined }) // an alias loads in place
+    expect(await find('3')).toBeUndefined()
+    expect(await table()).toEqual(['1 A canonical', '2 A alias', 'oll 1 A former', 'orient 2 A former'])
   })
 
-  it('redirects a short form lost to a case rename or a set rename', async () => {
+  it('reaches a case only by its addresses: a full name that has a short form is a 404 unless it is a former address', async () => {
+    await saveCase(A, 'OLL Fish', ['Sune'])
+    await saveSet('OLL')
+    expect(await find('OLL_Fish')).toEqual({ caseId: A, redirect: 302 }) // an address it had before the set was named
+    await saveCase(B, 'OLL Plain')
+    await sql`delete from case_addresses where key = 'oll plain'`
+    expect(await find('OLL_Plain')).toBeUndefined()
+    expect(await find('Plain')).toEqual({ caseId: B, redirect: undefined })
+    expect(await find('Fish')).toEqual({ caseId: A, redirect: undefined })
+    expect(await find('sUNE')).toEqual({ caseId: A, redirect: undefined })
+  })
+
+  it('loads the canonical address spelled exactly, and redirects another spelling of it for good', async () => {
+    await saveSet('OLL')
+    await saveCase(A, 'OLL Big Fish')
+    expect(await find('Big_Fish')).toEqual({ caseId: A, redirect: undefined })
+    expect(await find('Big%20Fish')).toEqual({ caseId: A, redirect: 301 }) // a space spelled out is another spelling
+    expect(await find('big_fish')).toEqual({ caseId: A, redirect: 301 })
+    expect(await find('BIG FISH')).toEqual({ caseId: A, redirect: 301 })
+  })
+
+  it('needs no separator after the set\'s name, and treats letters and digits alike', async () => {
+    await saveSet('OLL')
+    await saveCase(A, 'OLL A')
+    await saveCase(B, 'OLL_B')
+    await saveCase(C, 'OLLC1')
+    expect(await table()).toEqual(['a A canonical', 'b B canonical', 'c1 C canonical'])
+    await saveCase(A, 'OLL')
+    expect(await addressOf(A)).toBe('OLL') // only the prefix: it has no short form
+    expect(await tryCase(B, 'OLLOLL')).toMatchObject({ ok: false, reason: 'addressClash', clash: { address: 'OLL', caseId: B, otherId: A } })
+  })
+
+  it('makes an address a case lets go of former, and lets another case claim it', async () => {
     await saveSet('OLL')
     await saveCase(A, 'OLL 1')
     await saveCase(A, 'OLL 2')
-    expect(await findCase(sql, 'OLL', '1')).toEqual({ kind: 'renamed', caseId: A, via: '1' })
-    await saveSet('Orient')
-    expect(await findCase(sql, 'OLL', '1')).toEqual({ kind: 'renamed', caseId: A, via: '1' })
-    expect(await findCase(sql, 'OLL', '2')).toEqual({ kind: 'renamed', caseId: A, via: '2' })
-    expect(await findCase(sql, 'OLL', 'oll 2')).toEqual({ kind: 'current', caseId: A })
-    expect((await setCaseUrlNames(sql, 'OLL')).get(A)).toBe('OLL 2')
-    // Another case taking it makes it theirs.
-    await saveCase(B, 'Orient 2')
-    expect(await findCase(sql, 'OLL', '2')).toMatchObject({ kind: 'short', caseId: B })
+    expect(await find('1')).toEqual({ caseId: A, redirect: 302 })
+    expect(await find('OLL_1')).toBeUndefined() // its full name was never an address, with the set named OLL
+    expect(await find('2')).toEqual({ caseId: A, redirect: undefined })
+    expect(await table()).toEqual(['1 A former', '2 A canonical'])
+    // Claiming a former address takes it over, for good.
+    await saveCase(B, 'OLL 1')
+    expect(await find('1')).toEqual({ caseId: B, redirect: undefined })
+    await saveCase(B, 'Other')
+    expect(await find('1')).toEqual({ caseId: B, redirect: 302 })
+    await saveCase(A, 'OLL 1')
+    expect(await find('1')).toEqual({ caseId: A, redirect: undefined })
   })
 
-  it('refuses case saves that clash through a short form', async () => {
+  it('renames a set\'s cases\' addresses along with it, keeping the old ones as former', async () => {
+    await saveSet('OLL')
+    await saveCase(A, 'OLL 1', ['Orient 3'])
+    await saveCase(B, 'Orient 2')
+    await saveSet('Orient')
+    expect(await table()).toEqual(['1 A former', '2 B canonical', '3 A alias', 'oll 1 A canonical', 'orient 2 B former', 'orient 3 A former'])
+    expect(await find('2')).toEqual({ caseId: B, redirect: undefined })
+    expect(await find('1')).toEqual({ caseId: A, redirect: 302 })
+    expect(await find('OLL_1')).toEqual({ caseId: A, redirect: undefined })
+    expect(await addressOf(A)).toBe('OLL 1')
+  })
+
+  it('refuses case saves whose new addresses are another case\'s current address', async () => {
     await saveSet('OLL')
     await saveCase(A, 'OLL 1', ['Fish'])
     await saveCase(B, '2')
-    for (const [name, other] of [['1', A], ['OLL 2', B], ['OLL Fish', A]] as const) {
-      expect(await tryCase(C, name), name).toMatchObject({ ok: false, reason: 'shortFormClash', clash: { caseId: other } })
+    for (const [name, other] of [['1', A], ['OLL 2', B], ['OLL Fish', A], ['OLL_fish', A]] as const) {
+      expect(await tryCase(C, name), name).toMatchObject({ ok: false, reason: 'addressClash', clash: { kind: 'taken', caseId: C, otherId: other } })
     }
-    expect(await tryCase(C, 'Z', ['1'])).toMatchObject({ ok: false, reason: 'shortFormClash' })
-    expect(await tryCase(C, `OLL ${B}`)).toMatchObject({ ok: false, reason: 'shortFormClash', clash: { kind: 'id', caseId: B } })
-    await saveCase(C, 'OLL 3')
+    expect(await tryCase(C, 'Z', ['1'])).toMatchObject({ ok: false, reason: 'addressClash' })
+    expect(await tryCase(C, `OLL ${B}`)).toMatchObject({ ok: false, reason: 'addressClash', clash: { kind: 'id', caseId: C, otherId: B } })
+    // A former address is no clash: it is taken over.
+    await saveCase(A, 'OLL 5', ['Fish'])
+    await saveCase(C, 'OLL 1')
+    expect(await find('1')).toEqual({ caseId: C, redirect: undefined })
+  })
+
+  it('lets a name that only differs by its full form from another\'s be, as only addresses are unique', async () => {
+    await saveSet('OLL')
+    await saveCase(A, 'OLL OLL 1') // at "OLL 1"
+    await saveCase(B, 'OLL 1') // at "1"
+    expect(await table()).toEqual(['1 B canonical', 'oll 1 A canonical'])
   })
 
   it('refuses a restore that would clash', async () => {
@@ -93,114 +159,101 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
     await saveCase(A, 'OLL 1')
     await saveCase(A, 'OLL 4')
     await saveCase(B, '1')
-    expect(await tryCase(A, 'OLL 1')).toMatchObject({ ok: false, reason: 'shortFormClash', clash: { caseId: B } })
+    expect(await tryCase(A, 'OLL 1')).toMatchObject({ ok: false, reason: 'addressClash', clash: { caseId: A, otherId: B } })
   })
 
-  it('refuses set saves that would make two cases\' short forms clash', async () => {
+  it('refuses set saves that would make two cases\' addresses the same, naming one clash', async () => {
     await saveCase(A, 'OLL 1')
     await saveCase(B, 'Orient 1')
     await saveSet('OLL')
-    expect(await trySet('OLL', ['Orient'])).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'short', address: '1', caseIds: [B, A] } })
-    expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'shortFormClash' })
-    await saveSet('Orient') // swapping one for the other is fine
-    expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'shortFormClash' })
+    expect(await trySet('OLL', ['Orient'])).toEqual({ ok: false, reason: 'addressClash', clash: { kind: 'taken', address: '1', caseId: B, otherId: A, setId: 'OLL' } })
+    expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'addressClash' })
+    await saveSet('Orient') // swapping one for the other is fine: each keeps one case
+    expect(await table()).toEqual(['1 B canonical', 'oll 1 A canonical', 'orient 1 B former'])
+    expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'addressClash' })
   })
 
-  it('refuses set saves that would make a short form equal another case\'s name, alias or id', async () => {
+  it('refuses set saves that would make an address another case\'s name, alias or id', async () => {
     await saveCase(A, 'OLL 1', ['Fresh Two', `New ${C.toUpperCase()}`])
     await saveCase(B, '1', ['two'])
-    expect(await trySet('OLL')).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'name', address: '1', caseIds: [A, B] } })
-    expect(await trySet('Fresh')).toMatchObject({ ok: false, clash: { kind: 'name', address: 'Two', caseIds: [A, B] } })
-    expect(await trySet('New')).toMatchObject({ ok: false, clash: { kind: 'id', caseIds: [A, C] } })
+    expect(await trySet('OLL')).toMatchObject({ ok: false, clash: { kind: 'taken', address: '1', caseId: A, otherId: B } })
+    expect(await trySet('Fresh')).toMatchObject({ ok: false, clash: { kind: 'taken', address: 'Two', caseId: A, otherId: B } })
+    expect(await trySet('New')).toMatchObject({ ok: false, clash: { kind: 'id', caseId: A, otherId: C } })
     await saveSet('Other')
   })
 
-  it('sends a former URL to the case that most recently held it, as a name or short form', async () => {
-    await saveSet('OLL')
-    await saveCase(A, '9')
-    await saveCase(A, 'Former Full')
-    await saveCase(B, 'OLL 9')
-    expect(await findCase(sql, 'OLL', '9')).toMatchObject({ kind: 'short', caseId: B })
-    await saveCase(B, 'Recent Owner')
-    expect(await findCase(sql, 'OLL', '9')).toEqual({ kind: 'renamed', caseId: B, via: '9' })
-    await saveCase(C, '9')
-    await saveCase(C, 'Latest')
-    expect(await findCase(sql, 'OLL', '9')).toEqual({ kind: 'renamed', caseId: C, via: '9' })
-  })
-
-  it('refuses a new short-form claim on an address the case held in another way', async () => {
+  it('refuses a new claim on an address another case has, and lets the cases be edited otherwise', async () => {
     await saveCase(A, 'Fresh 72')
     await saveCase(B, '72')
-    await forceSet('OLL', ['Fresh'])
-    expect(await tryCase(B, 'OLL 72')).toMatchObject({ ok: false, reason: 'shortFormClash', clash: { address: '72', caseId: A } })
-    await saveCase(B, '72', [], 'Only the text changes.')
+    expect(await tryCase(B, 'OLL 72')).toMatchObject({ ok: true }) // no set name yet, so its own name
+    await saveSet('Fresh')
+    expect(await addressOf(A)).toBe('72')
+    expect(await table()).toEqual(['72 A canonical', 'fresh 72 A former', 'oll 72 B canonical'])
+    await saveCase(B, 'OLL 72', [], 'Only the text changes.')
     await saveCase(A, 'Fresh 72', [], 'Only the text changes.')
   })
 
-  it('gives an id in any capitalization to its own case over a short form', async () => {
-    await saveCase(A, `Fresh ${B.toUpperCase()}`)
-    await forceSet('Fresh')
-    for (const spelling of [B.toUpperCase(), B.charAt(0).toUpperCase() + B.slice(1)]) {
-      expect(await findCase(sql, 'OLL', spelling), spelling).toEqual({ kind: 'id', caseId: B })
-    }
-    expect((await setCaseUrlNames(sql, 'OLL')).get(A)).toBe(`Fresh ${B.toUpperCase()}`)
-    await saveCase(A, 'Gone')
-    expect(await findCase(sql, 'OLL', B.toUpperCase())).toEqual({ kind: 'id', caseId: B })
+  it('opens the case with an id however it is capitalized', async () => {
+    await saveSet('OLL')
+    await saveCase(A, 'Named')
+    expect(await find(A.toUpperCase())).toEqual({ caseId: A, redirect: undefined })
+    expect(await find(B)).toEqual({ caseId: B, redirect: undefined }) // an id needs no record
+    expect(await find('nope')).toBeUndefined()
   })
 
-  it('lets a full name beat a short form left from before, and still lets that case be edited', async () => {
-    await saveCase(A, 'OLL 1')
-    await saveCase(B, '1')
-    await forceSet('OLL')
-    expect(await findCase(sql, 'OLL', '1')).toEqual({ kind: 'current', caseId: B })
-    expect((await setCaseUrlNames(sql, 'OLL')).get(A)).toBe('OLL 1')
-    await saveCase(A, 'OLL 1', [], 'Some text.')
-    await saveCase(B, '1', [], 'Some text.')
-    await saveSet('OLL', [], 'The set\'s text can change too.')
-  })
-
-  it('looks up former URLs with revision ids past the range of an int', async () => {
+  it('looks up former addresses with revision ids past the range of an int', async () => {
     await sql`alter table revisions alter column id restart with 2147483648`
     await saveSet('OLL')
     await saveCase(A, 'OLL 1')
     await saveCase(A, 'OLL 2')
-    expect(await findCase(sql, 'OLL', '1')).toEqual({ kind: 'renamed', caseId: A, via: '1' })
-    expect(await findCase(sql, 'OLL', 'unknown')).toBeUndefined()
+    expect(await find('1')).toEqual({ caseId: A, redirect: 302 })
+    expect(await find('unknown')).toBeUndefined()
+  })
+
+  it('looks a path up in one query on the table, whatever the revision histories hold', async () => {
+    await saveSet('OLL')
+    await saveCase(A, 'OLL 1', ['Sune'])
+    await saveCase(A, 'OLL 2', ['Sune'])
+    const queries: string[] = []
+    const counted = postgres(url ?? '', { max: 1, connection: { search_path: `${db.schema},public` }, debug: (_c, query) => { queries.push(query) } })
+    try {
+      for (const path of ['2', '1', 'Sune', 'nope']) {
+        queries.length = 0
+        await findCase(counted, OLL, [path])
+        expect(queries, path).toHaveLength(1)
+        expect(queries[0], path).toContain('case_addresses')
+        expect(queries[0], path).not.toContain('revisions')
+      }
+    } finally {
+      await counted.end()
+    }
+  })
+
+  it('rebuilds from history the table that saves kept', async () => {
+    await saveSet('OLL', ['Orient'])
+    await saveCase(A, 'OLL 1', ['Sune', 'Orient 9'])
+    await saveCase(B, 'Orient 2')
+    await saveCase(A, 'OLL 3', ['Sune'])
+    await saveSet('Orient')
+    await saveCase(C, 'OLL 1')
+    await saveCase(B, 'Zed')
+    await saveCase(A, null)
+    await saveSet('OLL', ['Orient'])
+    await saveCase(B, 'Orient 2')
+    const kept = await sql<Array<{ set_id: string, key: string, case_id: string, spelling: string, is_current: boolean, is_canonical: boolean }>>`
+      select set_id, key, case_id, spelling, is_current, is_canonical from case_addresses order by set_id collate "C", key collate "C"`
+    const { rows, clashes } = await replayAddresses(sql)
+    expect(clashes).toEqual([])
+    const rebuilt = [...rows].flatMap(([setId, stored]) => [...stored.values()].map((r) => ({
+      set_id: setId, key: r.key, case_id: r.caseId, spelling: r.spelling, is_current: r.current, is_canonical: r.canonical
+    }))).sort((a, b) => `${a.set_id}/${a.key}` < `${b.set_id}/${b.key}` ? -1 : 1)
+    expect(kept.length > 5).toBe(true)
+    expect(rebuilt).toEqual(kept)
   })
 
   it('keeps the extension every suite needs out of any suite\'s schema', async () => {
     const [at] = await sql<Array<{ s: string }>>`select n.nspname as s from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'unaccent'`
     expect(at?.s).not.toMatch(/^test_/)
-  })
-
-  it('breaks a tie between claims let go of at once as the URL was decided while they stood', async () => {
-    await saveCase(A, 'Alpha', ['Old 9'])
-    await saveCase(B, 'Other 9')
-    await forceSet('Old', ['Other'])
-    expect(await findCase(sql, 'OLL', '9')).toMatchObject({ kind: 'short', caseId: B })
-    await saveSet('Fresh')
-    expect(await findCase(sql, 'OLL', '9')).toEqual({ kind: 'renamed', caseId: B, via: '9' })
-  })
-
-  it('lets one set save swap names, passing a short form to a case that never shared it', async () => {
-    await saveCase(A, 'OLL 1')
-    await saveCase(B, 'Orient 1')
-    await saveSet('OLL')
-    expect(await findCase(sql, 'OLL', '1')).toMatchObject({ kind: 'short', caseId: A })
-    await saveSet('Orient')
-    // A live short form beats the case that used to have it.
-    expect(await findCase(sql, 'OLL', '1')).toEqual({ kind: 'short', caseId: B, via: 'Orient 1' })
-    expect(await setCaseUrlNames(sql, 'OLL')).toEqual(new Map([[A, 'OLL 1'], [B, '1']]))
-  })
-
-  it('refuses set names that would move a live address to another case', async () => {
-    await saveCase(A, 'New 9', ['Old 9'])
-    await saveCase(B, 'Static 9')
-    await forceSet('Static', ['Old'])
-    expect(await findCase(sql, 'OLL', '9')).toMatchObject({ caseId: B })
-    expect(await trySet('Static', ['New'])).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'short', address: '9', caseIds: [A, B] } })
-    expect(await trySet('Old')).toEqual({ ok: false, reason: 'shortFormClash', clash: { kind: 'moved', address: '9', caseIds: [A, B] } })
-    expect(await findCase(sql, 'OLL', '9')).toMatchObject({ caseId: B })
   })
 
   // Both writers are held at their insert, after their checks, so the two always overlap.
@@ -227,7 +280,7 @@ describe.skipIf(url === undefined)('case short forms in the database', () => {
       })
       const results = await Promise.all(running)
       expect(results.map((r) => r.ok)).toEqual([true, false])
-      expect(results[1]).toMatchObject({ reason: 'shortFormClash' })
+      expect(results[1]).toMatchObject({ reason: 'addressClash' })
     } finally {
       await Promise.all(writers.map(async (w) => { await w.end() }))
     }

@@ -17,6 +17,7 @@
     "db:migrate:prod": "DATABASE_URL_DIRECT=\"$(gcloud secrets versions access latest --secret=database-url-direct --project=algopedia)\" tsx scripts/migrate.ts",
     "db:refresh": "neonctl branches reset dev --parent --project-id polished-dream-18637550",
     "db:reanalyze": "tsx --env-file=.env scripts/reanalyze.ts",
+    "admin:rebuild-addresses": "tsx --env-file=.env scripts/rebuild-addresses.ts",
     "admin:bulk-revert": "tsx --env-file=.env scripts/bulk-revert.ts",
     "admin:seed-case-names": "tsx --env-file=.env scripts/seed-case-names.ts"
   },

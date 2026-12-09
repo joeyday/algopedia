@@ -21,7 +21,7 @@ Secrets live in `.env` (not committed):
 - `TRUSTED_PROXY_HOPS`: how many proxies append to `X-Forwarded-For`; `0` (the default) uses the socket address.
 - `DEPLOY_ENV`: `local` (the default), `dev` or `prod`. `scripts/deploy.sh` sets it on each deploy, and the Docker image defaults to `prod`. Dev-only pages, such as `/diagram-test`, return 404 in `prod`.
 
-Admin scripts: `npm run db:reanalyze` (after bumping `ANALYZER_VERSION`) and `npm run admin:bulk-revert -- --help`. Both run against whatever `.env` points at.
+Admin scripts: `npm run db:reanalyze` (after bumping `ANALYZER_VERSION`), `npm run admin:bulk-revert -- --help` and `npm run admin:rebuild-addresses` (after changing the groupings in `src/lib/analyzer/sets.ts`, which move case URLs). All run against whatever `.env` points at.
 
 ## Environments
 

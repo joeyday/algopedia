@@ -3,10 +3,12 @@
 import { caseGroupIds, enumerateCases } from '../analyzer/cases'
 import type { AlgSetDefinition, AlgSetId } from '../analyzer/sets'
 import { cleanName, sortByName } from '../case-names'
-import { caseKey } from '../case-urls'
 import { nameSlug } from '../method-names'
 import { setLabel } from '../set-names'
-import { caseRecords, setCaseUrlNames } from './case-pages'
+import { caseRecords } from './case-pages'
+import { groupSegment, setCaseAddresses } from './case-addresses'
+import { SKIP_SEGMENT } from '../case-addresses'
+import { findSet } from './cases'
 import { setNames } from './set-pages'
 import type postgres from 'postgres'
 import { at } from '../at'
@@ -17,7 +19,7 @@ export interface GroupNaming {
   setName: string
   /** The canonical names of its named cases, by case id. */
   caseNames: ReadonlyMap<string, string | null>
-  /** What their canonical URLs spell, by case id. */
+  /** What their canonical URLs spell below the set's, by case id. */
   urlNames: ReadonlyMap<string, string>
 }
 
@@ -32,9 +34,6 @@ export interface CaseGroup<T> {
   /** The groups it divides into, when the grouping has another level. A group with any has its own page. */
   groups: Array<CaseGroup<T>>
 }
-
-/** The last URL segment of every skip group's page. */
-export const SKIP_SEGMENT = 'skip'
 
 /** The sets whose cases are a set's groups, outermost first; empty when it isn't grouped. */
 export function groupingSets (set: AlgSetDefinition): readonly AlgSetId[] {
@@ -52,7 +51,7 @@ export async function groupNaming (sql: postgres.Sql, set: AlgSetDefinition): Pr
     naming.set(id, {
       setName: setLabel(id, names.get(id)),
       caseNames: new Map([...records].map(([caseId, r]) => [caseId, r.name])),
-      urlNames: await setCaseUrlNames(sql, id, records)
+      urlNames: await setCaseAddresses(sql, findSet(id) ?? (() => { throw new Error(`No set ${id}.`) })())
     })
   }
   return naming
@@ -67,9 +66,9 @@ function namesOf (naming: ReadonlyMap<AlgSetId, GroupNaming>, groupSet: AlgSetId
 
 /**
  * What a group is called and what its URL spells: the grouping set's case's
- * canonical name and URL name (or its id), or for the skip group (null) the
- * set's name and "skip". A case whose URL name is "skip" goes by its id, so as
- * not to be taken for the skip group.
+ * canonical name and canonical address (or its id), or for the skip group
+ * (null) the set's name and "skip". A case whose address is "skip" goes by its
+ * id, so as not to be taken for the skip group.
  */
 export function groupLabel (
   naming: ReadonlyMap<AlgSetId, GroupNaming>,
@@ -79,10 +78,9 @@ export function groupLabel (
   const names = namesOf(naming, groupSet)
   if (caseId === null) return { name: setPage.skipGroup(names.setName), segment: SKIP_SEGMENT }
   const name = cleanName(names.caseNames.get(caseId) ?? '')
-  const urlName = names.urlNames.get(caseId)
   return {
     name: name !== '' ? name : casePage.title(names.setName, caseId),
-    segment: urlName !== undefined && caseKey(urlName) !== SKIP_SEGMENT ? nameSlug(urlName) : caseId
+    segment: nameSlug(groupSegment(names.urlNames, caseId))
   }
 }
 

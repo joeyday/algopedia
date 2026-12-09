@@ -19,9 +19,11 @@ export function slugToInput (slug: string): string {
 
 export const setPath = (setId: string, query = ''): string => `/set/${setId}${query !== '' ? `?${query}` : ''}`
 /**
- * A case page's URL: `/set/PLL/T-perm` for a named case, spelled like a method's
- * (spaces as underscores), or `/set/PLL/<case id>` when it has no name. Pass the
- * case's current canonical name; every link to a case should.
+ * A case page's URL. `address` is its canonical address below the set's page
+ * (see `setCaseAddresses`): `/set/PLL/T-perm` for a named case, spelled like a
+ * method's (spaces as underscores), or `/set/ZBLL/S/23` through the groups of a
+ * set with group pages. Without one it's `/set/PLL/<case id>`, which always
+ * reaches the case. Pass the case's canonical address; every link to a case should.
  */
-export const casePath = (setId: string, caseId: string, query = '', name?: string | null): string =>
-  `/set/${setId}/${name != null && name !== '' ? nameSlug(name) : caseId}${query !== '' ? `?${query}` : ''}`
+export const casePath = (setId: string, caseId: string, query = '', address?: string | null): string =>
+  `/set/${setId}/${address != null && address !== '' ? address.split('/').map(nameSlug).join('/') : caseId}${query !== '' ? `?${query}` : ''}`

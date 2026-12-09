@@ -11,9 +11,9 @@ import { analyze } from '../src/lib/analyzer'
 import { casePath } from '../src/lib/alg-url'
 import { routable } from '../src/lib/case-urls'
 import { createAlg } from '../src/lib/server/algs'
-import { setCaseUrlNames } from '../src/lib/server/case-pages'
+import { rebuildAddresses, setCaseAddresses } from '../src/lib/server/case-addresses'
+import { findSet } from '../src/lib/server/cases'
 import { startSubmit } from '../src/lib/ui/submit-client'
-import { writeErrors } from '../src/copy'
 import { createTestDb, type TestDb } from './test-db'
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
@@ -67,7 +67,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   }, 180_000)
 
   beforeEach(async () => {
-    await db.sql`truncate revisions, case_pages, set_pages, algs restart identity cascade`
+    await db.sql`truncate revisions, case_pages, set_pages, algs, case_addresses restart identity cascade`
   })
 
   afterAll(async () => {
@@ -113,15 +113,16 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   it('lands a save on the canonical URL, which every form of the URL names', async () => {
     await saveSet('OLL', ['Orientation'])
     expect(await saveCase(sune.caseId, 'OLL 27', ['Sune', 'Orientation fishy'])).toBe('/set/OLL/27')
-    for (const form of ['27', 'OLL_27', sune.caseId, 'Sune', 'Orientation_fishy', 'fishy']) {
+    // The canonical address spelled exactly, its id and each alias's address load in place.
+    for (const form of ['27', sune.caseId, 'Sune', 'sune', 'fishy']) {
       for (const set of ['OLL', 'Orientation']) {
         const r = await get(`/set/${set}/${form}`)
         expect(r.status, form).toBe(200)
         expect(canonical(r.html), form).toBe('/set/OLL/27')
       }
     }
-    expect((await get('/set/OLL/oll_27')).location).toBe('/set/OLL/27')
-    expect((await get('/set/OLL/nope')).status).toBe(404)
+    // A full name or alias that has a short form isn't reached, and it has no former address to redirect from.
+    for (const form of ['OLL_27', 'oll_27', 'Orientation_fishy', 'nope']) expect((await get(`/set/OLL/${form}`)).status, form).toBe(404)
   })
 
   it('links the canonical URL from set, alg, submit, search, recent changes and history pages', async () => {
@@ -247,11 +248,8 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       expect(canonical(r.html), form).toBe('/set/ZBLL/S')
     }
     expect(await get('/set/ZBLL/s')).toMatchObject({ status: 301, location: '/set/ZBLL/S' })
-    // The full name loads in place, as it does on the case's own page.
-    const full = await get('/set/ZBLL/OCLL_S')
-    expect(full.status).toBe(200)
-    expect(canonical(full.html)).toBe('/set/ZBLL/S')
-    expect(await get('/set/ZBLL/ocll_s')).toMatchObject({ status: 301, location: '/set/ZBLL/S' })
+    // The full name has a short form, so as for a case it isn't reached.
+    expect((await get('/set/ZBLL/OCLL_S')).status).toBe(404)
     expect(await get('/set/Zbll/S')).toMatchObject({ status: 301, location: '/set/ZBLL/S' })
     await saveOcll(sune, 'OCLL Sune')
     expect(await get('/set/ZBLL/S')).toMatchObject({ status: 302, location: '/set/ZBLL/Sune' })
@@ -277,6 +275,122 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       expect(await get(path), path).toMatchObject({ status, location })
     }
   })
+
+  /** A ZBLL case in OCLL's Sune (S) group, and the T-perm's ZBLL case, which is in the skip group. */
+  const zbllCases = async (): Promise<{ inS: string, skipped: string, tperm: string, tpermCanonical: string }> => {
+    const { caseGroupIds } = await import('../src/lib/analyzer/cases')
+    const sune = await ocllSune()
+    const inS = [...caseGroupIds('ZBLL', 'OCLL')].find(([, g]) => g === sune)?.[0] ?? ''
+    const r = await analyze("R U R' U' R' F R2 U' R' U' R U R' F'")
+    if (!r.ok) throw new Error(r.error)
+    const skipped = r.analysis.sets.find((x) => x.id === 'ZBLL')?.caseId ?? ''
+    return { inS, skipped, tperm: SUNE, tpermCanonical: r.analysis.canonical }
+  }
+  const saveZbll = async (caseId: string, name: string, aliases: string[] = [], body = ''): Promise<{ status: number, location: string | null, html: string }> =>
+    await edit(`/set/ZBLL/${caseId}`, caseId, name, aliases, body)
+
+  it('puts a case below its groups: the canonical path, its aliases and its id, each with its redirects', async () => {
+    const { inS } = await zbllCases()
+    expect((await edit('/set/OCLL', 'OCLL', 'OCLL', [], '')).status).toBe(303)
+    expect((await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')).status).toBe(303)
+    await saveOcll(await ocllSune(), 'OCLL S', ['Sune'])
+    const saved = await saveZbll(inS, 'ZBLL S23', ['Sune 24'])
+    expect(saved.status, saved.html).toBe(303)
+    expect(saved.location).toBe('/set/ZBLL/S/23')
+    // Loaded in place, with the canonical path as the canonical link.
+    for (const path of ['S/23', 'S/24', inS, `S/${inS}`]) {
+      const r = await get(`/set/ZBLL/${path}`)
+      expect(r.status, path).toBe(200)
+      expect(canonical(r.html), path).toBe('/set/ZBLL/S/23')
+    }
+    expect(crumbs((await get('/set/ZBLL/S/23')).html)).toBe('|ZBLL|OCLLS|ZBLLS23|')
+    // Another spelling, or a path through the group by another name, redirects for good.
+    for (const path of ['s/23', 'Sune/23', `${inS.toUpperCase()}`]) {
+      const r = await get(`/set/ZBLL/${path}`)
+      expect(r.status, path).toBe(path === inS.toUpperCase() ? 200 : 301)
+    }
+    expect(await get('/set/ZBLL/s/23?action=history')).toMatchObject({ status: 301, location: '/set/ZBLL/S/23?action=history' })
+    expect(await get('/set/Zbll/S/23')).toMatchObject({ status: 301, location: '/set/ZBLL/S/23' })
+    // Nothing else reaches it: not its full name, nor a flat path, nor another group.
+    for (const path of ['S23', '23', 'ZBLL_S23', 'S/ZBLL_S23', 'T/23', 'S/23/x', 'skip/23']) expect((await get(`/set/ZBLL/${path}`)).status, path).toBe(404)
+    // Its forms post to its id, which never changes.
+    const form = (await get('/set/ZBLL/S/23?action=edit')).html
+    expect(form).toContain(`<form method="post" action="/set/ZBLL/${inS}"`)
+    // A group page links to it, and the group's path to the group.
+    expect(hrefs((await get('/set/ZBLL/S')).html)).toContain('/set/ZBLL/S/23')
+  })
+
+  it('renames the paths below a group along with its grouping case, and redirects the old ones for a while', async () => {
+    const { inS } = await zbllCases()
+    const sune = await ocllSune()
+    await edit('/set/OCLL', 'OCLL', 'OCLL', [], '')
+    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
+    await saveOcll(sune, 'OCLL S')
+    await saveZbll(inS, 'ZBLL S23')
+    expect((await get('/set/ZBLL/S/23')).status).toBe(200)
+    await saveOcll(sune, 'OCLL Sune')
+    expect(await get('/set/ZBLL/S/23')).toMatchObject({ status: 302, location: '/set/ZBLL/Sune/S23' })
+    expect(await get('/set/ZBLL/Sune/23')).toMatchObject({ status: 404 })
+    expect((await get('/set/ZBLL/Sune/S23')).status).toBe(200)
+    expect(await get(`/set/ZBLL/Sune/${inS}?action=history`)).toMatchObject({ status: 200 })
+  })
+
+  it('refuses a rename of a grouping case that would clash, and keeps every path as it was', async () => {
+    const { inS } = await zbllCases()
+    const sune = await ocllSune()
+    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
+    const { caseGroupIds, enumerateCases } = await import('../src/lib/analyzer/cases')
+    const second = (enumerateCases('ZBLL')?.cases ?? []).map((c) => c.id).filter((id) => caseGroupIds('ZBLL', 'OCLL').get(id) === sune && id !== inS)[0] ?? ''
+    await saveOcll(sune, 'S')
+    await saveZbll(inS, 'S 5')
+    await saveZbll(second, 'Z 5')
+    const before = await revisions(sune)
+    const r = await edit(`/set/OCLL/${sune}`, sune, 'S', ['Z'], '')
+    expect(r.status).toBe(400)
+    expect(r.html).toContain('that would give two cases the same address')
+    expect(r.html).toContain('href="/set/ZBLL/S/5"')
+    expect(await revisions(sune)).toEqual(before)
+    expect((await get('/set/ZBLL/S/5')).status).toBe(200)
+  })
+
+  it('links the canonical path from group, case, search, recent changes and alg pages', async () => {
+    const { inS, skipped, tpermCanonical } = await zbllCases()
+    await createAlgFor("R U R' U' R' F R2 U' R' U' R U R' F'")
+    await edit('/set/OCLL', 'OCLL', 'OCLL', [], '')
+    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
+    await saveOcll(await ocllSune(), 'OCLL S')
+    await saveZbll(inS, 'ZBLL S23', [], 'zamboni')
+    await saveZbll(skipped, 'ZBLL T7')
+    const links = (html: string, id: string): string[] => [...new Set(hrefs(html).map((h) => h.split('?')[0] ?? '').filter((h) => h.startsWith('/set/ZBLL/') && h.endsWith(`/${id}`)))]
+    const zbllLinks = (html: string): string[] => [...new Set(hrefs(html).map((h) => h.split('?')[0] ?? '').filter((h) => h.startsWith('/set/ZBLL/') && h.split('/').length > 4))]
+    expect(zbllLinks((await get('/set/ZBLL/S')).html).filter((h) => h.endsWith('/23'))).toEqual(['/set/ZBLL/S/23'])
+    expect(zbllLinks((await get('/search?q=zamboni')).html)).toEqual(['/set/ZBLL/S/23'])
+    expect(zbllLinks((await get('/recent-changes')).html).sort()).toEqual(['/set/ZBLL/S/23', '/set/ZBLL/skip/T7'])
+    expect(zbllLinks((await get('/set/ZBLL/S/23?action=history')).html)).toEqual(['/set/ZBLL/S/23'])
+    expect(zbllLinks((await get(`/alg/${tpermCanonical.replaceAll(' ', '_').replaceAll('′', "'")}`)).html)).toEqual(['/set/ZBLL/skip/T7'])
+    expect(links((await get('/set/ZBLL/skip/T7')).html, skipped)).toEqual([])
+    expect(canonical((await get('/set/ZBLL/skip/T7')).html)).toBe('/set/ZBLL/skip/T7')
+    expect(crumbs((await get('/set/ZBLL/skip/T7')).html)).toBe('|ZBLL|OCLLskip|ZBLLT7|')
+  })
+
+  it('routes the names it calls routable below a group too', async () => {
+    const { skipped } = await zbllCases()
+    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
+    const opens = async (path: string): Promise<boolean> => {
+      const r = await get(path)
+      return r.status === 200 && new RegExp(`<code[^>]*>${skipped}</code>`).test(r.html) && canonical(r.html) !== undefined
+    }
+    const results: string[] = []
+    for (const awkward of AWKWARD) {
+      await db.sql`delete from revisions where case_page_id is not null`
+      await db.sql`truncate case_pages cascade`
+      const [casePage] = await db.sql<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values ('ZBLL', ${skipped}) returning id`
+      await db.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${casePage?.id ?? 0}, ${awkward}, '{}', '', '', 'edit')`
+      await rebuildAddresses(db.sql)
+      if (await opens(casePath('ZBLL', skipped, '', `skip/${awkward}`)) !== routable(awkward)) results.push(awkward)
+    }
+    expect(results).toEqual([])
+  }, 60_000)
 
   it('serves the skip group at /skip, and a case id still opens its case', async () => {
     const skip = await get('/set/ZBLL/skip')
@@ -348,9 +462,10 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
         // Written straight to the database, so that names the site refuses are tried too.
         const [casePage] = await db.sql<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values ('OLL', ${other}) returning id`
         await db.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${casePage?.id ?? 0}, ${name}, '{}', '', '', 'edit')`
+        await rebuildAddresses(db.sql)
         expect(await opens(casePath('OLL', other, '', name)), `full name ${name}`).toBe(routable(name))
         if (!routable(name)) continue
-        const canonicalUrl = casePath('OLL', other, '', (await setCaseUrlNames(db.sql, 'OLL')).get(other))
+        const canonicalUrl = casePath('OLL', other, '', (await setCaseAddresses(db.sql, findSet('OLL') ?? (() => { throw new Error('No OLL.') })())).get(other))
         const r = await get(canonicalUrl)
         expect(r.status, canonicalUrl).toBe(200)
         expect(unescapeHtml(canonical(r.html) ?? ''), name).toBe(canonicalUrl)
@@ -362,7 +477,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   it('saves a name with an encoded ".html" after the set\'s name at a URL that works', async () => {
     await saveSet('OLL')
     const location = await saveCase(other, 'OLL %2Ehtml')
-    expect(location).toBe('/set/OLL/OLL_%252Ehtml')
+    expect(location).toBe('/set/OLL/%252Ehtml')
     expect((await get(location ?? '')).status).toBe(200)
   })
 
@@ -428,30 +543,18 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(r.html).toMatch(/<h1[^>]*>Orient 1<\/h1>/)
   })
 
-  it('refuses set names that would change which case a shared address opens, and says so', async () => {
-    await saveCase(other, 'OLL 1')
-    await saveCase(third, 'Orient 1')
-    // Both cases share /1, which only names saved before short forms could bring about.
-    const [page] = await db.sql<Array<{ id: number }>>`insert into set_pages (set_id) values ('OLL') returning id`
-    await db.sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, 'OLL', '{Orient}', '', '', 'edit')`
-    const before = await revisions('OLL')
-    const r = await edit('/set/OLL', 'OLL', 'Orient', [], '')
-    expect(r.status).toBe(400)
-    expect(r.html).toContain(writeErrors.setShortFormMoved('1', 'Orient 1', '/set/OLL/Orient_1', 'OLL 1', '/set/OLL/1'))
-    expect(await revisions('OLL')).toEqual(before)
-  })
-
-  it('loads an alias that reads like the canonical short form in place', async () => {
+  it('reads an alias that is the canonical short form in another spelling as that address', async () => {
     await saveSet('OLL')
     await saveCase(other, 'OLL Big Fish', ['big fish'])
-    expect((await get('/set/OLL/big_fish')).status).toBe(200)
-    expect((await get('/set/OLL/oll_big_fish')).status).toBe(301)
+    expect((await get('/set/OLL/Big_Fish')).status).toBe(200)
+    expect(await get('/set/OLL/big_fish')).toMatchObject({ status: 301, location: '/set/OLL/Big_Fish' })
+    expect((await get('/set/OLL/oll_big_fish')).status).toBe(404)
   })
 
   it('saves a name whose rest is ".html" at a URL that works', async () => {
     await saveSet('OLL')
     const location = await saveCase(other, 'OLL .html')
-    expect(location).toBe('/set/OLL/OLL_.html')
+    expect(location).toBe('/set/OLL/.html')
     const r = await get(location ?? '')
     expect(r.status).toBe(200)
     expect(canonical(r.html)).toBe(location)

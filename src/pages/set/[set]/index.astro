@@ -14,9 +14,10 @@ import { methodPath, methodsUsingSet } from '../../../lib/method-names'
 import { currentMethods } from '../../../lib/server/methods'
 import { sql } from '../../../lib/server/db'
 import { algsInSet } from '../../../lib/server/sets'
-import { caseCards } from '../../../lib/server/cases'
+import { caseCards, findSet } from '../../../lib/server/cases'
 import { groupCases, groupNaming, groupingSets } from '../../../lib/server/case-groups'
-import { caseNaming, caseRecords, setCaseUrlNames } from '../../../lib/server/case-pages'
+import { caseNaming, caseRecords } from '../../../lib/server/case-pages'
+import { setCaseAddresses } from '../../../lib/server/case-addresses'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
   findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
@@ -29,7 +30,7 @@ import { at } from '../../../lib/at'
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
-import { algPage, changeKinds, setDescriptions, setPage as copy, site, writeErrors } from '../../../copy'
+import { algPage, changeKinds, setDescriptions, casePage, setPage as copy, site, writeErrors } from '../../../copy'
 
 // A set's id (/set/PLL), or else its name or alias, which loads the page in place.
 // The raw path segment is what's decoded, as on a method page: Astro.params comes back only partly decoded.
@@ -51,20 +52,17 @@ async function refusalMessage (r: Exclude<SaveSetResult, { ok: true }>, restorin
   if (r.reason === 'nameTaken') {
     const other = setLabel(r.setId, (await setNames(sql)).get(r.setId))
     errorHtml = writeErrors.setNameTaken(escapeHtml(r.name), escapeHtml(other), setPath(r.setId))
-  } else if (r.reason === 'shortFormClash') {
-    const { kind, address, caseIds: [first, second] } = r.clash
+  } else if (r.reason === 'addressClash') {
+    const { kind, address, caseId, otherId, setId } = r.clash
     const shown = escapeHtml(address)
-    const { names, urlNames } = await caseNaming(sql, [set.id])
-    /** The escaped name of one of the set's cases and its canonical URL. */
-    const link = (caseId: string): [label: string, url: string] => {
-      const key = `${set.id}/${caseId}`
-      return [escapeHtml(names.get(key) ?? caseId), casePath(set.id, caseId, '', urlNames.get(key))]
-    }
-    if (kind === 'id') errorHtml = writeErrors.setShortFormIsId(shown, ...link(first), escapeHtml(second))
-    else {
-      const message = { name: writeErrors.setShortFormTaken, short: writeErrors.setShortFormClash, moved: writeErrors.setShortFormMoved }[kind]
-      errorHtml = message(shown, ...link(first), ...link(second))
-    }
+    const { names } = await caseNaming(sql, [setId])
+    const clashSetName = setLabel(setId, (await setNames(sql)).get(setId))
+    const clashAddresses = await setCaseAddresses(sql, findSet(setId) ?? set)
+    /** The escaped name of a case of the set the clash is in and its canonical URL. */
+    const link = (id: string): [label: string, url: string] => [escapeHtml(names.get(`${setId}/${id}`) ?? casePage.title(clashSetName, id)), casePath(setId, id, '', clashAddresses.get(id))]
+    errorHtml = kind === 'id'
+      ? writeErrors.addressIsId(shown, ...link(caseId), escapeHtml(otherId))
+      : writeErrors.addressTaken(shown, ...link(caseId), ...link(otherId))
   } else if (r.reason === 'conflict') {
     error = restoring ? writeErrors.historyConflict : writeErrors.editConflict
   } else {
@@ -160,7 +158,7 @@ const tab = (query = '') => setPath(set.id, query)
 const showView = !editView && action !== 'history' && action !== 'diff' && action !== 'oldid'
 const { cards, skip } = showView ? caseCards({ ...set, name }, await algsInSet(sql, set.id)) : { cards: [], skip: null }
 const records = showView ? await caseRecords(sql, set.id) : new Map()
-const urlNames = showView ? await setCaseUrlNames(sql, set.id, records) : new Map<string, string>()
+const urlNames = showView ? await setCaseAddresses(sql, set) : new Map<string, string>()
 const sorted = sortByName(cards, (c) => records.get(c.id)?.name)
 const groupingSetId = groupingSets(set)[0]
 const grouped = showView && groupingSetId !== undefined
