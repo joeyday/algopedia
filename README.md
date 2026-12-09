@@ -43,7 +43,9 @@ The same checks run on every pull request ([.github/workflows/ci.yml](.github/wo
 
 ### Releasing
 
-Merge a pull request to `main` to ship to dev.algopedia.wiki. To release that to production, tag the commit `v` plus the date and that day's release number, starting at 1: `v2026.12.08.1`, then `v2026.12.08.2` for a second release the same day. Push the tag, or publish a GitHub Release that creates it:
+Only Joey merges pull requests and releases. Agents never merge a PR, approve one, or enable auto-merge. When a change should reach dev, an agent opens a pull request against `main` and Joey merges it. Agents also never create a release tag or GitHub Release unless Joey asks for a production release.
+
+A merged pull request ships to dev.algopedia.wiki. To release that to production, tag the commit `v` plus the date and that day's release number, starting at 1: `v2026.12.08.1`, then `v2026.12.08.2` for a second release the same day. Push the tag, or publish a GitHub Release that creates it:
 
 ```sh
 git tag v2026.12.08.1 && git push origin v2026.12.08.1
