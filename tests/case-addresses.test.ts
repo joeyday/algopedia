@@ -217,10 +217,9 @@ describe.skipIf(url === undefined)('case addresses through group pages', () => {
       let done = false
       await holder.begin(async (tx) => {
         await tx`select pg_advisory_xact_lock(hashtextextended('case-names:OLL', 0))`
-        const running = rebuilder.begin(async (tx2) => await rebuildAddresses(tx2)).then(() => { done = true })
+        rebuilder.begin(async (tx2) => await rebuildAddresses(tx2)).then(() => { done = true }, () => {})
         await expect.poll(async () => (await sql<Array<{ n: number }>>`select count(*)::int as n from pg_stat_activity where pid = ${pid} and wait_event_type = 'Lock'`)[0]?.n ?? 0, { timeout: 10_000 }).toBe(1)
         expect(done).toBe(false)
-        void running
       })
       await expect.poll(() => done, { timeout: 10_000 }).toBe(true)
     } finally {

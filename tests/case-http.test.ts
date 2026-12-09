@@ -386,7 +386,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       await db.sql`truncate case_pages cascade`
       const [casePage] = await db.sql<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values ('ZBLL', ${skipped}) returning id`
       await db.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${casePage?.id ?? 0}, ${awkward}, '{}', '', '', 'edit')`
-      await rebuildAddresses(db.sql)
+      await db.sql.begin(async (tx) => await rebuildAddresses(tx))
       if (await opens(casePath('ZBLL', skipped, '', `skip/${awkward}`)) !== routable(awkward)) results.push(awkward)
     }
     expect(results).toEqual([])
@@ -462,7 +462,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
         // Written straight to the database, so that names the site refuses are tried too.
         const [casePage] = await db.sql<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values ('OLL', ${other}) returning id`
         await db.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${casePage?.id ?? 0}, ${name}, '{}', '', '', 'edit')`
-        await rebuildAddresses(db.sql)
+        await db.sql.begin(async (tx) => await rebuildAddresses(tx))
         expect(await opens(casePath('OLL', other, '', name)), `full name ${name}`).toBe(routable(name))
         if (!routable(name)) continue
         const canonicalUrl = casePath('OLL', other, '', (await setCaseAddresses(db.sql, findSet('OLL') ?? (() => { throw new Error('No OLL.') })())).get(other))
