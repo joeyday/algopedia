@@ -7,8 +7,9 @@ import { caseGroupIds, enumerateCases } from '../src/lib/analyzer/cases'
 import { findSet } from '../src/lib/server/cases'
 import { findCasePage, latestCaseRevision, saveCaseRevision, type SaveCaseResult } from '../src/lib/server/case-pages'
 import { findSetPage, latestSetRevision, saveSetRevision } from '../src/lib/server/set-pages'
-import { findCase, replayAddresses, setCaseAddresses } from '../src/lib/server/case-addresses'
+import { findCase, rebuildAddresses, replayAddresses, setCaseAddresses } from '../src/lib/server/case-addresses'
 import { findGroup } from '../src/lib/server/group-pages'
+import { connect } from '../src/lib/server/pg'
 import { createTestDb, type TestDb } from './test-db'
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
@@ -192,6 +193,39 @@ describe.skipIf(url === undefined)('case addresses through group pages', () => {
     await save('ZBLL', s3, 'ZBLL 9')
     expect(await find(`S/${s3}`)).toEqual({ caseId: s3, redirect: undefined }) // the id still loads in place
     expect(await find('S/9')).toEqual({ caseId: s3, redirect: undefined })
+  })
+
+  it('serves a group named its own id in another spelling at that spelling, without redirecting it to itself', async () => {
+    await saveSet('ZBLL', 'ZBLL')
+    for (const name of [ocllS.toUpperCase(), `${ocllS}_`]) {
+      await save('OCLL', ocllS, name)
+      await tryCase('ZBLL', s1, `ZBLL ${name}x`)
+      const segment = name.replaceAll(' ', '_')
+      expect(await findGroup(sql, ZBLL, [segment]), name).toMatchObject({ caseIds: [ocllS], redirect: undefined })
+      expect(await addressOf(s2)).toBe(`${name}/${s2}`)
+      expect(await find(`${segment}/${s2}`), name).toEqual({ caseId: s2, redirect: undefined })
+      expect(await find(`${ocllS}/${s2}`), name).toEqual({ caseId: s2, redirect: 301 }) // the id in its own spelling is another one
+    }
+  })
+
+  it('rebuilds only once the writers of every set have finished', async () => {
+    await saveSet('ZBLL', 'ZBLL')
+    const holder = connect(url ?? '', { max: 1, searchPath: `${db.schema},public` })
+    const rebuilder = connect(url ?? '', { max: 1, searchPath: `${db.schema},public` })
+    try {
+      const [{ pid = 0 } = {}] = await rebuilder<Array<{ pid: number }>>`select pg_backend_pid() as pid`
+      let done = false
+      await holder.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtextextended('case-names:OLL', 0))`
+        const running = rebuilder.begin(async (tx2) => await rebuildAddresses(tx2)).then(() => { done = true })
+        await expect.poll(async () => (await sql<Array<{ n: number }>>`select count(*)::int as n from pg_stat_activity where pid = ${pid} and wait_event_type = 'Lock'`)[0]?.n ?? 0, { timeout: 10_000 }).toBe(1)
+        expect(done).toBe(false)
+        void running
+      })
+      await expect.poll(() => done, { timeout: 10_000 }).toBe(true)
+    } finally {
+      await Promise.all([holder.end(), rebuilder.end()])
+    }
   })
 
   it('opens a group by its grouping case\'s id in any capitalization (F5)', async () => {

@@ -244,13 +244,13 @@ describe('case addresses', () => {
     expect(addressClashes([want('xyz', 's/xyz')], held, ['xyz'])).toEqual([]) // its own
     expect(addressClashes([want('a', 'x'), want('a', 'x', false)], held)).toEqual([])
   })
-  it('lets a clash that is already in the table be, and counts only what is new', () => {
+  it('counts only claims the table doesn\'t already hold, so a case\'s own addresses clash with nothing', () => {
     // b and c both want y, but b already has it: c's claim is the new one.
     expect(addressClashes([want('b', 'y'), want('c', 'y')], stored(row('b', 'y')))).toEqual([{ kind: 'taken', address: 'y', caseId: 'c', otherId: 'b' }])
-    // A clash that stands from before, with b shadowed, brings nothing new.
+    // The table holds one row per key, so a case that doesn't hold an address wants it anew.
     expect(addressClashes([want('a', 'x'), want('b', 'x')], stored(row('a', 'x'), row('b', 'z')))).toHaveLength(1)
     expect(addressClashes([want('a', 'x'), want('b', 'x')], stored(row('a', 'x'), row('b', 'x', false)))).toHaveLength(1)
-    // An address in the table that is another case's id is let be, as old data may have it.
+    // An address the case already holds is no new claim, even where it ends in an id.
     expect(addressClashes([want('b', 'id1')], stored(row('b', 'id1')), ['id1'])).toEqual([])
   })
   it('makes an address nobody claims former, and lets another case take a former one over', () => {

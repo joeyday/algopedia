@@ -68,8 +68,9 @@ async function groupStep (sql: Sql, groupSet: AlgSetId, segment: string): Promis
   const id = ids.find((i) => caseKey(i) === caseKey(name))
   if (id !== undefined) {
     const own = groupSegment((await canonicalSpellings(sql, [groupSet])).get(groupSet), id)
-    if (own !== id) return { caseId: id, how: 'id' }
-    return { caseId: id, how: decodeSegment(segment) === id ? 'canonical' : 'respelled' }
+    // A grouping case may be named its own id in another spelling ("5J5KT0ED", "5j5kt0ed_"), which makes that spelling canonical.
+    if (caseKey(own) !== caseKey(id)) return { caseId: id, how: 'id' }
+    return { caseId: id, how: isCanonicalSlug(segment, own) ? 'canonical' : 'respelled' }
   }
   const row = (await findAddresses(sql, groupSet, [caseKey(name)])).get(caseKey(name))
   if (row === undefined || !ids.includes(row.caseId)) return undefined
@@ -380,8 +381,15 @@ export async function replayAddresses (sql: Sql): Promise<Rebuilt> {
   return { rows, clashes }
 }
 
-/** Replace the table with what `replayAddresses` gives. Fails, changing nothing, listing the clashes that stand in today's data. */
-export async function rebuildAddresses (sql: postgres.Sql | postgres.TransactionSql): Promise<number> {
+/**
+ * Replace the table with what `replayAddresses` gives. Fails, changing nothing,
+ * listing the clashes that stand in today's data. It must run in a transaction,
+ * which takes the locks that set saves take (the set names', then each set's
+ * cases'), so a save can't commit between the replay and the rewrite and be lost.
+ */
+export async function rebuildAddresses (sql: postgres.TransactionSql): Promise<number> {
+  await sql`select pg_advisory_xact_lock(hashtextextended('set-names', 0))`
+  await lockSetNames(sql, ALG_SETS.map((s) => s.id))
   const { rows, clashes } = await replayAddresses(sql)
   if (clashes.length > 0) {
     const lines = clashes.map((c) => c.kind === 'id'

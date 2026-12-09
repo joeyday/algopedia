@@ -101,10 +101,12 @@ export interface AddressClash {
 /**
  * Every one of a set's new addresses (`wanted`) that would be another case's
  * address or id. Only a claim that isn't already in the table counts (`stored`
- * says what is, by key): an address a case already has is let be, so a clash
- * left from before, say by a change of groupings in code, doesn't stop anything
- * else being edited. `caseIds` are the ids of the set's cases, which a
- * address may not end in, since an id always opens its own case.
+ * says what is, by key), so a case's own unchanged addresses are no clash with
+ * themselves. The table holds one row per key, so two cases can't both hold an
+ * address, and a case that doesn't hold a wanted one is a new claim on it. A
+ * clash can't stand in the table: the migration and `rebuildAddresses` refuse to
+ * write one. `caseIds` are the ids of the set's cases, which an address may not
+ * end in, since an id always opens its own case.
  */
 export function addressClashes (
   wanted: readonly Address[],
@@ -145,7 +147,7 @@ export interface AddressChanges {
  * The changes from the stored rows of a set to the addresses its cases now
  * have. A former address stays until another claims it (a current claim beats a
  * former one), and a current one that nobody claims becomes former. When two
- * cases want one key (a clash that stands from before), the first wins.
+ * cases want one key (which history can show, though the rules refuse it now), the first wins.
  */
 export function addressChanges (stored: ReadonlyMap<string, StoredAddress>, wanted: readonly Address[]): AddressChanges {
   const next = new Map<string, Address>()
