@@ -23,7 +23,7 @@ Joey is the owner. He's a long-time software engineer and is opinionated about c
 ## Git
 
 - **"Commit" means commit and push.** When Joey says commit, push too unless there's a strong reason not to, and always say plainly whether it was pushed.
-- **But pushing deploys here.** A push to `dev` deploys dev.algopedia.wiki and a push to `main` deploys production (see the README). That is a strong reason to stop and check: don't push to `main` unless Joey asked for a production release, and say when a push to `dev` will trigger a deploy.
+- **But pushing deploys here.** A push to `main` deploys dev.algopedia.wiki, so say so when you push there. Production deploys only from `v*` release tags (see the README): don't create or push a `v*` tag, or publish a GitHub Release, unless Joey asked for a production release.
 
 ## Secrets
 

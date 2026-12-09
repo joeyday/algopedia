@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploys a built image to Cloud Run. GitHub Actions runs this on every push to
-# `dev` (dev) and `main` (prod); see .github/workflows/deploy.yml.
+# `main` (dev) and every `v*` release tag (prod); see .github/workflows/deploy.yml.
 # Run by hand: scripts/deploy.sh <dev|prod> <image> [extra gcloud run deploy flags]
 set -euo pipefail
 

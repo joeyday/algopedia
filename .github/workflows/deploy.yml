@@ -1,16 +1,21 @@
-# Continuous delivery: a push to `dev` deploys to the dev environment
-# (GCP project algopedia-dev, dev.algopedia.wiki); a push to `main` deploys to
-# production (GCP project algopedia). Each project trusts only its own branch of
-# this repo, through Workload Identity Federation, so no keys are stored here.
+# Continuous delivery: a push to `main` deploys to the dev environment (GCP
+# project algopedia-dev, dev.algopedia.wiki), and pushing a `v*` tag, or
+# publishing a GitHub Release that creates one, deploys that commit to
+# production (GCP project algopedia). Nothing else deploys. Run by hand
+# (workflow_dispatch), it redeploys dev on `main` or a release on a `v*` tag and
+# fails on any other ref. Each project trusts only its own refs of this repo
+# (`main` for dev, `v*` tags for production) through Workload Identity
+# Federation, so no keys are stored here.
 name: Deploy
 
 on:
   push:
-    branches: [dev, main]
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 concurrency:
-  group: deploy-${{ github.ref_name }}
+  group: deploy-${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'dev' }}
   cancel-in-progress: false
 
 permissions:
@@ -21,15 +26,15 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment:
-      name: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
-      url: ${{ github.ref_name == 'main' && 'https://algopedia-329676455890.us-east4.run.app' || 'https://dev.algopedia.wiki' }}
+      name: ${{ startsWith(github.ref, 'refs/tags/v') && 'production' || 'dev' }}
+      url: ${{ startsWith(github.ref, 'refs/tags/v') && 'https://algopedia-329676455890.us-east4.run.app' || 'https://dev.algopedia.wiki' }}
     steps:
       - name: Select environment
         run: |
-          case "$GITHUB_REF_NAME" in
-            dev)  echo "ENV=dev"  >> "$GITHUB_ENV"; echo "PROJECT=algopedia-dev" >> "$GITHUB_ENV"; echo "PROJECT_NUMBER=1042887573672" >> "$GITHUB_ENV" ;;
-            main) echo "ENV=prod" >> "$GITHUB_ENV"; echo "PROJECT=algopedia"     >> "$GITHUB_ENV"; echo "PROJECT_NUMBER=329676455890"  >> "$GITHUB_ENV" ;;
-            *) echo "No environment for branch $GITHUB_REF_NAME" >&2; exit 1 ;;
+          case "$GITHUB_REF" in
+            refs/heads/main) echo "ENV=dev"  >> "$GITHUB_ENV"; echo "PROJECT=algopedia-dev" >> "$GITHUB_ENV"; echo "PROJECT_NUMBER=1042887573672" >> "$GITHUB_ENV" ;;
+            refs/tags/v*)    echo "ENV=prod" >> "$GITHUB_ENV"; echo "PROJECT=algopedia"     >> "$GITHUB_ENV"; echo "PROJECT_NUMBER=329676455890"  >> "$GITHUB_ENV" ;;
+            *) echo "Nothing deploys from $GITHUB_REF; use main (dev) or a v* tag (production)" >&2; exit 1 ;;
           esac
 
       - uses: actions/checkout@v7

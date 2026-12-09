@@ -25,18 +25,39 @@ Admin scripts: `npm run db:reanalyze` (after bumping `ANALYZER_VERSION`) and `np
 
 ## Environments
 
-Each deployed environment is its own GCP project, and each has a long-lived git branch. A push to that branch deploys it through GitHub Actions ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)): test, check, build the image, apply migrations, then deploy to Cloud Run.
+Each deployed environment is its own GCP project, deployed through GitHub Actions ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)): lint, test, check, build the image, apply migrations, then deploy to Cloud Run. A push to `main` deploys dev, and a release tag deploys production. Nothing else deploys.
 
-| Environment | Git branch | GCP project | Neon branch | URL |
+| Environment | Deployed from | GCP project | Neon branch | URL |
 | --- | --- | --- | --- | --- |
-| Local | any | none | `dev` | http://localhost:4321 |
-| Dev | `dev` | `algopedia-dev` | `dev` | https://dev.algopedia.wiki (alpha.algopedia.wiki redirects there) |
-| Production | `main` | `algopedia` | `main` | https://algopedia-329676455890.us-east4.run.app (algopedia.wiki at go-live) |
+| Local | any branch | none | `dev` | http://localhost:4321 |
+| Dev | `main` | `algopedia-dev` | `dev` | https://dev.algopedia.wiki (alpha.algopedia.wiki redirects there) |
+| Production | `v*` tags | `algopedia` | `main` | https://algopedia-329676455890.us-east4.run.app (algopedia.wiki at go-live) |
 
-- Local and deployed dev share the Neon `dev` branch. `npm run db:refresh` resets it to a fresh copy of production, discarding anything changed on `dev`, including migrations applied there but not yet in production; the next deploy of `dev` reapplies them. It needs `neonctl auth` (or `NEON_API_KEY`).
+- Local and deployed dev share the Neon `dev` branch. `npm run db:refresh` resets it to a fresh copy of production, discarding anything changed on `dev`, including migrations applied there but not yet in production; the next dev deploy reapplies them. It needs `neonctl auth` (or `NEON_API_KEY`).
 - Deployed secrets live in each project's Secret Manager, not `.env`.
 - `/diagram-test` (the diagram lab, for the #48 diagram decisions) is served locally and on dev only. Nothing links to it and it's marked `noindex`.
-- To ship: merge to `dev` to try it on dev.algopedia.wiki, then merge `dev` into `main` for production. `npm run db:migrate:prod` still applies production migrations by hand if you need it.
+- Each project trusts only its own refs of this repo through Workload Identity Federation (`main` for dev, tags starting with `v` for production), and the GitHub environments `dev` and `production` are limited to the same refs.
+- Re-running the workflow by hand (Actions → Deploy → Run workflow) redeploys dev on `main`, or a release on its `v*` tag. It fails on any other ref.
+
+### Releasing
+
+Merge to `main` to ship to dev.algopedia.wiki. To release that to production, tag the commit `v` plus the date and that day's release number, starting at 1: `v2026.12.08.1`, then `v2026.12.08.2` for a second release the same day. Push the tag, or publish a GitHub Release that creates it:
+
+```sh
+git tag v2026.12.08.1 && git push origin v2026.12.08.1
+# or
+gh release create v2026.12.08.1 --target main --generate-notes
+```
+
+The deploy rebuilds the image from the tagged commit and applies production's migrations. Production can be several releases behind dev, so each migration has to work with the previous release's code. `npm run db:migrate:prod` still applies production migrations by hand if you need it.
+
+A hotfix doesn't have to wait for `main`: branch off the last release tag, fix it there, and tag that branch's commit with the next version. Pushing the branch deploys nothing; the tag deploys it. Then merge the fix into `main` too, so the next release keeps it.
+
+```sh
+git switch -c hotfix v2026.12.08.1
+# fix, commit
+git tag v2026.12.08.2 && git push origin hotfix v2026.12.08.2
+```
 
 ## Layout
 
