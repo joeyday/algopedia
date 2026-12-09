@@ -195,7 +195,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   const groupHeadings = (html: string): string[] => headings(html, 2).filter((h) => !['About this set', 'Methods'].includes(h))
   /** The text of a page's breadcrumbs, its links and current page separated by bars. */
   const crumbs = (html: string): string =>
-    (/<nav class="crumbs"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? '').replace(/<[^>]*>/g, '|').replace(/\s+/g, '').replace(/\|+/g, '|')
+    (/<nav class="crumbs"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? '').replace(/<span class="sep"[^>]*>.*?<\/span>/g, '').replace(/<[^>]*>/g, '|').replace(/\s+/g, '').replace(/\|+/g, '|')
 
   it('keeps a space between a case group\'s name and its count', async () => {
     expect(groupHeadings((await get('/set/PLL')).html)).toContain('CPLL skip (4)')
@@ -260,6 +260,22 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect((await get('/set/ZBLL/Sune/x')).status).toBe(404)
     // A set with one level of grouping has no group pages.
     expect((await get('/set/PLL/CPLL_skip')).status).toBe(404)
+  })
+
+  it('redirects a HEAD request as it does a GET', async () => {
+    const head = async (path: string): Promise<{ status: number, location: string | null }> => {
+      const r = await fetch(origin + path, { method: 'HEAD', redirect: 'manual' })
+      return { status: r.status, location: r.headers.get('location') }
+    }
+    for (const [path, status, location] of [
+      ['/set/ZBLS?page=1', 301, '/set/ZBLS'],
+      ['/set/ZBLL/Skip', 301, '/set/ZBLL/skip'],
+      ['/set/Zbll/skip', 301, '/set/ZBLL/skip'],
+      ['/set/Zbll/skip/x', 301, '/set/ZBLL/skip/x']
+    ] as const) {
+      expect(await head(path), path).toEqual({ status, location })
+      expect(await get(path), path).toMatchObject({ status, location })
+    }
   })
 
   it('serves the skip group at /skip, and a case id still opens its case', async () => {

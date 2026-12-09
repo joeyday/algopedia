@@ -46,11 +46,11 @@ import { algPage, casePage as copy, changeKinds, site, writeErrors } from '../..
 const [setSegment = '', caseSegment = ''] = new URL(Astro.request.url).pathname.replace(/^\/set\//, '').replace(/\/$/, '').split('/')
 const foundSet = await setForSegment(sql, setSegment)
 if (!foundSet) return new Response(null, { status: 404 })
-if (foundSet.upper && Astro.request.method === 'GET') return Astro.redirect(`/set/${foundSet.set.id}/${caseSegment}${Astro.url.search}`, 301)
+if (foundSet.upper && Astro.request.method !== 'POST') return Astro.redirect(`/set/${foundSet.set.id}/${caseSegment}${Astro.url.search}`, 301)
 const set = foundSet.set
 const setName = setLabel(set.id, (await setNames(sql)).get(set.id))
 const group = await findGroup(sql, set, [caseSegment])
-if (group?.redirect !== undefined && Astro.request.method === 'GET') return Astro.redirect(`${group.crumbs.at(-1)!.path}${Astro.url.search}`, group.redirect)
+if (group?.redirect !== undefined && Astro.request.method !== 'POST') return Astro.redirect(`${group.crumbs.at(-1)!.path}${Astro.url.search}`, group.redirect)
 const lookUp = async (id: string) => {
   const members = await algsInSet(sql, set.id, id)
   return { id, algs: members, card: caseCards({ ...set, name: setName }, members).cards.find((c) => c.id === id) }
@@ -176,7 +176,7 @@ const current: CaseRecord = latest ?? EMPTY_CASE_RECORD
 const urlName = card ? (await setCaseUrlNames(sql, set.id)).get(caseId) : undefined
 
 // A spelling of the name that isn't the name's own, such as /set/PLL/t-perm, gets a 301. A former name, alias or short form gets a 302, since another case may take it later.
-if (card && via !== undefined && Astro.request.method === 'GET') {
+if (card && via !== undefined && Astro.request.method !== 'POST') {
   const route = caseRoute(via, caseSegment, current, await setPrefixes(sql, set.id), urlName ?? '')
   if (route.action === 'redirect') return Astro.redirect(`${casePath(set.id, caseId, '', urlName)}${Astro.url.search}`, route.status)
 }

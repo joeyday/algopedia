@@ -171,7 +171,7 @@ const pageNumber = showView ? parsePage(q.get('page')) : 1
 const sizes = grouped ? [sorted.length] : pageSizes(sorted.length)
 if (pageNumber === undefined || pageNumber > sizes.length) return new Response(null, { status: 404 })
 const pagePath = (n: number) => tab(n === 1 ? '' : `page=${n}`)
-if (showView && q.get('page') === '1' && Astro.request.method === 'GET') return Astro.redirect(pagePath(1), 301)
+if (showView && q.get('page') === '1' && Astro.request.method !== 'POST') return Astro.redirect(pagePath(1), 301)
 const from = pageNumber === 1 ? 0 : (pageNumber - 1) * at(sizes, 0)
 const listed = sorted.slice(from, from + at(sizes, pageNumber - 1))
 const title = site.pageTitle(editView ? copy.titleEditing(name) : action === 'history' ? copy.titleHistory(name) : pageNumber > 1 ? copy.titlePage(name, pageNumber) : copy.title(name))

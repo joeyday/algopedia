@@ -123,3 +123,15 @@ export function groupCases<T extends { id: string }> (
 
   return level(cases, 0)
 }
+
+/** The group that a chain of grouping cases (outermost first) leads to in a tree of groups, or undefined if the chain leaves it. */
+export function groupAt<T> (groups: ReadonlyArray<CaseGroup<T>>, caseIds: ReadonlyArray<string | null>): CaseGroup<T> | undefined {
+  let found: CaseGroup<T> | undefined
+  let level = groups
+  for (const caseId of caseIds) {
+    found = level.find((g) => g.caseId === caseId)
+    if (found === undefined) return undefined
+    level = found.groups
+  }
+  return found
+}
