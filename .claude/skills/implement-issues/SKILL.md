@@ -1,6 +1,6 @@
 ---
 name: implement-issues
-description: Implement one or more Algopedia backlog issues end to end. Use whenever Joey says "implement issue #N" or "implement issues #I, #J and #K". One Sonnet 5.5 subagent per issue builds it in its own worktree and opens a PR against main, then Gemini 4 Neon reviews it adversarially in a loop until the PR is clean. Joey reviews and merges; you never merge.
+description: Implement one or more Algopedia backlog issues end to end. Use whenever Joey says "implement issue #N" or "implement issues #I, #J and #K". One Sonnet 5.5 subagent per issue builds it in its own worktree and opens a PR against main, then Gemini 4 Neon reviews it adversarially in a loop until the PR is clean. Joey reviews and merges; you never merge. Also use it when Joey asks to clean up merged worktrees or branches.
 ---
 
 # Implement issues
@@ -55,18 +55,18 @@ Each review round is a **new** `delegate_task`, so the reviewer is never anchore
 
 > Adversarially review pull request #P in joeyday/algopedia, which implements issue #N. Your job is to find what's wrong with it, not to approve it. Work in your own worktree and don't start subagents.
 >
-> 1. Read the issue's acceptance criteria (`gh issue view N --comments`), the repo's `CLAUDE.md`, and the PR (`gh pr view P` and `gh pr diff P`). Check out the branch with `gh pr checkout P`.
+> 1. Read the issue's acceptance criteria (`gh issue view N --comments`), the repo's `CLAUDE.md`, and the PR (`gh pr view P` and `gh pr diff P`). Check it out with `gh pr checkout P --detach`. The implementer's worktree already holds the branch, so don't check out the branch itself.
 > 2. Run `npm run lint`, `npm test` and `npm run check`.
 > 3. Check every acceptance criterion against the code itself, not the PR description. Look for bugs, edge cases, regressions elsewhere in the site, missing tests, security problems, invalid HTML or CSS, and CLAUDE.md violations (Standard style, OKLCH colors, dark mode for every new color, user-facing strings in `src/copy.ts`).
 > 4. Don't push, commit, comment on the PR, or change anything on GitHub. Report back only to me.
 >
-> Report every finding with: an ID (F1, F2, …), severity, `file:line`, what's wrong, a concrete scenario that shows it, and a suggested fix. Severity is **urgent** if it's a bug, an unmet or partly met acceptance criterion, a failing lint/test/check, a security or accessibility problem, invalid HTML or CSS, or a CLAUDE.md violation. Everything else (nits, refactors, follow-up ideas, things outside the issue's scope) is **non-urgent**. End with the command results and a one-line verdict.
+> Report every finding with: an ID (F1, F2, …), severity, `file:line`, what's wrong, a concrete scenario that shows it, and a suggested fix. Severity is **urgent** if it's a bug, an unmet or partly met acceptance criterion, a failing lint/test/check, a security or accessibility problem, invalid HTML or CSS, or a CLAUDE.md violation. Everything else (nits, refactors, follow-up ideas, things outside the issue's scope) is **non-urgent**. End with the command results, a one-line verdict, and your worktree's path (`git rev-parse --show-toplevel`).
 
 For round 2 onward, add to the brief: the previous round's urgent findings and the implementer's response to each, and ask the reviewer to (a) verify each fix or rebuttal and (b) do a full fresh pass on the current head for anything new, including regressions from the fixes.
 
 ## 3. Triage and remediation loop
 
-After each review, judge the findings yourself. Verify any you doubt against the code.
+After each review, judge the findings yourself. Verify any you doubt against the code. Once you have its report, remove the reviewer's worktree with `git worktree remove <path>`. It's detached, so the weekly sweep won't remove it. If git refuses because the worktree has changes, leave it and mention it in your report to Joey.
 
 - **Urgent and real:** send them to the implementer's thread with `t3_thread_send` (`threadId`: its `childThreadId`, no `freshContext`), so it keeps its context. List them by ID with the reviewer's details.
 - **Labeled urgent but wrong or minor:** drop or downgrade them, and note why for the final report.
@@ -93,3 +93,12 @@ When every issue is done or blocked, give Joey one report:
 - **Non-urgent findings**, grouped by issue, numbered across the whole list so he can answer by number. For each: what it is, where, and whether you think it's worth a backlog issue.
 
 Then ask which non-urgent findings should become backlog issues. File only the ones he picks, with `gh issue create`, without the `ready` label (they won't have acceptance criteria yet) and with a link back to the PR they came from.
+
+## Housekeeping after merge
+
+Leave the implementers' worktrees and branches in place when you hand back; Joey may still ask for changes. Cleanup happens after he merges:
+
+- **Remote branches:** GitHub deletes a PR's branch when it merges (the repo's "Automatically delete head branches" setting is on).
+- **Local worktrees and branches:** `.claude/skills/implement-issues/sweep.sh` removes a worktree only when its branch has a merged PR that contains all its commits and it has no uncommitted or untracked changes. It deletes local branches that aren't checked out when a merged PR or `main` already contains them. It keeps everything else and says why. `--dry-run` shows what it would do.
+
+A T3 scheduled task runs the sweep every week. Run it yourself whenever Joey asks you to clean up worktrees or branches. Either way, report what it removed and what it kept. Never force-remove anything it kept; tell Joey and let him decide.
