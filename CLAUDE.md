@@ -17,6 +17,7 @@ Joey is the owner. He's a long-time software engineer and is opinionated about c
 ## Backlog
 
 - **Only build issues labeled `ready`.** The backlog is in [GitHub Issues](https://github.com/joeyday/algopedia/issues). An issue is `ready` once it has acceptance criteria and no open questions. If Joey asks you to build one that isn't, say so and work out the criteria with him first, then add them to the issue before you start.
+- **`agent-ready` queues a `ready` issue for an agent.** When Joey labels one `agent-ready`, a poller starts a thread that implements it with the `implement-issues` skill and swaps the label for `in-progress` (see that skill). Outside that skill's flow, don't add or remove `agent-ready` or `in-progress` yourself.
 - **Build to the criteria.** Check every acceptance criterion before calling an issue done. If one turns out to be wrong or impossible, raise it with Joey instead of quietly doing something else, and update the issue to match what was agreed.
 - **Don't write site copy.** Joey writes all user-facing prose ([#46](https://github.com/joeyday/algopedia/issues/46)). New strings go in `src/copy.ts` with your best plain wording; don't prefix them with `PLACEHOLDER:` or add "Joey to word this" comments. He'll reword them there as he sees fit.
 
