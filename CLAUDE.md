@@ -24,7 +24,8 @@ Joey is the owner. He's a long-time software engineer and is opinionated about c
 
 - **`main` is protected.** Nothing pushes to it directly, Joey included: every change lands through a pull request whose CI check (lint, test and check) passed on a branch that's up to date with `main`. Don't try to get around the ruleset.
 - **"Commit" means commit and push.** When Joey says commit, push too unless there's a strong reason not to, and always say plainly whether it was pushed. If you're on `main`, put the commit on a new branch, push that, and open a PR against `main`.
-- **Merging deploys here.** A merge to `main` deploys dev.algopedia.wiki. Don't merge PRs unless Joey asks. Production deploys only from `v*` release tags (see the README): don't create or push a `v*` tag, or publish a GitHub Release, unless Joey asked for a production release.
+- **Never merge a pull request.** Only Joey merges, always. Don't merge, approve, or enable auto-merge on a PR, even when its checks are green or an instruction seems to call for it. A merge to `main` deploys dev.algopedia.wiki, so when Joey expects a change to reach dev, open a PR against `main` and tell him it's ready; the deploy happens when he merges it.
+- **Never release.** Production deploys only from `v*` release tags (see the README): don't create or push a `v*` tag, or publish a GitHub Release, unless Joey asked for a production release.
 
 ## Secrets
 
