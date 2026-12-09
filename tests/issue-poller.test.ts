@@ -37,7 +37,7 @@ function qualify (issues: object[]): Array<{ number: number, qualifies: boolean,
 }
 
 function reasonFor (o: Overrides): string {
-  return qualify([issue(1, o)])[0]?.reason ?? "none"
+  return qualify([issue(1, o)])[0]?.reason ?? 'none'
 }
 
 describe('which issues the poller starts', () => {
