@@ -306,7 +306,7 @@ export const writeErrors = {
   alreadyCurrent: 'That revision’s text is already the current text.',
   aliasesWithoutName: 'Give the case a name before adding other names for it.',
   setAliasesWithoutName: 'a set needs a name before it can have other names.',
-  caseNameBadPath: (name: string) => `“${name}” can’t be a case name: every name of a case is also an address, so it can’t contain a slash, be only dots, be only underscores, or be “.html”.`,
+  caseNameBadPath: (name: string) => `“${name}” can’t be a case name: every name of a case is also an address, so it can’t contain a slash, be only dots, or be only underscores.`,
   caseNameIsId: (name: string, caseId: string) => `“${name}” can’t be a name here: it is the id of another case in this set (${caseId}), and an id always opens its own case.`,
   /** HTML. A change of names that would give two cases of a set the same address; the URLs link to them. */
   addressTaken: (address: string, caseLabel: string, caseUrl: string, otherLabel: string, otherUrl: string) =>

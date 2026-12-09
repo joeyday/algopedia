@@ -93,6 +93,8 @@ export function stripPrefix (name: string, prefixes: readonly string[]): string 
   keys.delete('')
   if (keys.size === 0) return undefined
   const clean = cleanName(name)
+  // A name that is a whole prefix is only the prefix, even if a shorter one would cut it.
+  if (keys.has(caseKey(clean))) return undefined
   for (let i = clean.length - 1; i > 0; i--) {
     if (!keys.has(caseKey(clean.slice(0, i)))) continue
     const rest = clean.slice(i).replace(/^[ _]+/, '')

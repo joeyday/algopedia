@@ -179,6 +179,11 @@ describe('case addresses', () => {
   it('lets the longest matching prefix win, and a rest that can\'t be routed give way to a shorter prefix', () => {
     expect(stripPrefix('Last layer 4', ['Last', 'Last layer'])).toBe('4')
     expect(stripPrefix('Last layer 4', ['Last'])).toBe('layer 4')
+    // A name that is a whole prefix is only the prefix, even though a shorter one would cut it.
+    expect(stripPrefix('Last Layer', ['Last', 'Last Layer'])).toBeUndefined()
+    expect(stripPrefix('last_layer', ['Last', 'Last Layer'])).toBeUndefined()
+    expect(stripPrefix('Sune', ['S', 'Sune'])).toBeUndefined()
+    expect(stripPrefix('Snake', ['S'])).toBe('nake') // a word that starts with a prefix is cut (#75)
     expect(stripPrefix('OLL ..', ['OLL'])).toBeUndefined()
     expect(stripPrefix('OLL ..', ['OLL', 'OL'])).toBe('L ..')
     expect(stripPrefix('OLL x.html', ['OLL'])).toBe('x.html')
@@ -189,6 +194,7 @@ describe('case addresses', () => {
     expect(addressName('S23', ['ZBLL'], [s])).toBe('23')
     expect(addressName('ZBLL Sune 23', ['ZBLL'], [s])).toBe('23') // the longest of the group's names
     expect(addressName('ZBLL OCLL S 23', ['ZBLL'], [s])).toBe('23')
+    expect(addressName('ZBLL Sune', ['ZBLL'], [s])).toBe('Sune') // all of a group's name is only the prefix
     expect(addressName('ZBLL S', ['ZBLL'], [s])).toBe('S') // only the prefix: a case named S in group S is at S/S
     expect(addressName('ZBLL 23', ['ZBLL'], [s])).toBe('23')
     expect(addressName('ZBLL T23', ['ZBLL'], [s])).toBe('T23')
@@ -234,7 +240,8 @@ describe('case addresses', () => {
     expect(addressClashes([want('a', 'x'), want('b', 'x')], new Map())).toHaveLength(1)
     expect(addressClashes([want('b', 'xyz')], held, ['a', 'XYZ'])).toEqual([{ kind: 'id', address: 'xyz', caseId: 'b', otherId: 'XYZ' }])
     expect(addressClashes([want('a', 'a')], held, ['a'])).toEqual([]) // its own id
-    expect(addressClashes([want('b', 's/xyz')], held, ['xyz'])).toEqual([]) // an id only matters in a one-segment path
+    expect(addressClashes([want('b', 's/xyz')], held, ['xyz'])).toEqual([{ kind: 'id', address: 's/xyz', caseId: 'b', otherId: 'xyz' }]) // below its groups too, where its case is
+    expect(addressClashes([want('xyz', 's/xyz')], held, ['xyz'])).toEqual([]) // its own
     expect(addressClashes([want('a', 'x'), want('a', 'x', false)], held)).toEqual([])
   })
   it('lets a clash that is already in the table be, and counts only what is new', () => {

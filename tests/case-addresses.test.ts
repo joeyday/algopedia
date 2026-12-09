@@ -153,6 +153,57 @@ describe.skipIf(url === undefined)('case addresses through group pages', () => {
     expect(await find(`S/${s2}`)).toEqual({ caseId: s2, redirect: undefined })
   })
 
+  it('serves a case under a group with no name, or one that reads as skip, without redirecting it to itself', async () => {
+    await saveSet('ZBLL', 'ZBLL')
+    for (const grouping of [null, 'Skip']) {
+      if (grouping !== null) await save('OCLL', ocllS, grouping)
+      await tryCase('ZBLL', s2, `ZBLL ${s2}x`) // named, under the group
+      expect(await find(`${ocllS}/${s1}`), String(grouping)).toEqual({ caseId: s1, redirect: undefined }) // unnamed
+      expect(await find(`${ocllS}/${s2}x`), String(grouping)).toEqual({ caseId: s2, redirect: undefined })
+      expect(await addressOf(s1)).toBe(`${ocllS}/${s1}`)
+      expect(await findGroup(sql, ZBLL, [ocllS]), String(grouping)).toMatchObject({ redirect: undefined })
+      // Another capitalization of the id is another spelling.
+      expect(await find(`${ocllS.toUpperCase()}/${s1}`)).toEqual({ caseId: s1, redirect: 301 })
+      expect(await findGroup(sql, ZBLL, [ocllS.toUpperCase()])).toMatchObject({ caseIds: [ocllS], redirect: 301 })
+    }
+    await save('OCLL', ocllS, 'S')
+    // Once the group has a name, its id is another way in, and redirects.
+    expect(await find(`${ocllS}/${s1}`)).toEqual({ caseId: s1, redirect: 301 })
+  })
+
+  it('refuses a name whose address would be below a group at another case\'s id (F2)', async () => {
+    await saveSet('ZBLL', 'ZBLL')
+    await save('OCLL', ocllS, 'S')
+    expect(await tryCase('ZBLL', s1, `ZBLL S ${s2}`)).toMatchObject({ ok: false, reason: 'addressClash', clash: { kind: 'id', caseId: s1, otherId: s2 } })
+    expect(await find(`S/${s2}`)).toEqual({ caseId: s2, redirect: undefined })
+    await save('ZBLL', s2, `ZBLL S ${s2}`) // its own id is fine
+  })
+
+  it('lets a case\'s id win over a row of the table, so naming a case its own id and clearing it loops nowhere (F3)', async () => {
+    await saveSet('ZBLL', 'ZBLL')
+    await save('OCLL', ocllS, 'S')
+    await save('ZBLL', s3, s3)
+    expect(await addressOf(s3)).toBe(`S/${s3}`)
+    expect(await find(`S/${s3}`)).toEqual({ caseId: s3, redirect: undefined })
+    await save('ZBLL', s3, null)
+    expect(await table()).toEqual([`s/${s3} former`])
+    expect(await find(`S/${s3}`)).toEqual({ caseId: s3, redirect: undefined })
+    expect(await addressOf(s3)).toBe(`S/${s3}`)
+    await save('ZBLL', s3, 'ZBLL 9')
+    expect(await find(`S/${s3}`)).toEqual({ caseId: s3, redirect: undefined }) // the id still loads in place
+    expect(await find('S/9')).toEqual({ caseId: s3, redirect: undefined })
+  })
+
+  it('opens a group by its grouping case\'s id in any capitalization (F5)', async () => {
+    await saveSet('ZBLL', 'ZBLL')
+    await save('OCLL', ocllS, 'S')
+    for (const segment of [ocllS, ocllS.toUpperCase()]) {
+      expect(await findGroup(sql, ZBLL, [segment]), segment).toMatchObject({ caseIds: [ocllS], redirect: undefined, crumbs: [{ path: '/set/ZBLL/S' }] })
+    }
+    await save('ZBLL', s1, 'ZBLL S23')
+    expect(await find(`${ocllS.toUpperCase()}/23`)).toEqual({ caseId: s1, redirect: 301 })
+  })
+
   it('puts cases of the skip group below "skip", and spells a grouping case that would read as it by its id', async () => {
     await saveSet('ZBLL', 'ZBLL')
     await save('ZBLL', k1, 'ZBLL 1')

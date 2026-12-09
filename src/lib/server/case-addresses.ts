@@ -63,9 +63,14 @@ async function groupStep (sql: Sql, groupSet: AlgSetId, segment: string): Promis
   const name = methodNameFromSlug(segment)
   if (name === undefined || name === '') return undefined
   if (caseKey(name) === SKIP_SEGMENT) return { caseId: null, how: decodeSegment(segment) === SKIP_SEGMENT ? 'canonical' : 'respelled' }
-  const decoded = decodeSegment(segment) ?? ''
   const ids = enumerateCases(groupSet)?.cases.map((c) => c.id) ?? []
-  if (ids.includes(decoded)) return { caseId: decoded, how: 'id' }
+  // An id, in any capitalization, is the grouping case's canonical segment when it has no address of its own to go by (no name, or one that reads as the skip group); otherwise it's another way in.
+  const id = ids.find((i) => caseKey(i) === caseKey(name))
+  if (id !== undefined) {
+    const own = groupSegment((await canonicalSpellings(sql, [groupSet])).get(groupSet), id)
+    if (own !== id) return { caseId: id, how: 'id' }
+    return { caseId: id, how: decodeSegment(segment) === id ? 'canonical' : 'respelled' }
+  }
   const row = (await findAddresses(sql, groupSet, [caseKey(name)])).get(caseKey(name))
   if (row === undefined || !ids.includes(row.caseId)) return undefined
   if (!row.current) return { caseId: row.caseId, how: 'former' }
@@ -129,14 +134,18 @@ export async function findCase (sql: Sql, set: AlgSetDefinition, segments: reado
   }
   if (segments.length !== groupSegments + 1) return undefined
   const raw = keys.join('/')
-  const row = (await findAddresses(sql, set.id, [raw])).get(raw)
-  if (row !== undefined) {
-    if (!row.current) return { caseId: row.caseId, redirect: 302 }
-    if (!row.canonical) return { caseId: row.caseId, redirect: undefined }
-    const spelled = row.spelling.split('/')
-    return { caseId: row.caseId, redirect: segments.every((s, i) => isCanonicalSlug(s, spelled[i] ?? '')) ? undefined : 301 }
-  }
   const lastKey = keys.at(-1) ?? ''
+  const row = (await findAddresses(sql, set.id, [raw])).get(raw)
+  /** What a row of the table calls for. */
+  const fromRow = (r: AddressRow): FoundCase => {
+    if (!r.current) return { caseId: r.caseId, redirect: 302 }
+    if (!r.canonical) return { caseId: r.caseId, redirect: undefined }
+    const spelled = r.spelling.split('/')
+    return { caseId: r.caseId, redirect: segments.every((s, i) => isCanonicalSlug(s, spelled[i] ?? '')) ? undefined : 301 }
+  }
+  // An id beats a row of the table: a case that was once named its own id has a row there, which must not send its id's path anywhere else, and nor may a row left from before ids were checked.
+  const idWins = row !== undefined && (caseKey(row.caseId) === lastKey || (enumerateCases(set.id)?.cases ?? []).some((c) => caseKey(c.id) === lastKey))
+  if (row !== undefined && !idWins) return fromRow(row)
   const groups = groupSegments > 0 ? await resolveGroups(sql, set, segments.slice(0, -1)) : []
   if (groups === undefined) return undefined
   // An id, in any capitalization, under the groups its case is in.
@@ -145,12 +154,12 @@ export async function findCase (sql: Sql, set: AlgSetDefinition, segments: reado
     const chain = pagedLevels(set).map((groupSet) => caseGroupIds(set.id, groupSet).get(id))
     if (chain.every((g, depth) => g === groups[depth]?.caseId)) return { caseId: id, redirect: groupRedirect(groups) }
   }
-  if (groups.length === 0 || groups.every((g) => g.how === 'canonical')) return undefined
+  if (groups.length === 0 || groups.every((g) => g.how === 'canonical')) return row !== undefined ? fromRow(row) : undefined
   // A path through a group by another name: the same address under the group's own.
   const own = await groupSpellings(sql, set, groups.map((g) => g.caseId))
   const key = [...own.map(caseKey), lastKey].join('/')
   const found = (await findAddresses(sql, set.id, [key])).get(key)
-  if (found === undefined) return undefined
+  if (found === undefined) return row !== undefined ? fromRow(row) : undefined
   return { caseId: found.caseId, redirect: !found.current || groups.some((g) => g.how === 'former') ? 302 : 301 }
 }
 

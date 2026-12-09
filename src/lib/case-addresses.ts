@@ -104,7 +104,7 @@ export interface AddressClash {
  * says what is, by key): an address a case already has is let be, so a clash
  * left from before, say by a change of groupings in code, doesn't stop anything
  * else being edited. `caseIds` are the ids of the set's cases, which a
- * one-segment address may not match, since an id always opens its own case.
+ * address may not end in, since an id always opens its own case.
  */
 export function addressClashes (
   wanted: readonly Address[],
@@ -119,7 +119,8 @@ export function addressClashes (
   const holder = new Map<string, Address>()
   const out: AddressClash[] = []
   for (const a of wanted) {
-    const id = a.key.includes('/') ? undefined : ids.get(a.key)
+    // An id is a whole path, or the last segment of one below the groups: `S/<id>` is where the case with that id is.
+    const id = ids.get(a.key.slice(a.key.lastIndexOf('/') + 1))
     if (id !== undefined && id !== a.caseId && isNew(a)) out.push({ kind: 'id', address: a.spelling, caseId: a.caseId, otherId: id })
     const other = holder.get(a.key)
     if (other === undefined) {

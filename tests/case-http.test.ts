@@ -564,10 +564,49 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     await saveCase(other, `Fresh ${third.toUpperCase()}`)
     const [page] = await db.sql<Array<{ id: number }>>`insert into set_pages (set_id) values ('OLL') returning id`
     await db.sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, 'Fresh', '{}', '', '', 'edit')`
+    // The row an older save would have left: the other case's address is the third's id.
+    await db.sql`delete from case_addresses`
+    await db.sql`insert into case_addresses (set_id, key, case_id, spelling, is_current, is_canonical) values ('OLL', ${third}, ${other}, ${third.toUpperCase()}, true, true)`
     for (const spelling of [third, third.toUpperCase()]) {
       const r = await get(`/set/OLL/${spelling}`)
       expect(r.status, spelling).toBe(200)
       expect(canonical(r.html), spelling).toBe(`/set/OLL/${third}`)
+    }
+  })
+
+  it('opens a case by its own id after it was named that and the name cleared, with no redirect (F3)', async () => {
+    await saveSet('OLL')
+    await saveCase(other, other)
+    expect((await get(`/set/OLL/${other}`)).status).toBe(200)
+    await saveCase(other, '')
+    for (const spelling of [other, other.toUpperCase()]) {
+      const r = await get(`/set/OLL/${spelling}`)
+      expect(r.status, spelling).toBe(200)
+      expect(canonical(r.html), spelling).toBe(`/set/OLL/${other}`)
+    }
+    expect((await get(`/set/OLL/${other}?action=history`)).status).toBe(200)
+  })
+
+  it('links every case under a group with no name, or one named Skip, to a page that loads (F1)', async () => {
+    const { inS } = await zbllCases()
+    const sune = await ocllSune()
+    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
+    for (const grouping of [null, 'Skip']) {
+      if (grouping !== null) await saveOcll(sune, grouping)
+      const page = await get(`/set/ZBLL/${sune}`)
+      expect(page.status, String(grouping)).toBe(200)
+      const links = [...new Set(hrefs(page.html).filter((h) => h.startsWith(`/set/ZBLL/${sune}/`)))]
+      expect(links.length, String(grouping)).toBe(72)
+      for (const link of links) {
+        const r = await get(link)
+        expect(r.status, link).toBe(200)
+        expect(canonical(r.html), link).toBe(link)
+      }
+      // A named case under the group loads as well.
+      const named = await saveZbll(inS, 'ZBLL 15')
+      expect(named.location, String(grouping)).toBe(`/set/ZBLL/${sune}/15`)
+      expect((await get(`/set/ZBLL/${sune}/15`)).status).toBe(200)
+      await saveZbll(inS, `ZBLL ${grouping ?? 'x'}`)
     }
   })
 })

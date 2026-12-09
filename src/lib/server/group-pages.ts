@@ -5,7 +5,7 @@
 // a group are below it (see ./case-addresses).
 import { caseGroupIds, enumerateCases } from '../analyzer/cases'
 import type { AlgSetDefinition, AlgSetId } from '../analyzer/sets'
-import { decodeSegment } from '../case-urls'
+import { caseKey, decodeSegment } from '../case-urls'
 import { setPath } from '../alg-url'
 import { at } from '../at'
 import { groupLabel, groupNaming, groupingSets, type GroupNaming } from './case-groups'
@@ -66,7 +66,7 @@ export async function findGroup (sql: postgres.Sql, set: AlgSetDefinition, segme
   const levels = pagedLevels(set)
   if (segments.length === 0 || segments.length > levels.length) return undefined
   const cases = enumerateCases(set.id)?.cases.map((c) => c.id) ?? []
-  if (segments.length === 1 && cases.includes(decodeSegment(at(segments, 0)) ?? '')) return undefined
+  if (segments.length === 1 && cases.some((id) => caseKey(id) === caseKey(decodeSegment(at(segments, 0)) ?? ''))) return undefined
   const steps = await resolveGroups(sql, set, segments)
   if (steps === undefined) return undefined
   const caseIds = steps.map((s) => s.caseId)
