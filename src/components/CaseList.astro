@@ -1,6 +1,6 @@
 ---
-// A set page's cards for some of its cases, each headed at the given level so
-// the page's outline stays whole at any depth of case groups.
+// Cards for some of a set's cases, each headed one level below the list's own
+// heading.
 import { casePath } from '../lib/alg-url'
 import type { CaseRecord } from '../lib/case-names'
 import type { AlgSetId } from '../lib/analyzer/sets'
@@ -13,17 +13,16 @@ interface Props {
   records: ReadonlyMap<string, CaseRecord>
   /** What the set's named cases go by in their URLs, by case id. */
   urlNames: ReadonlyMap<string, string>
-  heading: 'h3' | 'h4'
 }
 
-const { setId, cases, records, urlNames, heading: Heading } = Astro.props
+const { setId, cases, records, urlNames } = Astro.props
 ---
 <ul class="sets cases">
   {cases.map((c) => {
     const path = casePath(setId, c.id, '', urlNames.get(c.id))
     return (
       <li class="set">
-        <Heading><a href={path}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></Heading>
+        <h3><a href={path}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></h3>
         <a class="diagram" href={path} set:html={c.diagram}></a>
         <p class="case-facts">
           {c.probability && <>{copy.probability(c.probability)}<br /></>}

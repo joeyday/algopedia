@@ -21,7 +21,7 @@ Secrets live in `.env` (not committed):
 - `TRUSTED_PROXY_HOPS`: how many proxies append to `X-Forwarded-For`; `0` (the default) uses the socket address.
 - `DEPLOY_ENV`: `local` (the default), `dev` or `prod`. `scripts/deploy.sh` sets it on each deploy, and the Docker image defaults to `prod`. Dev-only pages, such as `/diagram-test`, return 404 in `prod`.
 
-Admin scripts: `npm run db:reanalyze` (after bumping `ANALYZER_VERSION`) and `npm run admin:bulk-revert -- --help`. Both run against whatever `.env` points at.
+Admin scripts: `npm run db:reanalyze` (after bumping `ANALYZER_VERSION`), `npm run admin:bulk-revert -- --help` and `npm run admin:rebuild-addresses` (after changing the groupings in `src/lib/analyzer/sets.ts`, which move case URLs). All run against whatever `.env` points at.
 
 ## Environments
 
@@ -68,7 +68,7 @@ git tag v2026.12.08.2 && git push origin hotfix v2026.12.08.2
 - `src/lib/analyzer/` is the analyzer (layers 0 and 1), shared by the server and the browser. It is the only code that uses cubing.js.
 - `src/lib/ui/` renders analysis as HTML for both sides.
 - `src/lib/server/` holds server-only code: the database, IP hashing, Markdown and the write policy.
-- `src/pages/` holds the Astro pages. `alg/[alg].astro` is the alg page, `set/[set]/index.astro` the set page, `set/[set]/[case].astro` the case page and `method/[method].astro` the method page, each with view, edit, history and diff. `method/index.astro` lists methods and creates them. `search.astro` is site-wide search (see "Search" in the design spec); its words are split in Postgres by `search_terms` (migration 008), and `src/lib/search-query.ts` reads the query.
+- `src/pages/` holds the Astro pages. `alg/[alg].astro` is the alg page, `set/[set]/index.astro` the set page, `set/[set]/[case].astro` the case page (which also serves a set's group pages, and `set/[set]/[case]/[...rest].astro` those below the first level) and `method/[method].astro` the method page, each with view, edit, history and diff. `method/index.astro` lists methods and creates them. `search.astro` is site-wide search (see "Search" in the design spec); its words are split in Postgres by `search_terms` (migration 008), and `src/lib/search-query.ts` reads the query.
 - `config/` holds the protected-page list and the link allowlist.
 - `src/lib/diagram-engine/` is the new case-diagram renderer (no DOM, so it runs on both sides) with its options and presets, color-vision simulation, c3 color naming and the #48 research's computed checks. Site pages still use `renderDiagram()` in `src/lib/analyzer/diagram.ts`; the engine's Today preset draws the same thing.
 - `src/lib/diagram-lab/` is the browser code of the diagram lab, and `src/lib/server/diagram-lab.ts` builds the cases it draws.

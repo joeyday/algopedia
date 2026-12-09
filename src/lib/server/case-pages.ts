@@ -2,12 +2,10 @@
 // community text, revised together as one record. Every function takes the SQL
 // client, so admin scripts can reuse them outside Astro.
 import type postgres from 'postgres'
-import { EMPTY_CASE_RECORD, allNames, nameClash, sameRecord, type CaseRecord } from '../case-names'
-import {
-  caseKey, caseNameProblem, caseUrlNames, findCaseByName, pastClaims, shortFormClash, shortForms,
-  type CaseNameProblem, type FoundCase, type NamedRevision, type ShortFormClash
-} from '../case-urls'
+import { EMPTY_CASE_RECORD, nameClash, sameRecord, type CaseRecord } from '../case-names'
+import { caseKey, caseNameProblem, type CaseNameProblem } from '../case-urls'
 import { findSet, knownCaseIds } from './cases'
+import { affectedSetIds, applyAddresses, casesAddresses, lockSetNames, type SetAddressClash } from './case-addresses'
 import type { EditorHashes } from './algs'
 import { onlyRow } from './pg'
 
@@ -64,39 +62,7 @@ export async function caseRecords (sql: Sql, setId: string): Promise<Map<string,
   return new Map(rows.map(({ case_id: caseId, ...r }) => [caseId, r]))
 }
 
-/** The names a set goes by now, its name and aliases (never its id): the prefixes that case names can drop. */
-export async function setPrefixes (sql: Sql, setId: string): Promise<string[]> {
-  const [r] = await sql<Array<{ name: string | null, aliases: string[] }>>`
-    select r.name, r.aliases from set_pages s join revisions r on r.set_page_id = s.id
-    where s.set_id = ${setId} order by r.id desc limit 1`
-  return r !== undefined ? allNames(r) : []
-}
-
-/**
- * The case of a set that a name or short form leads to, by `findCaseByName`:
- * one that has it now, else the one that most recently had it.
- */
-export async function findCase (sql: Sql, setId: string, name: string): Promise<FoundCase | undefined> {
-  const records = await namings(sql, [setId]).then((all) => all.get(setId) ?? new Map<string, Naming>())
-  const prefixes = await setPrefixes(sql, setId)
-  const now = findCaseByName(name, records, [], prefixes)
-  if (now !== undefined && now.kind !== 'short') return now
-  let past: ReturnType<typeof pastClaims> = []
-  if (now === undefined) {
-    const caseRevisions = await sql<Array<NamedRevision & { caseId: string }>>`
-      select c.case_id as "caseId", r.id, r.name, r.aliases
-      from case_pages c join revisions r on r.case_page_id = c.id where c.set_id = ${setId} order by c.id, r.id`
-    const setRevisions = await sql<NamedRevision[]>`
-      select r.id, r.name, r.aliases
-      from set_pages s join revisions r on r.set_page_id = s.id where s.set_id = ${setId} order by r.id`
-    past = pastClaims(caseRevisions, setRevisions)
-    if (findCaseByName(name, [], past) === undefined) return undefined
-  }
-  // A short form, current or past, gives way to a case id in another capitalization.
-  const set = findSet(setId)
-  const found = findCaseByName(name, records, past, prefixes, set !== undefined ? await knownCaseIds(sql, set) : [])
-  return found?.kind === 'renamed' && !records.has(found.caseId) ? undefined : found
-}
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
 
 type Naming = Pick<CaseRecord, 'name' | 'aliases'>
 
@@ -114,57 +80,36 @@ async function namings (sql: Sql, setIds: string[]): Promise<Map<string, Map<str
   return bySet
 }
 
-/** `caseUrlNames` for a set, fetching its case ids only if there's a short form that might be one. */
-async function urlNamesFor (sql: Sql, setId: string, records: Map<string, Naming>, prefixes: string[]): Promise<Map<string, string>> {
-  const set = [...records.values()].some((r) => r.name !== null && shortForms(r.name, prefixes).length > 0) ? findSet(setId) : undefined
-  return caseUrlNames(records, prefixes, set !== undefined ? await knownCaseIds(sql, set) : [])
-}
-
-/**
- * What every named case of a set goes by in its canonical URL (the short form
- * of its name where it has one), keyed by case id. Pass it to `casePath`.
- * `records` saves fetching the cases' names again when the caller has them.
- */
-export async function setCaseUrlNames (sql: Sql, setId: string, records?: Map<string, Naming>): Promise<Map<string, string>> {
-  const known = records ?? (await namings(sql, [setId])).get(setId) ?? new Map<string, Naming>()
-  return await urlNamesFor(sql, setId, known, await setPrefixes(sql, setId))
-}
-
 /**
  * The canonical names of the named cases in some sets (`names`) and what their
- * canonical URLs spell (`urlNames`), both keyed by `${setId}/${caseId}`.
+ * canonical URLs spell below their set's (`urlNames`: see `setCaseAddresses`),
+ * both keyed by `${setId}/${caseId}`. Pass the latter to `casePath`.
  */
 export async function caseNaming (sql: Sql, setIds: Iterable<string>): Promise<{ names: Map<string, string>, urlNames: Map<string, string> }> {
   const names = new Map<string, string>()
-  const urlNames = new Map<string, string>()
   const wanted = [...new Set(setIds)]
-  if (wanted.length === 0) return { names, urlNames }
-  const bySet = await namings(sql, wanted)
-  const sets = await sql<Array<{ set_id: string, name: string | null, aliases: string[] }>>`
-    select distinct on (s.id) s.set_id, r.name, r.aliases
-    from set_pages s join revisions r on r.set_page_id = s.id
-    where s.set_id = any(${wanted}::text[]) order by s.id, r.id desc`
-  const prefixes = new Map(sets.map((s) => [s.set_id, allNames(s)]))
-  for (const [setId, records] of bySet) {
+  if (wanted.length === 0) return { names, urlNames: new Map() }
+  for (const [setId, records] of await namings(sql, wanted)) {
     for (const [caseId, r] of records) if (r.name !== null) names.set(`${setId}/${caseId}`, r.name)
-    for (const [caseId, name] of await urlNamesFor(sql, setId, records, prefixes.get(setId) ?? [])) urlNames.set(`${setId}/${caseId}`, name)
   }
-  return { names, urlNames }
+  return { names, urlNames: await casesAddresses(sql, wanted) }
 }
 
 export type SaveCaseResult =
   | { ok: true, id: number }
   | { ok: false, reason: 'conflict' | 'unchanged' }
   | { ok: false, reason: 'nameTaken', name: string, caseId: string }
-  | { ok: false, reason: 'shortFormClash', clash: ShortFormClash }
+  | { ok: false, reason: 'addressClash', clash: SetAddressClash }
   | { ok: false, reason: 'badName', problem: CaseNameProblem }
 
 /**
  * Write a new revision of a case's whole record, creating the case's page on
  * its first edit. `baseRevisionId` is the revision the editor started from, or
  * 0 for a case with no record yet; if someone else saved since, it fails with
- * "conflict". Names and their short forms must be unique within the set, so
- * writers to one set, and to its set page's names, take turns.
+ * "conflict". Names and addresses must be unique within the set, so writers to
+ * one set, to its set page's names and to the sets whose addresses depend on
+ * its cases' names (see `applyAddresses`) take turns. The case's addresses are
+ * brought up to date in the same transaction.
  */
 export async function saveCaseRevision (
   sql: postgres.Sql,
@@ -180,7 +125,7 @@ export async function saveCaseRevision (
   }
 ): Promise<SaveCaseResult> {
   return await sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtextextended(${'case-names:' + args.setId}, 0))`
+    await lockSetNames(tx, affectedSetIds(args.setId))
     let page = await findCasePage(tx, args.setId, args.caseId)
     const latest = (page != null) ? await latestCaseRevision(tx, page.id) : undefined
     if ((latest?.id ?? 0) !== args.baseRevisionId) return { ok: false, reason: 'conflict' } as const
@@ -191,10 +136,13 @@ export async function saveCaseRevision (
     const problem = caseNameProblem(args.record, otherIds)
     if (problem !== undefined) return { ok: false, reason: 'badName', problem } as const
     const others = [...(await caseRecords(tx, args.setId))].filter(([id]) => id !== args.caseId)
-    const clash = nameClash(args.record, others, caseKey)
-    if (clash != null) return { ok: false, reason: 'nameTaken', ...clash } as const
-    const short = shortFormClash(args.record, latest ?? EMPTY_CASE_RECORD, others, await setPrefixes(tx, args.setId), otherIds)
-    if (short !== undefined) return { ok: false, reason: 'shortFormClash', clash: short } as const
+    const taken = nameClash(args.record, others, caseKey)
+    if (taken != null) return { ok: false, reason: 'nameTaken', ...taken } as const
+    const record = latest ?? EMPTY_CASE_RECORD
+    if (record.name !== args.record.name || !sameList(record.aliases, args.record.aliases)) {
+      const clash = await applyAddresses(tx, { kind: 'case', setId: args.setId, caseId: args.caseId, record: args.record })
+      if (clash !== undefined) return { ok: false, reason: 'addressClash', clash } as const
+    }
     page ??= onlyRow(await tx<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values (${args.setId}, ${args.caseId}) returning id`)
     const { name, aliases, body } = args.record
     const row = onlyRow(await tx<Array<{ id: number }>>`

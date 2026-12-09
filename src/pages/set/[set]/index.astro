@@ -2,19 +2,22 @@
 // One route per set, in the style of an alg page: ?action=edit,
 // ?action=history, ?oldid=N and ?diff=N. Every set can be edited; its first
 // edit creates its record. An edit revises the whole record (name, aliases and
-// community text) at once.
+// community text) at once. A long ungrouped set lists its cases over several
+// pages: ?page=2 and on.
 import Base from '../../../layouts/Base.astro'
 import SetDiff from '../../../components/SetDiff.astro'
 import CaseGroups from '../../../components/CaseGroups.astro'
 import CaseList from '../../../components/CaseList.astro'
+import PageLinks from '../../../components/PageLinks.astro'
 import { casePath, setPath } from '../../../lib/alg-url'
 import { methodPath, methodsUsingSet } from '../../../lib/method-names'
 import { currentMethods } from '../../../lib/server/methods'
 import { sql } from '../../../lib/server/db'
 import { algsInSet } from '../../../lib/server/sets'
-import { caseCards } from '../../../lib/server/cases'
+import { caseCards, findSet } from '../../../lib/server/cases'
 import { groupCases, groupNaming, groupingSets } from '../../../lib/server/case-groups'
-import { caseNaming, caseRecords, setCaseUrlNames } from '../../../lib/server/case-pages'
+import { caseNaming, caseRecords } from '../../../lib/server/case-pages'
+import { setCaseAddresses } from '../../../lib/server/case-addresses'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
   findSetPage, getSetRevision, latestSetRevision, previousSetRevision, saveSetRevision, setHistory, setNames,
@@ -22,10 +25,12 @@ import {
 } from '../../../lib/server/set-pages'
 import { NAME_LIMITS, cleanName, sortByName } from '../../../lib/case-names'
 import { EMPTY_SET_RECORD, parseSetAliases, setLabel, setNameProblem, type SetRecord } from '../../../lib/set-names'
+import { pageSizes, parsePage } from '../../../lib/set-pagination'
+import { at } from '../../../lib/at'
 import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
 import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
-import { algPage, changeKinds, setDescriptions, setPage as copy, site, writeErrors } from '../../../copy'
+import { algPage, changeKinds, setDescriptions, casePage, setPage as copy, site, writeErrors } from '../../../copy'
 
 // A set's id (/set/PLL), or else its name or alias, which loads the page in place.
 // The raw path segment is what's decoded, as on a method page: Astro.params comes back only partly decoded.
@@ -47,20 +52,17 @@ async function refusalMessage (r: Exclude<SaveSetResult, { ok: true }>, restorin
   if (r.reason === 'nameTaken') {
     const other = setLabel(r.setId, (await setNames(sql)).get(r.setId))
     errorHtml = writeErrors.setNameTaken(escapeHtml(r.name), escapeHtml(other), setPath(r.setId))
-  } else if (r.reason === 'shortFormClash') {
-    const { kind, address, caseIds: [first, second] } = r.clash
+  } else if (r.reason === 'addressClash') {
+    const { kind, address, caseId, otherId, setId } = r.clash
     const shown = escapeHtml(address)
-    const { names, urlNames } = await caseNaming(sql, [set.id])
-    /** The escaped name of one of the set's cases and its canonical URL. */
-    const link = (caseId: string): [label: string, url: string] => {
-      const key = `${set.id}/${caseId}`
-      return [escapeHtml(names.get(key) ?? caseId), casePath(set.id, caseId, '', urlNames.get(key))]
-    }
-    if (kind === 'id') errorHtml = writeErrors.setShortFormIsId(shown, ...link(first), escapeHtml(second))
-    else {
-      const message = { name: writeErrors.setShortFormTaken, short: writeErrors.setShortFormClash, moved: writeErrors.setShortFormMoved }[kind]
-      errorHtml = message(shown, ...link(first), ...link(second))
-    }
+    const { names } = await caseNaming(sql, [setId])
+    const clashSetName = setLabel(setId, (await setNames(sql)).get(setId))
+    const clashAddresses = await setCaseAddresses(sql, findSet(setId) ?? set)
+    /** The escaped name of a case of the set the clash is in and its canonical URL. */
+    const link = (id: string): [label: string, url: string] => [escapeHtml(names.get(`${setId}/${id}`) ?? casePage.title(clashSetName, id)), casePath(setId, id, '', clashAddresses.get(id))]
+    errorHtml = kind === 'id'
+      ? writeErrors.addressIsId(shown, ...link(caseId), escapeHtml(otherId))
+      : writeErrors.addressTaken(shown, ...link(caseId), ...link(otherId))
   } else if (r.reason === 'conflict') {
     error = restoring ? writeErrors.historyConflict : writeErrors.editConflict
   } else {
@@ -148,24 +150,33 @@ const rows = page && action === 'history' ? await setHistory(sql, page.id) : []
 const editView = canEdit && (action === 'edit' || draft !== undefined)
 const shown: SetRecord = action === 'oldid' && rev ? rev : current
 const name = setLabel(set.id, current.name)
-const title = site.pageTitle(editView ? copy.titleEditing(name) : action === 'history' ? copy.titleHistory(name) : copy.title(name))
 const tab = (query = '') => setPath(set.id, query)
 
 // The normal view: what the template shows when it isn't the edit form, history or an old revision.
 // Not just action === 'view', since ?action=edit without edit rights (or an unknown action) falls
 // through to it, and a failed save re-shows the form without ?action=edit.
 const showView = !editView && action !== 'history' && action !== 'diff' && action !== 'oldid'
-const showCases = showView
-const { cards, skip } = showCases ? caseCards({ ...set, name }, await algsInSet(sql, set.id)) : { cards: [], skip: null }
-const records = showCases ? await caseRecords(sql, set.id) : new Map()
-const urlNames = showCases ? await setCaseUrlNames(sql, set.id, records) : new Map<string, string>()
+const { cards, skip } = showView ? caseCards({ ...set, name }, await algsInSet(sql, set.id)) : { cards: [], skip: null }
+const records = showView ? await caseRecords(sql, set.id) : new Map()
+const urlNames = showView ? await setCaseAddresses(sql, set) : new Map<string, string>()
 const sorted = sortByName(cards, (c) => records.get(c.id)?.name)
-const grouped = showCases && groupingSets(set).length > 0
+const groupingSetId = groupingSets(set)[0]
+const grouped = showView && groupingSetId !== undefined
 const groups = grouped ? groupCases(set, sorted, await groupNaming(sql, set)) : []
+
+// Only the list of cases is split; a grouped set is one page.
+const pageNumber = showView ? parsePage(q.get('page')) : 1
+const sizes = grouped ? [sorted.length] : pageSizes(sorted.length)
+if (pageNumber === undefined || pageNumber > sizes.length) return new Response(null, { status: 404 })
+const pagePath = (n: number) => tab(n === 1 ? '' : `page=${n}`)
+if (showView && q.get('page') === '1' && Astro.request.method !== 'POST') return Astro.redirect(pagePath(1), 301)
+const from = pageNumber === 1 ? 0 : (pageNumber - 1) * at(sizes, 0)
+const listed = sorted.slice(from, from + at(sizes, pageNumber - 1))
+const title = site.pageTitle(editView ? copy.titleEditing(name) : action === 'history' ? copy.titleHistory(name) : pageNumber > 1 ? copy.titlePage(name, pageNumber) : copy.title(name))
 const usedBy = showView ? methodsUsingSet(await currentMethods(sql), set.id) : []
 const shownName = setLabel(set.id, shown.name)
 ---
-<Base title={title} description={setDescriptions[set.id]} canonical={setPath(set.id)}>
+<Base title={title} description={setDescriptions[set.id]} canonical={pagePath(pageNumber)}>
   <h1>{shownName}</h1>
   {shownName !== set.id && <p class="id-line">{copy.idLine} <code>{set.id}</code></p>}
   {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}
@@ -251,11 +262,13 @@ const shownName = setLabel(set.id, shown.name)
       <p class="hint">{copy.howCasesWork}</p>
 
       {grouped ? (
-        <CaseGroups setId={set.id} groups={groups} records={records} urlNames={urlNames} />
+        <CaseGroups setId={set.id} groups={groups} groupingSetId={groupingSetId} path={setPath(set.id)} records={records} urlNames={urlNames} />
       ) : sorted.length > 0 && (
         <section>
           <h2>{copy.casesHeading} <span class="hint">({sorted.length})</span></h2>
-          <CaseList setId={set.id} cases={sorted} records={records} urlNames={urlNames} heading="h3" />
+          {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} />}
+          <CaseList setId={set.id} cases={listed} records={records} urlNames={urlNames} />
+          {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} />}
         </section>
       )}
     </>

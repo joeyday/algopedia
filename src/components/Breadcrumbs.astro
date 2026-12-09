@@ -1,0 +1,25 @@
+---
+// The trail above group and case pages: the set, each group page below it, and
+// the page being shown, which isn't a link.
+import { site } from '../copy'
+
+interface Props {
+  items: ReadonlyArray<{ label: string, href?: string }>
+}
+
+const { items } = Astro.props
+---
+<nav class="crumbs" aria-label={site.breadcrumbs}>
+  <ol>
+    {items.map((item, i) => (
+      <li>{i > 0 && <span class="sep" aria-hidden="true">›</span>}{item.href !== undefined ? <a href={item.href}>{item.label}</a> : <span aria-current="page">{item.label}</span>}</li>
+    ))}
+  </ol>
+</nav>
+
+<style>
+  .crumbs { margin: 20px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+  ol { list-style: none; display: flex; flex-wrap: wrap; gap: 0 8px; margin: 0; padding: 0; }
+  li { min-width: 0; }
+  .sep { margin-right: 8px; color: var(--muted); }
+</style>

@@ -14,11 +14,17 @@ import type postgres from 'postgres'
 import { connect } from '../src/lib/server/pg'
 import { hashIp } from '../src/lib/server/ip'
 import { saveCaseRevision } from '../src/lib/server/case-pages'
+import type { SetAddressClash } from '../src/lib/server/case-addresses'
 import { EMPTY_CASE_RECORD, sameRecord, type CaseRecord } from '../src/lib/case-names'
 import { saveSetRevision } from '../src/lib/server/set-pages'
 import { EMPTY_SET_RECORD, sameSetRecord, type SetRecord } from '../src/lib/set-names'
 import { saveMethodRevision } from '../src/lib/server/methods'
 import { sameMethodRecord, type MethodRecord } from '../src/lib/method-names'
+
+/** Why a restore was refused for an address. */
+const addressWhy = (c: SetAddressClash): string => c.kind === 'id'
+  ? `${c.setId} case ${c.caseId} would be at “${c.address}”, which is the id of case ${c.otherId}`
+  : `${c.setId} case ${c.caseId} would be at “${c.address}”, which is also an address of case ${c.otherId}`
 
 const { values: a } = parseArgs({
   options: { ip: { type: 'string' }, range: { type: 'string' }, since: { type: 'string' }, until: { type: 'string' }, apply: { type: 'boolean', default: false } }
@@ -101,7 +107,7 @@ for (const { case_page_id: casePageId, set_id: setId, case_id: caseId } of caseP
     if (!r.ok) {
       const why = r.reason === 'nameTaken'
         ? `“${r.name}” is now used by ${setId} case ${r.caseId}`
-        : r.reason === 'shortFormClash' ? `“${r.clash.address}” would also be an address of ${setId} case ${r.clash.caseId}` : r.reason
+        : r.reason === 'addressClash' ? addressWhy(r.clash) : r.reason
       console.log(`skip   ${page}: can't restore ${target} (${why}); check its history by hand`)
       continue
     }
@@ -133,7 +139,7 @@ for (const { set_page_id: setPageId, set_id: setId } of setPages) {
     if (!r.ok) {
       const why = r.reason === 'nameTaken'
         ? `“${r.name}” is now used by set ${r.setId}`
-        : r.reason === 'shortFormClash' ? `${setId} case ${r.clash.caseIds[0]}’s short form “${r.clash.address}” would clash with case ${r.clash.caseIds[1]}` : r.reason
+        : r.reason === 'addressClash' ? addressWhy(r.clash) : r.reason
       console.log(`skip   ${page}: can't restore ${target} (${why}); check its history by hand`)
       continue
     }

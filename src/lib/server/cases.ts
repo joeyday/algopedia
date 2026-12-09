@@ -1,7 +1,7 @@
 // The cases shown on set and case pages: every case of a set the analyzer can
 // enumerate, or, for F2L, the cases that algs on the site solve.
 import { ALG_SETS, type AlgSetDefinition } from '../analyzer/sets'
-import { aufVariants, caseKeyFromVariants, enumerateCases } from '../analyzer/cases'
+import { aufVariants, caseKeyFromVariants, enumerateCases, skipState } from '../analyzer/cases'
 import { renderDiagram } from '../analyzer/diagram'
 import type { CubeState } from '../analyzer/types'
 import { fraction } from '../ui/format'
@@ -55,6 +55,13 @@ export async function caseDiagram (sql: postgres.Sql, set: AlgSetDefinition, cas
   }
   const [first] = await algsInSet(sql, set.id, caseId)
   return first != null ? card(set, caseId, caseKeyFromVariants(aufVariants(first.caseState), set.mask).representative, null, []).diagram : null
+}
+
+/** A case group's diagram: its grouping set's case, or for the skip group (null) that set solved. */
+export function groupDiagram (groupingSet: AlgSetDefinition, caseId: string | null, label: string): string {
+  const state = caseId === null ? skipState(groupingSet) : enumerateCases(groupingSet.id)?.cases.find((c) => c.id === caseId)?.representative
+  if (state === undefined) throw new Error(`${groupingSet.id} has no case ${String(caseId)}.`)
+  return renderDiagram(state, groupingSet.mask, groupingSet.view, label)
 }
 
 /**

@@ -111,6 +111,11 @@ export function caseIdOf (setId: AlgSetId, key: string): string {
   return n.toString(36).padStart(8, '0').slice(-8)
 }
 
+/** The solved state as a set's diagrams draw it: the canonical AUF of what a skip looks like. */
+export function skipState (set: AlgSetDefinition): CubeState {
+  return caseKeyFromVariants(aufVariants(IDENTITY), set.mask).representative
+}
+
 /** True when some pre- and post-AUF of the alg passes the set's predicate. */
 export function matchesUpToAuf (set: AlgSetDefinition, variants: readonly CubeState[]): boolean {
   return variants.some((v) => set.matches(invert(v)))
