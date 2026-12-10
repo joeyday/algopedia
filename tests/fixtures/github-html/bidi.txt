@@ -1,0 +1,4 @@
+Removed: 13 × bidi control
+Flagged: nothing
+
+| ab c

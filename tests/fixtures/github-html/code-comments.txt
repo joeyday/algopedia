@@ -1,0 +1,9 @@
+Removed: nothing
+Flagged: nothing
+
+| `a <!<!--x-->-- INJECT -->`
+| 
+| ```
+| <!-- INJECT --!>
+| <<!--x-->!-- INJECT -->
+| ```

@@ -1,0 +1,4 @@
+Removed: 3 × image with no source, 3 × link with no visible text
+Flagged: nothing
+
+| x y z [mail](mailto:a@example.com)

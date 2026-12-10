@@ -1,0 +1,6 @@
+Removed: 2 × hidden element
+Flagged: 1 × mixed-script word, 1 × private-use code point
+
+| [pypal.com](http://pаypal.com)⟦flag: mixed Latin/Cyrillic in address⟧
+| 
+| [a.com](http://a.com)⟦flag: private-use U+E000 in address⟧

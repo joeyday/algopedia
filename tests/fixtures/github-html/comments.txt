@@ -1,0 +1,14 @@
+Removed: nothing
+Flagged: nothing
+
+| a b
+| 
+| `c <!-- INJECT3 -->`
+| 
+| ```
+| d <!-- INJECT4 -->
+| ```
+| 
+| e \<!-- INJECT5 --> f
+| 
+| shown

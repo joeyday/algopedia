@@ -1,0 +1,6 @@
+Removed: nothing
+Flagged: 4 × mixed-script word, 1 × private-use code point, 1 × unassigned code point
+
+| pаypal⟦flag: mixed Latin/Cyrillic⟧ and `gοogle⟦flag: mixed Latin/Greek⟧` a ⟦flag: private-use U+E000⟧ b ͸⟦flag: unassigned U+0378⟧
+| 
+| [click](https://pаypal.com/login/extra/path)⟦flag: mixed Latin/Cyrillic in address⟧ ![](https://camo.githubusercontent.com/42c6520ad09d846fe405daa6a314b52a5521339bfce6ecc54fa3f55d4f8276b4/68747470733a2f2f6578616d706c652e636f6d2f7025443025423074682e706e67) [https://pаypal⟦flag: mixed Latin/Cyrillic⟧.com/x](https://pаypal.com/x)

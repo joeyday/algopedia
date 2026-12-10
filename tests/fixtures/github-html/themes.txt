@@ -1,0 +1,6 @@
+Removed: 3 × image for one color theme, 3 × link with no visible text
+Flagged: nothing
+
+| shown
+| 
+| ![](https://camo.githubusercontent.com/f04c13892107c8508c3d525bf14c84585f4a6aa2d4ffa47e8c3cf44b55e68b9a/68747470733a2f2f6578616d706c652e636f6d2f626f74682e706e67)
