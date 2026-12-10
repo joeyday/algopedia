@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { clientIp, hashIp, networkPrefix } from '../src/lib/server/ip'
-import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/server/markdown'
+import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/markdown'
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
 import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash, setNameProblem } from '../src/lib/set-names'
 import {

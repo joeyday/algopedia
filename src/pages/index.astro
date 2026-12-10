@@ -4,6 +4,7 @@
 // from a method page that doesn't exist yet).
 import Base from '../layouts/Base.astro'
 import MethodForm from '../components/MethodForm.astro'
+import SaveFields from '../components/SaveFields.astro'
 import { setPath } from '../lib/alg-url'
 import { cleanName } from '../lib/case-names'
 import { setLabel } from '../lib/set-names'
@@ -47,7 +48,10 @@ const record: MethodRecord = draft?.record ?? { name: cleanName(Astro.url.search
   {error !== undefined && <p class="error" role="alert">{error}</p>}
   {errorHtml !== undefined && <p class="error" role="alert" set:html={errorHtml}></p>}
   {creating ? (
-    <MethodForm intent="create" record={record} summary={draft?.summary ?? ''} baseRevisionId={0} setNames={names} cancelUrl="/" />
+    <>
+      <MethodForm intent="create" record={record} baseRevisionId={0} setNames={names} />
+      <SaveFields summary={draft?.summary ?? ''} cancelUrl="/" />
+    </>
   ) : (
     <>
       <p class="lede">{copy.intro}</p>

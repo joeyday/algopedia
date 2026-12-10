@@ -1,8 +1,8 @@
 // Community text: Markdown with no raw HTML, no images, and links only to
 // allowlisted sites, all marked rel="ugc nofollow".
 import MarkdownIt from 'markdown-it'
-import { at } from '../at'
-import allowlistText from '../../../config/link-allowlist.txt?raw'
+import { at } from './at'
+import allowlistText from '../../config/link-allowlist.txt?raw'
 
 const ALLOWED_HOSTS = allowlistText
   .split('\n').map((l) => l.replace(/#.*/, '').trim().toLowerCase()).filter(Boolean)

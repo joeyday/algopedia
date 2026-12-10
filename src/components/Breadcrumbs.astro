@@ -5,14 +5,16 @@ import { site } from '../copy'
 
 interface Props {
   items: ReadonlyArray<{ label: string, href?: string }>
+  /** In an edit preview: marks the current page's label to follow the name typed, with what it is without one. */
+  live?: { unnamed: string }
 }
 
-const { items } = Astro.props
+const { items, live } = Astro.props
 ---
 <nav class="crumbs" aria-label={site.breadcrumbs}>
   <ol>
     {items.map((item, i) => (
-      <li>{i > 0 && <span class="sep" aria-hidden="true">›</span>}{item.href !== undefined ? <a href={item.href}>{item.label}</a> : <span aria-current="page">{item.label}</span>}</li>
+      <li>{i > 0 && <span class="sep" aria-hidden="true">›</span>}{item.href !== undefined ? <a href={item.href}>{item.label}</a> : <span aria-current="page" data-preview={live !== undefined ? 'crumb' : undefined} data-unnamed={live?.unnamed}>{item.label}</span>}</li>
     ))}
   </ol>
 </nav>

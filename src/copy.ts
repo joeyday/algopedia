@@ -287,6 +287,12 @@ export const algPage = {
   restoredSummary: (id: number) => `Restored revision ${id}`
 }
 
+/** The live preview below the fields on edit pages. */
+export const preview = {
+  label: 'Preview (not saved yet)',
+  needsJavaScript: 'The preview needs JavaScript.'
+}
+
 /** Shown above the page when a save, add or restore is refused. */
 export const writeErrors = {
   editingOff: 'Editing is turned off for now. Please try again later.',

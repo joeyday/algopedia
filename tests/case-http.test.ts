@@ -609,4 +609,61 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       await saveZbll(inS, `ZBLL ${grouping ?? 'x'}`)
     }
   })
+
+  /** The text of every script a page loads, following what each imports. */
+  const scriptsOf = async (html: string): Promise<string> => {
+    const texts: string[] = [...html.matchAll(/<script\b[^>]*>(.*?)<\/script>/gs)].map((m) => m[1] ?? '')
+    const seen = new Set<string>()
+    const queue = [...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+\.js)"/g)].map((m) => m[1] ?? '')
+    texts.forEach((text) => queue.push(...imports(text, '/_astro/')))
+    for (const path of queue) {
+      if (seen.has(path)) continue
+      seen.add(path)
+      const text = await (await fetch(origin + path)).text()
+      texts.push(text)
+      queue.push(...imports(text, path))
+    }
+    return texts.join('\n')
+  }
+  const imports = (text: string, from: string): string[] =>
+    [...text.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+\.js)["']/g)].map((m) => new URL(m[1] ?? '', new URL(from, origin)).pathname)
+  /** What only the Markdown renderer's code has in it. */
+  const RENDERER = 'ugc nofollow'
+  /** A page's preview, from its frame to the fields that end the form. */
+  const previewOf = (html: string): string => /<section class="preview"[\s\S]*?<div class="save-fields"/.exec(html)?.[0] ?? ''
+  const prose = (html: string): string => /<div class="prose"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? ''
+
+  it('previews each kind of page between its fields and the summary, and only edit pages get the renderer', async () => {
+    await createAlgFor(SUNE)
+    const created = await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: 'OLL', body: '', summary: '' })
+    expect(created.status, created.html).toBe(303)
+    for (const path of [algPagePath(), '/set/OLL', `/set/OLL/${sune.caseId}`, '/method/CFOP']) {
+      const view = await get(path)
+      expect(view.status, path).toBe(200)
+      expect(view.html, path).not.toContain('class="preview"')
+      expect(await scriptsOf(view.html), path).not.toContain(RENDERER)
+
+      const edit = await get(`${path}?action=edit`)
+      expect(edit.status, path).toBe(200)
+      const preview = previewOf(edit.html)
+      expect(preview, path).toContain('The preview needs JavaScript.')
+      expect(edit.html.indexOf('name="body"'), path).toBeLessThan(edit.html.indexOf(preview))
+      expect(edit.html.indexOf('name="summary"'), path).toBeGreaterThan(edit.html.indexOf(preview))
+      expect(await scriptsOf(edit.html), path).toContain(RENDERER)
+    }
+  })
+
+  it('previews a refused draft, with the body just as the saved page shows it', async () => {
+    const path = `/set/OLL/${sune.caseId}`
+    const body = '## Notes\n\nA **bold** [video](https://youtu.be/x)'
+    const refused = await post(path, { intent: 'save', base_revision_id: '0', name: 'Fishy', aliases: 'Sunny', body, summary: 'x'.repeat(201) })
+    expect(refused.status).toBe(400)
+    const preview = previewOf(refused.html)
+    expect(preview).toContain('Fishy')
+    expect(preview).toContain('Sunny')
+    await saveCase(sune.caseId, 'Fishy', ['Sunny'], body)
+    const saved = prose((await get(path)).html)
+    expect(saved).toContain('<strong>bold</strong>')
+    expect(prose(preview)).toBe(saved)
+  })
 })

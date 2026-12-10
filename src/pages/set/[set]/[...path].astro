@@ -21,6 +21,10 @@ import Breadcrumbs from '../../../components/Breadcrumbs.astro'
 import GroupView from '../../../components/GroupView.astro'
 import Base from '../../../layouts/Base.astro'
 import CaseDiff from '../../../components/CaseDiff.astro'
+import Preview from '../../../components/Preview.astro'
+import PageHeading from '../../../components/PageHeading.astro'
+import Body from '../../../components/Body.astro'
+import SaveFields from '../../../components/SaveFields.astro'
 import { algPath, casePath, setPath } from '../../../lib/alg-url'
 import { sql } from '../../../lib/server/db'
 import { algsInSet } from '../../../lib/server/sets'
@@ -37,7 +41,7 @@ import { setLabel } from '../../../lib/set-names'
 import { at } from '../../../lib/at'
 import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, type CaseRecord } from '../../../lib/case-names'
 import { caseNameProblem, decodeSegment, parseCaseAliases, type CaseNameProblem } from '../../../lib/case-urls'
-import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
+import { disallowedLinks, renderMarkdown } from '../../../lib/markdown'
 import { editingDisabled, editorHashes, isProtectedCase, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
 import { algPage, casePage as copy, changeKinds, site, writeErrors } from '../../../copy'
@@ -192,6 +196,9 @@ const pageName = current.name ? copy.namedTitle(setName, current.name) : copy.ti
 const title = site.pageTitle(!card ? copy.notFound : editView ? copy.titleEditing(pageName) : action === 'history' ? copy.titleHistory(pageName) : pageName)
 const tab = (query = '') => canonicalPath(caseId, query)
 const postUrl = casePath(set.id, caseId) // the id URL, which doesn't change when the case is renamed
+// What the page shows when read, which an edit page shows as its preview, with a failed save's draft.
+const content: CaseRecord = editView ? draft?.record ?? current : current
+const idLine = { label: copy.idLine(setName), id: caseId }
 const crumbs = [
   { label: setName, href: setPath(set.id) },
   ...card
@@ -207,13 +214,7 @@ const crumbs = [
     <p>{copy.notFoundBody(setName)}</p>
     ) : (
       <>
-        {shown.name ? (
-          <>
-            <h1>{shown.name}</h1>
-            <p class="id-line">{copy.idLine(setName)} <code>{caseId}</code></p>
-          </>
-        ) : <h1>{setName} case <code>{caseId}</code></h1>}
-        {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}
+        <PageHeading name={shown.name} idLine={idLine} aliases={shown.aliases} aliasesLabel={copy.aliasesLabel}>{setName} case <code>{caseId}</code></PageHeading>
         <nav class="tabs" aria-label="Page">
           <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.case}</a>
           {canEdit && <a href={tab('action=edit')} aria-current={editView ? 'page' : undefined}>{copy.tabs.edit}</a>}
@@ -222,23 +223,7 @@ const crumbs = [
         {error && <p class="error" role="alert">{error}</p>}
         {errorHtml && <p class="error" role="alert" set:html={errorHtml}></p>}
 
-        {editView ? (
-          <form method="post" action={postUrl} class="editor">
-            <input type="hidden" name="intent" value="save" />
-            <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
-            <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(setName)}</span></label>
-            <input id="name" name="name" maxlength={NAME_LIMITS.nameMaxChars} value={(draft?.record ?? current).name ?? ''} autocomplete="off" />
-            <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
-            <textarea id="aliases" name="aliases" rows="3">{(draft?.record ?? current).aliases.join('\n')}</textarea>
-            <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
-            <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{(draft?.record ?? current).body}</textarea>
-            <label for="summary">{algPage.summaryLabel} <span class="hint">{algPage.summaryHint}</span></label>
-            <input id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={draft?.summary ?? ''} autocomplete="off" />
-            <p class="hint" set:html={algPage.licenseNotice}></p>
-            <div class="buttons"><button type="submit">{algPage.save}</button><a href={tab()}>{algPage.cancel}</a></div>
-            {draft && conflict && (<><h2>{algPage.currentVersionHeading}</h2><CaseDiff before={current} after={draft.record} /></>)}
-          </form>
-        ) : action === 'history' ? (
+        {!editView && action === 'history' ? (
           <section>
             <h2 class="visually-hidden">{algPage.historyHeading}</h2>
             {rows.length === 0 ? <p class="hint">{copy.emptyBody}</p> : (
@@ -262,7 +247,7 @@ const crumbs = [
               </ol>
             )}
           </section>
-        ) : rev ? (
+        ) : !editView && rev ? (
           <section>
             <p class="hint">
               {algPage.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
@@ -272,36 +257,59 @@ const crumbs = [
               rev.body.trim() ? <div class="prose" set:html={renderMarkdown(rev.body)}></div> : <p class="hint">{copy.emptyBody}</p>
             )}
           </section>
-        ) : action === 'diff' || action === 'oldid' ? (
+        ) : !editView && (action === 'diff' || action === 'oldid') ? (
           <p class="error">{writeErrors.revisionMissing}</p>
         ) : (
           <>
-            <div class="case-head">
-              <div class="diagram big" set:html={card.diagram}></div>
-              <div>
-                {card.probability && <p>{copy.probability(card.probability)}</p>}
-                <p class="hint">{copy.diagramNote}</p>
-              </div>
-            </div>
-            <h2>{copy.aboutHeading}</h2>
-            {current.body.trim() ? <div class="prose" set:html={renderMarkdown(current.body)}></div> : (
-              <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</p>
+            {editView && (
+              <form method="post" action={postUrl} id="editor" class="editor">
+                <input type="hidden" name="intent" value="save" />
+                <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
+                <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(setName)}</span></label>
+                <input id="name" name="name" maxlength={NAME_LIMITS.nameMaxChars} value={(draft?.record ?? current).name ?? ''} autocomplete="off" />
+                <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
+                <textarea id="aliases" name="aliases" rows="3">{(draft?.record ?? current).aliases.join('\n')}</textarea>
+                <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
+                <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{(draft?.record ?? current).body}</textarea>
+              </form>
             )}
-            {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
-            <h2>{copy.algsHeading}</h2>
-            {algs.length === 0 ? <p class="hint">{copy.noAlgs}</p> : (
-              <>
-                <p class="hint">{copy.algsNote}</p>
-                <ul class="alg-list">
-                  {algs.map((a) => (
-                    <li>
-                      <div class="diagram small" set:html={a.membership.diagram}></div>
-                      <a href={algPath(a.canonical)}><code>{a.canonical}</code></a>
-                      <span class="hint">{a.stm} STM</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
+            <Preview active={editView} kind="case">
+              {editView && (
+                <>
+                  <Breadcrumbs items={crumbs} live={{ unnamed: copy.title(setName, caseId) }} />
+                  <PageHeading level="h2" live name={content.name} idLine={idLine} aliases={content.aliases} aliasesLabel={copy.aliasesLabel}>{setName} case <code>{caseId}</code></PageHeading>
+                </>
+              )}
+              <div class="case-head">
+                <div class="diagram big" set:html={card.diagram}></div>
+                <div>
+                  {card.probability && <p>{copy.probability(card.probability)}</p>}
+                  <p class="hint">{copy.diagramNote}</p>
+                </div>
+              </div>
+              <h2>{copy.aboutHeading}</h2>
+              <Body body={content.body} live={editView}>{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</Body>
+              {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
+              <h2>{copy.algsHeading}</h2>
+              {algs.length === 0 ? <p class="hint">{copy.noAlgs}</p> : (
+                <>
+                  <p class="hint">{copy.algsNote}</p>
+                  <ul class="alg-list">
+                    {algs.map((a) => (
+                      <li>
+                        <div class="diagram small" set:html={a.membership.diagram}></div>
+                        <a href={algPath(a.canonical)}><code>{a.canonical}</code></a>
+                        <span class="hint">{a.stm} STM</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </Preview>
+            {editView && (
+              <SaveFields summary={draft?.summary ?? ''} cancelUrl={tab()}>
+                {draft && conflict && (<><h2>{algPage.currentVersionHeading}</h2><CaseDiff before={current} after={draft.record} /></>)}
+              </SaveFields>
             )}
           </>
         )}
@@ -311,17 +319,12 @@ const crumbs = [
 )}
 
 <style>
-  h1 { overflow-wrap: anywhere; }
-  h1 code { font-weight: 600; }
-  .id-line { margin: -4px 0 8px; color: var(--muted); }
-  .aliases { margin: 0 0 12px; overflow-wrap: anywhere; }
   h2 { font: 600 20px var(--serif); margin: 32px 0 8px; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }
   .tabs a { padding: 6px 12px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
   .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
   .editor label { display: block; font-weight: 600; margin: 16px 0 6px; }
   .editor textarea, .editor input { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
-  .buttons { display: flex; align-items: center; gap: 16px; }
   .history { list-style: none; padding: 0; margin: 0; }
   .history li { padding: 8px 0; border-bottom: 1px solid var(--border); }
   .history .size { font-variant-numeric: tabular-nums; color: var(--muted); }

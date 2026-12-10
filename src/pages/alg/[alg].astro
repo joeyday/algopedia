@@ -3,6 +3,9 @@
 // ?oldid=N (an old version) and ?diff=N (what revision N changed).
 import Base from '../../layouts/Base.astro'
 import Diff from '../../components/Diff.astro'
+import Preview from '../../components/Preview.astro'
+import Body from '../../components/Body.astro'
+import SaveFields from '../../components/SaveFields.astro'
 import { analyze, type Analysis } from '../../lib/analyzer'
 import { algPath, algSlug, slugToInput } from '../../lib/alg-url'
 import { analysisHtml } from '../../lib/ui/analysis-html'
@@ -15,7 +18,7 @@ import {
 } from '../../lib/server/algs'
 import { caseNaming } from '../../lib/server/case-pages'
 import { setNames } from '../../lib/server/set-pages'
-import { disallowedLinks, renderMarkdown } from '../../lib/server/markdown'
+import { disallowedLinks, renderMarkdown } from '../../lib/markdown'
 import { editingDisabled, editorHashes, isProtected, LIMITS, writeRefusal } from '../../lib/server/policy'
 
 const slug = Astro.params.alg ?? ''
@@ -138,19 +141,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
             )}
           </div>
         </section>
-      ) : editView ? (
-        <form method="post" class="editor">
-          <input type="hidden" name="intent" value="save" />
-          <input type="hidden" name="base_revision_id" value={draft?.base ?? latest!.id} />
-          <label for="body">{copy.bodyLabel} <span class="hint">{copy.bodyHint}</span></label>
-          <textarea id="body" name="body" rows="16" maxlength={LIMITS.bodyMaxChars}>{draft?.body ?? latest!.body}</textarea>
-          <label for="summary">{copy.summaryLabel} <span class="hint">{copy.summaryHint}</span></label>
-          <input id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={draft?.summary ?? ''} autocomplete="off" />
-          <p class="hint" set:html={copy.licenseNotice}></p>
-          <div class="buttons"><button type="submit">{copy.save}</button><a href={algPath(canonical)}>{copy.cancel}</a></div>
-          {!protectedPage && draft && conflict && (<><h2>{copy.currentVersionHeading}</h2><Diff before={latest!.body} after={draft.body} /></>)}
-        </form>
-      ) : action === 'history' ? (
+      ) : !editView && action === 'history' ? (
         <section>
           <h2 class="visually-hidden">{copy.historyHeading}</h2>
           <ol class="history">
@@ -172,7 +163,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
             ))}
           </ol>
         </section>
-      ) : rev ? (
+      ) : !editView && rev ? (
         <section>
           <p class="hint">
             {copy.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
@@ -180,17 +171,33 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
           </p>
           {action === 'diff' ? <Diff before={prev?.body ?? ''} after={rev.body} /> : <div class="prose" set:html={renderMarkdown(rev.body)}></div>}
         </section>
-      ) : action === 'diff' || action === 'oldid' ? (
+      ) : !editView && (action === 'diff' || action === 'oldid') ? (
         <p class="error">{writeErrors.revisionMissing}</p>
       ) : (
-        <section>
-          <div class="analysis" set:html={analysisHtml({ ok: true, analysis: shownAnalysis! }, { showCanonical: false, caseName, caseUrlName, setName })}></div>
-          <h2>{copy.aboutHeading}</h2>
-          {latest?.body.trim() ? <div class="prose" set:html={renderMarkdown(latest.body)}></div> : (
-            <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(algPath(canonical, 'action=edit'))} /></>}</p>
+        <>
+          {editView && (
+            <form method="post" id="editor" class="editor">
+              <input type="hidden" name="intent" value="save" />
+              <input type="hidden" name="base_revision_id" value={draft?.base ?? latest!.id} />
+              <label for="body">{copy.bodyLabel} <span class="hint">{copy.bodyHint}</span></label>
+              <textarea id="body" name="body" rows="16" maxlength={LIMITS.bodyMaxChars}>{draft?.body ?? latest!.body}</textarea>
+            </form>
           )}
-          {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
-        </section>
+          <Preview active={editView} kind="alg">
+            {editView && <h2 class="alg-title"><code>{analysis.moves}{analysis.closingRotation && <span class="closing"> [{analysis.closingRotation}]</span>}</code></h2>}
+            <section>
+              <div class="analysis" set:html={analysisHtml({ ok: true, analysis: shownAnalysis! }, { showCanonical: false, caseName, caseUrlName, setName })}></div>
+              <h2>{copy.aboutHeading}</h2>
+              <Body body={draft?.body ?? latest?.body ?? ''} live={editView}>{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(algPath(canonical, 'action=edit'))} /></>}</Body>
+              {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
+            </section>
+          </Preview>
+          {editView && (
+            <SaveFields summary={draft?.summary ?? ''} cancelUrl={algPath(canonical)}>
+              {!protectedPage && draft && conflict && (<><h2>{copy.currentVersionHeading}</h2><Diff before={latest!.body} after={draft.body} /></>)}
+            </SaveFields>
+          )}
+        </>
       )}
     </>
   )}
@@ -205,8 +212,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
   .missing { margin-top: 24px; padding: 16px; border: 1px dashed var(--border); border-radius: 10px; }
   .missing p { margin-top: 0; }
   .editor label { display: block; font-weight: 600; margin: 16px 0 6px; }
-  .editor textarea, .editor input { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
-  .buttons { display: flex; align-items: center; gap: 16px; }
+  .editor textarea { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
   .history { list-style: none; padding: 0; margin: 0; }
   .history li { padding: 8px 0; border-bottom: 1px solid var(--border); }
   .history .size { font-variant-numeric: tabular-nums; color: var(--muted); }
