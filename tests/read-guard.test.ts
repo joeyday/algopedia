@@ -336,6 +336,14 @@ console.log(JSON.stringify({ thread }))
   ]
 
   const open = [
+    // Automated threads keep their GitHub access.
+    'git push -u origin HEAD',
+    'git push --force-with-lease',
+    'git fetch origin',
+    'gh pr create --title t --body-file f',
+    'gh pr edit 1 --add-label x',
+    'gh issue edit 1 --remove-label in-progress',
+    'gh pr comment 1 --body-file f',
     'env FOO=1 npm test',
     'FOO=1 env BAR=2 node x.js',
     'set -euo pipefail',
