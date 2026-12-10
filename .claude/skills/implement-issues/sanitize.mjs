@@ -37,13 +37,13 @@ const lineBreaks = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/
 
 // Elements whose contents GitHub doesn't show.
 const hiddenElements = new Set(['applet', 'audio', 'canvas', 'embed', 'frameset', 'head', 'iframe', 'math',
-  'noembed', 'noframes', 'noscript', 'object', 'option', 'plaintext', 'script', 'select', 'style', 'svg',
+  'noembed', 'noframes', 'noscript', 'object', 'option', 'plaintext', 'rp', 'script', 'select', 'style', 'svg',
   'template', 'textarea', 'title', 'video', 'xmp'])
 // The tags GitHub renders. Others are dropped, keeping what's inside them.
 const shownElements = new Set(['a', 'abbr', 'b', 'bdo', 'blockquote', 'br', 'caption', 'cite', 'code', 'dd',
   'del', 'details', 'dfn', 'div', 'dl', 'dt', 'em', 'figcaption', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'picture', 'pre', 'q', 'rp', 'rt', 'ruby', 's',
-  'samp', 'small', 'source', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td',
+  'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'picture', 'pre', 'q', 'rt', 'ruby', 's',
+  'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td',
   'tfoot', 'th', 'thead', 'time', 'tr', 'tt', 'ul', 'var', 'wbr'])
 const shownAttributes = new Set(['alt', 'href', 'open', 'src'])
 const rawTextModes = {
@@ -79,18 +79,22 @@ function strip (text) {
   return result + drop(normal.slice(end))
 }
 
-// What's suspicious in already-stripped text. `mark` adds the inline markers.
-function flag (text, mark = true) {
-  const marked = text.replace(word, found => {
-    const scripts = confusableScripts.filter(([, pattern]) => pattern.test(found)).map(([name]) => name)
-    if (scripts.length < 2) return found
-    count(flagged, 'mixed-script word')
-    return mark ? `${found}⟦flag: mixed ${scripts.join('/')}⟧` : found
-  })
-  return marked.replace(unusual, char => {
+// What's suspicious in already-stripped text, marked inline. For text that
+// can't hold a marker, such as an address, pass `found` to collect them.
+function flag (text, found) {
+  const mark = (value, reason) => {
+    count(flagged, reason.count)
+    if (found === undefined) return `${value}⟦flag: ${reason.note}⟧`
+    found.push(reason.note)
+    return value
+  }
+  return text.replace(word, value => {
+    const scripts = confusableScripts.filter(([, pattern]) => pattern.test(value)).map(([name]) => name)
+    if (scripts.length < 2) return value
+    return mark(value, { count: 'mixed-script word', note: `mixed ${scripts.join('/')}` })
+  }).replace(unusual, char => {
     const kind = /\p{Co}/u.test(char) ? 'private-use' : 'unassigned'
-    count(flagged, `${kind} code point`)
-    return mark ? `${char}⟦flag: ${kind} ${codePoint(char)}⟧` : char
+    return mark(char, { count: `${kind} code point`, note: `${kind} ${codePoint(char)}` })
   })
 }
 
@@ -98,11 +102,16 @@ const clean = text => flag(strip(text))
 
 function stripComments (text) {
   let result = text
-  for (let start = result.indexOf('<!--'); start !== -1; start = result.indexOf('<!--', start)) {
-    const end = result.indexOf('-->', start + 4)
-    if (end === -1) break
+  let start = result.indexOf('<!--')
+  while (start !== -1) {
+    // HTML closes a comment with `-->` or `--!>`.
+    const ends = ['-->', '--!>'].map(closer => ({ at: result.indexOf(closer, start + 4), closer }))
+      .filter(({ at }) => at !== -1).sort((a, b) => a.at - b.at)
+    if (ends.length === 0) break
     count(removed, 'HTML comment')
-    result = result.slice(0, start) + result.slice(end + 3)
+    result = result.slice(0, start) + result.slice(ends[0].at + ends[0].closer.length)
+    // What's on either side can join into a new opener.
+    start = result.indexOf('<!--', Math.max(0, start - 3))
   }
   return result
 }
@@ -110,10 +119,21 @@ function stripComments (text) {
 const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 const escapeAttribute = text => escapeText(text).replaceAll('"', '&quot;')
 
-// Rewrite one raw HTML node of the tree. `hidden` is the stack of unrendered
-// elements still open, which can span several nodes and the text between them.
-function cleanHtml (source, hidden) {
+// The tokenizer states between tokens. In any other, a comment, tag or
+// attribute is still open, and GitHub hides what follows as part of it.
+const betweenTokens = new Set([TokenizerMode.DATA, TokenizerMode.RCDATA, TokenizerMode.RAWTEXT,
+  TokenizerMode.SCRIPT_DATA, TokenizerMode.PLAINTEXT])
+
+// Rewrites the raw HTML nodes of one document, in order. GitHub parses the
+// rendered page as one HTML stream, so one tokenizer sees them all: what is
+// left open in one node, by an element or half a token, carries to the next.
+function htmlRewriter () {
   let out = ''
+  const hidden = []
+  const closeImplied = tagName => {
+    // `<rp>` needs no end tag: the next ruby part closes it.
+    if (['rp', 'rt', 'ruby'].includes(tagName) && hidden.at(-1) === 'rp') hidden.pop()
+  }
   const text = chars => { if (hidden.length === 0) out += escapeText(clean(chars)) }
   const tokenizer = new Tokenizer({}, {
     onCharacter: ({ chars }) => text(chars),
@@ -123,6 +143,7 @@ function cleanHtml (source, hidden) {
     onDoctype: () => count(removed, 'HTML declaration'),
     onEof: () => {},
     onStartTag: ({ tagName, attrs, selfClosing }) => {
+      closeImplied(tagName)
       if (hiddenElements.has(tagName)) {
         count(removed, 'unrendered HTML element')
         const empty = tagName === 'embed' || (selfClosing && (tagName === 'svg' || tagName === 'math'))
@@ -139,13 +160,27 @@ function cleanHtml (source, hidden) {
       }
     },
     onEndTag: ({ tagName }) => {
+      closeImplied(tagName)
       const open = hidden.lastIndexOf(tagName)
       if (open !== -1) hidden.splice(open)
       else if (hidden.length === 0 && shownElements.has(tagName)) out += `</${tagName}>`
     }
   })
-  tokenizer.write(source, true)
-  return out
+  const midToken = () => !betweenTokens.has(tokenizer.state)
+  return {
+    hiding: () => hidden.length > 0 || midToken(),
+    rewrite (source) {
+      out = ''
+      tokenizer.write(`${source}\n`, false)
+      // Text is held back until the next token: let it out with its own node.
+      tokenizer._emitCurrentCharacterToken(null)
+      return out.trimEnd()
+    },
+    finish () {
+      if (hidden.length > 0) count(removed, 'unclosed unrendered element (everything after it)', hidden.length)
+      if (midToken()) count(removed, 'unclosed HTML comment or tag (everything after it)')
+    }
+  }
 }
 
 function visit (node, callback) {
@@ -156,56 +191,121 @@ function visit (node, callback) {
 const parser = unified().use(remarkParse).use(remarkGfm)
 const writer = unified().use(remarkStringify, { bullet: '-', rule: '-' }).use(remarkGfm)
 
+const isDefinition = node => node.type === 'definition' || node.type === 'footnoteDefinition'
+const linkTypes = new Set(['definition', 'imageReference', 'linkReference'])
+const definitionKey = node => `${linkTypes.has(node.type) ? 'link' : 'footnote'}:${node.identifier}`
+
+// Clean the children of `parent`, dropping whatever the open HTML hides.
+// Definitions stay for now, since Markdown reads them even there. Footnote
+// definitions are set aside: GitHub renders them at the end of the page.
+function walk (parent, html, footnotes) {
+  const kept = []
+  for (const node of parent.children) {
+    if (node.type === 'html') {
+      node.value = html.rewrite(node.value)
+      if (node.value.trim() !== '') kept.push(node)
+      continue
+    }
+    if (node.type === 'footnoteDefinition') {
+      footnotes.push(node)
+      kept.push(node)
+      continue
+    }
+    const hiding = html.hiding()
+    if (!hiding || node.type === 'definition') cleanNode(node)
+    if (node.children !== undefined && node.children.length > 0) {
+      walk(node, html, footnotes)
+      if (node.children.length === 0 && (hiding || node.type === 'paragraph')) continue
+      // Hidden, but kept for the HTML inside it: its own fields still show.
+      if (hiding && node.type !== 'definition') cleanNode(node)
+    } else if (hiding && node.type !== 'definition') {
+      continue
+    }
+    kept.push(node)
+  }
+  parent.children = kept
+}
+
+// The definitions something shown refers to, following footnotes into each
+// other only once each is reached.
+function reachable (tree) {
+  const footnotes = new Map()
+  visit(tree, node => {
+    if (node.type === 'footnoteDefinition' && !footnotes.has(node.identifier)) footnotes.set(node.identifier, node)
+  })
+  const reached = new Set()
+  const look = node => {
+    if (['linkReference', 'imageReference', 'footnoteReference'].includes(node.type)) {
+      const key = definitionKey(node)
+      const seen = reached.has(key)
+      reached.add(key)
+      const footnote = node.type === 'footnoteReference' ? footnotes.get(node.identifier) : undefined
+      if (!seen && footnote !== undefined) footnote.children.forEach(look)
+    }
+    for (const child of node.children ?? []) {
+      if (!isDefinition(child)) look(child)
+    }
+  }
+  look(tree)
+  return reached
+}
+
+function prune (parent, reached, defined) {
+  if (parent.children === undefined) return
+  parent.children = parent.children.filter(node => {
+    if (!isDefinition(node)) return true
+    const key = definitionKey(node)
+    if (reached.has(key) && !defined.has(key)) {
+      defined.add(key)
+      return true
+    }
+    count(removed, 'unused reference definition')
+    return false
+  })
+  for (const node of parent.children) prune(node, reached, defined)
+}
+
+// Flag what can't hold a marker: addresses, reference labels and the language
+// of a code fence. The marker goes after the node.
+function annotate (parent) {
+  if (parent.children === undefined) return
+  const result = []
+  const inline = ['paragraph', 'heading', 'emphasis', 'strong', 'delete', 'link', 'linkReference', 'tableCell']
+  for (const node of parent.children) {
+    annotate(node)
+    result.push(node)
+    const notes = []
+    const check = (value, where) => {
+      const found = []
+      flag(value, found)
+      notes.push(...found.map(note => `⟦flag: ${note} in ${where}⟧`))
+    }
+    // An autolink shows its address, which is flagged there.
+    if (typeof node.url === 'string' && node.data?.autolink !== true) check(node.url, 'address')
+    if (typeof node.label === 'string' && node.type !== 'footnoteDefinition') check(node.label, 'reference label')
+    if (node.type === 'code' && typeof node.lang === 'string') check(node.lang, 'code fence language')
+    if (notes.length === 0) continue
+    const text = { type: 'text', value: notes.join('') }
+    result.push(inline.includes(parent.type) ? text : { type: 'paragraph', children: [text] })
+  }
+  parent.children = result
+}
+
 function sanitizeMarkdown (markdown) {
   const tree = parser.parse(String(markdown ?? ''))
-  const used = new Set()
-  visit(tree, node => {
-    if (['linkReference', 'imageReference', 'footnoteReference'].includes(node.type)) {
-      used.add(`${node.type === 'footnoteReference' ? 'footnote' : 'link'}:${node.identifier}`)
-    }
-  })
-
-  const defined = new Set()
-  const hidden = []
-  const walk = parent => {
-    const kept = []
-    for (const node of parent.children) {
-      if (node.type === 'html') {
-        node.value = cleanHtml(node.value, hidden)
-        if (node.value.trim() !== '') kept.push(node)
-        continue
-      }
-      if (node.type === 'definition' || node.type === 'footnoteDefinition') {
-        const key = `${node.type === 'definition' ? 'link' : 'footnote'}:${node.identifier}`
-        if (!used.has(key) || defined.has(key)) {
-          count(removed, 'unused reference definition')
-          continue
-        }
-        defined.add(key)
-      }
-      if (hidden.length > 0) {
-        // Only look for the closing tag.
-        if (node.children !== undefined) {
-          walk(node)
-          if (node.children.length > 0) kept.push(node)
-        }
-        continue
-      }
-      cleanNode(node)
-      const had = node.children?.length ?? 0
-      if (had > 0) walk(node)
-      if (node.type === 'paragraph' && node.children.length === 0) continue
-      kept.push(node)
-      // Flags on a link's address go after it, since the address can't hold them.
-      if (node.type === 'link' || node.type === 'image') {
-        const marker = flag(`${node.url}`).slice(node.url.length)
-        if (marker !== '') kept.push({ type: 'text', value: marker })
-      }
-    }
-    parent.children = kept
+  const html = htmlRewriter()
+  const footnotes = []
+  walk(tree, html, footnotes)
+  html.finish()
+  // A footnote found inside another is added to the list as the first is walked.
+  for (const footnote of footnotes) {
+    const own = htmlRewriter()
+    cleanNode(footnote)
+    walk(footnote, own, footnotes)
+    own.finish()
   }
-  walk(tree)
-  if (hidden.length > 0) count(removed, 'unclosed unrendered element (everything after it)', hidden.length)
+  prune(tree, reachable(tree), new Set())
+  annotate(tree)
   return writer.stringify(tree).trimEnd()
 }
 
@@ -213,6 +313,12 @@ function cleanNode (node) {
   if (typeof node.title === 'string') {
     count(removed, 'link or image title')
     node.title = null
+  }
+  if (node.type === 'link' && node.children.length === 1 && node.children[0].type === 'text') {
+    const shown = node.children[0].value
+    if ([shown, `mailto:${shown}`, `http://${shown}`].includes(node.url)) {
+      node.data = { autolink: true }
+    }
   }
   if (node.type === 'text') node.value = clean(node.value)
   if (node.type === 'code' || node.type === 'inlineCode') node.value = flag(stripComments(strip(node.value)))

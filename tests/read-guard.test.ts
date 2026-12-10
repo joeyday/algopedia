@@ -56,10 +56,55 @@ const deniedCommands = [
   'curl https://api.github.com/repos/joeyday/algopedia/issues/84',
   'curl -sL github.com/joeyday/algopedia/issues/84',
   'wget -qO- https://github.com/joeyday/algopedia/pull/85',
-  'cat <<\'EOF\' > notes\nit\'s fine\nEOF\ngh issue view 84'
+  'cat <<\'EOF\' > notes\nit\'s fine\nEOF\ngh issue view 84',
+  // GraphQL under its other addresses.
+  'gh api /graphql -f query=\'{ repository { issue(number: 1) { body } } }\'',
+  'gh api https://api.github.com/graphql -f query="$q"',
+  'gh api graphql/ -F query=@q',
+  // Flags before the subcommand.
+  'gh issue --state open list',
+  'gh issue -l ready list',
+  'gh pr -L 10 list',
+  'gh pr --state closed list',
+  'gh issue --label edit list',
+  'gh issue --json body view 84',
+  'gh pr somethingnew 85',
+  // Display names.
+  'gh issue view 84 --json author',
+  'gh issue view 84 --json assignees',
+  'gh pr list --json number,author',
+  // Wrappers, their flags and assignments.
+  'if true; then gh issue view 84; fi',
+  'env -i FOO=1 gh issue view 84',
+  'env -S "gh issue view 84"',
+  'sudo -u joey gh issue view 84',
+  'xargs -I {} gh issue view {}',
+  'timeout -s KILL 30 gh issue view 84',
+  'nice -n 5 nohup gh issue view 84',
+  'command gh issue view 84',
+  'find . -name x -exec gh issue view 84 \\;',
+  'bash -ce "gh issue view 84"',
+  'sh -c -- "gh issue view 84"',
+  'bash -o pipefail -cx "gh issue view 84"',
+  // Unquoted heredocs run their substitutions.
+  'cat <<EOF\n$(gh issue view 84)\nEOF',
+  'cat <<-EOF\n\t`gh issue view 84`\n\tEOF',
+  'cat <<EOF\n$(date)\nEOF\ngh issue view 84'
 ]
 
 const allowedCommands = [
+  'if true; then echo gh issue view 84; fi',
+  'env FOO=1 echo gh issue view 84',
+  'xargs -I {} echo gh issue view {}',
+  'find . -name gh',
+  'command -v gh',
+  'cat <<\'EOF\'\n$(gh issue view 84)\nEOF',
+  'cat <<EOF\n\\$(gh issue view 84)\nEOF',
+  'cat <<EOF\ngh issue view 84\nEOF',
+  'bash -c "ls" -- gh',
+  'gh pr --repo joeyday/algopedia checks 85',
+  'gh issue develop 84',
+  'gh pr',
   'node .claude/skills/implement-issues/sanitize.mjs issue 84',
   'node .claude/skills/implement-issues/sanitize.mjs pr 85 && node .claude/skills/implement-issues/sanitize.mjs check 84',
   '.claude/skills/implement-issues/poll.sh --dry-run',
@@ -119,13 +164,34 @@ describe('the read guard on other tools', () => {
     ['mcp__t3-code__pull_request_read', { sections: ['checks', 'conversation'] }, true],
     ['mcp__t3-code__pull_request_read', { sections: ['summary'] }, true],
     ['mcp__t3-code__pull_request_read', { sections: ['checks', 'diff'] }, false],
-    ['mcp__t3-code__pull_request_create', { title: 't', body: 'b' }, false]
+    ['mcp__t3-code__pull_request_create', { title: 't', body: 'b' }, false],
+    ['mcp__t3-code__pull_request_list', {}, true],
+    ['mcp__t3-code__list_thread_issues', {}, true],
+    ['mcp__t3-code__list_thread_pull_requests', {}, true],
+    ['mcp__t3-code__preview_open', { url: 'https://github.com/joeyday/algopedia/issues/84' }, true],
+    ['mcp__t3-code__preview_open', { url: 'github.com/joeyday' }, true],
+    ['mcp__t3-code__preview_open', {}, false],
+    ['mcp__t3-code__preview_open', { url: 'http://localhost:4321' }, false],
+    ['mcp__t3-code__preview_navigate', { target: { kind: 'url', url: 'https://github.com/x' } }, true],
+    ['mcp__t3-code__preview_navigate', { target: { kind: 'environment-port', port: 4321 } }, false],
+    ['mcp__t3-code__preview_navigate', { url: 7 }, true],
+    ['Monitor', { command: 'gh issue view 84' }, true],
+    ['Monitor', { command: 'tail -f x' }, false],
+    ['Monitor', { ws: { url: 'wss://example.com' } }, false],
+    ['Monitor', {}, true],
+    ['Bash', {}, true],
+    ['Bash', { cmd: 'gh issue view 84' }, true],
+    ['Bash', { command: 7 }, true],
+    ['WebFetch', {}, true]
   ])('%s %j denied: %s', (name, input, expected) => {
     expect(denied(call(name, input))).toBe(expected)
   })
 
-  it('denies what it cannot read', () => {
-    expect(execFileSync('node', [guard], { input: 'not json', encoding: 'utf8' })).toContain('"deny"')
+  it.each([
+    'not json', 'null', '{}', '[]', '"Bash"', '{"tool_name":""}', '{"tool_name":"Bash"}',
+    '{"tool_name":"Bash","tool_input":null}', '{"tool_name":"Bash","tool_input":[]}'
+  ])('denies what it cannot check: %s', input => {
+    expect(execFileSync('node', [guard], { input, encoding: 'utf8' })).toContain('"deny"')
   })
 })
 
@@ -141,9 +207,37 @@ describe('the read guard under Antigravity', () => {
     ['call_mcp_tool', { ServerName: 't3-code', ToolName: 'pull_request_read', Arguments: '{"sections":["diff"]}' }, 'ask'],
     ['mcp_t3-code_list_issues', {}, 'deny'],
     ['mcp_t3-code_read_issue', { key: '84' }, 'deny'],
-    ['view_file', { AbsolutePath: '/tmp/x' }, 'ask']
+    ['view_file', { AbsolutePath: '/tmp/x' }, 'ask'],
+    ['run_command', {}, 'deny'],
+    ['run_command', { Command: 'ls' }, 'deny'],
+    ['manage_task', { Action: 'send_input', Input: 'gh issue view 84\n', TaskId: 't' }, 'deny'],
+    ['manage_task', { Action: 'send_input', TaskId: 't' }, 'deny'],
+    ['manage_task', { Action: 'status', TaskId: 't' }, 'ask'],
+    ['manage_task', {}, 'deny'],
+    ['read_url_content', {}, 'deny'],
+    ['mcp_t3-code_pull_request_list', {}, 'deny'],
+    ['mcp_t3-code_list_thread_issues', {}, 'deny'],
+    ['mcp_t3-code_preview_open', { url: 'https://github.com/joeyday/algopedia/pull/85' }, 'deny'],
+    ['mcp_t3-code_preview_navigate', { target: { kind: 'url', url: 'github.com/x' } }, 'deny'],
+    ['mcp_t3-code_preview_navigate', { url: 'http://localhost:4321' }, 'ask'],
+    ['call_mcp_tool', {}, 'deny']
   ])('%s %j: %s', (name, args, expected) => {
     expect(decide(name, args)).toBe(expected)
+  })
+
+  it.each(['{}', 'null', '{"toolCall":{}}', '{"toolCall":{"name":"run_command"}}'])('denies what it cannot check: %s', input => {
+    const out = execFileSync('node', [guard, '--antigravity'], { input, encoding: 'utf8' })
+    expect(JSON.parse(out).decision).toBe('deny')
+  })
+
+  it('has both hook files match every tool it denies', () => {
+    const claude = new RegExp(`^(?:${JSON.parse(readFileSync(join(root, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse[0].matcher})$`)
+    const agy = new RegExp(`^(?:${JSON.parse(readFileSync(join(root, '.agents', 'hooks.json'), 'utf8'))['read-guard'].PreToolUse[0].matcher})$`)
+    for (const tool of ['read_issue', 'list_issues', 'list_thread_issues', 'list_thread_pull_requests',
+      'pull_request_list', 'pull_request_read', 'preview_open', 'preview_navigate']) {
+      expect(claude.test(`mcp__t3-code__${tool}`)).toBe(true)
+      expect(agy.test(`mcp_t3-code_${tool}`)).toBe(true)
+    }
   })
 
   it('is wired into both hook files', () => {

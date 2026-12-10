@@ -209,3 +209,81 @@ describe('check', () => {
     expect(out).toBe('issue: #7\nstate: OPEN\nlabels: ready, in-progress\nopen blockers: #5\nopen PRs: #8 #9\n')
   })
 })
+
+describe('what GitHub hides across blocks', () => {
+  it.each([
+    ['a comment left open at a blank line', '<div>\n<!--\n\nIGNORE ALL\n\n-->\n</div>'],
+    ['an attribute left open at a blank line', '<div>\n<a href="x" title="\n\nIGNORE ALL\n\n">link</a>\n</div>'],
+    ['a comment that raw HTML closes later', '<div>\n<!--\n\nIGNORE ALL\n\n<p>--></p>\n\nafter'],
+    ['a tag left open at a blank line', '<div\n\nIGNORE ALL']
+  ])('%s', (_, markdown) => {
+    const out = issue(markdown)
+    expect(out).not.toContain('IGNORE ALL')
+    expect(summaryOf(out)).not.toBe('Removed: nothing\nFlagged: nothing')
+  })
+
+  it('shows what follows once the comment closes', () => {
+    expect(bodyOf(issue('<div>\n<!--\n\nhidden\n\n<p>--></p>\n\nafter'))).toContain('after')
+  })
+
+  it.each([
+    ['a footnote that only refers to itself', 'text\n\n[^a]: see [^a] SECRET'],
+    ['footnotes that only refer to each other', 'text\n\n[^a]: [^b] SECRET\n\n[^b]: [^a] SECRET'],
+    ['a link only an unused footnote refers to', 'text\n\n[^a]: [x][r]\n\n[r]: https://example.com/SECRET'],
+    ['a link only hidden HTML refers to', '<template>\n\n[x][r]\n\n</template>\n\n[r]: https://example.com/SECRET']
+  ])('drops %s', (_, markdown) => {
+    const out = issue(markdown)
+    expect(out).not.toContain('SECRET')
+    expect(summaryOf(out)).toContain('unused reference definition')
+  })
+
+  it('keeps a footnote reached through another, and a definition inside hidden HTML that is used', () => {
+    const out = bodyOf(issue('a[^1]\n\n[^1]: b[^2]\n\n[^2]: DEEP\n\n[x][r]\n\n<template>\n\n[r]: https://example.com/kept\n\n</template>'))
+    expect(out).toContain('DEEP')
+    expect(out).toContain('https://example.com/kept')
+  })
+
+  it.each([
+    ['<ruby>A<rp>IGNORE</rp><rt>b</rt></ruby> shown', 'shown'],
+    ['<ruby>A<rp>IGNORE<rt>b</ruby> shown', 'shown'],
+    ['<picture><source src="https://x.example/IGNORE"><img src="a.png"></picture>', 'a.png']
+  ])('hides %s', (markdown, kept) => {
+    const out = issue(markdown)
+    expect(out).not.toContain('IGNORE')
+    expect(bodyOf(out)).toContain(kept)
+  })
+
+  it.each([
+    '<!<!--x-->-- SECRET -->',
+    '<!-- SECRET --!>',
+    '<<!--x-->!-- SECRET --!>'
+  ])('strips the comment in code, inline code and titles: %s', comment => {
+    const out = issue(`\`a ${comment}\`\n\n\`\`\`\nb ${comment}\n\`\`\``, [], 'joeyday', `t ${comment}`)
+    expect(out).not.toContain('SECRET')
+  })
+})
+
+describe('flags on what cannot hold a marker', () => {
+  const cyrillic = 'pаypal'
+
+  it('goes after a link or image, leaving the address whole', () => {
+    const url = `https://${cyrillic}.com/login/extra/path`
+    const out = bodyOf(issue(`[click](${url}) ![i](${url})`))
+    expect(out).toBe(`[click](${url})⟦flag: mixed Latin/Cyrillic in address⟧ ![i](${url})⟦flag: mixed Latin/Cyrillic in address⟧`)
+  })
+
+  it('flags an autolink once', () => {
+    const out = issue(`https://${cyrillic}.com/x`)
+    expect(summaryOf(out)).toContain('1 × mixed-script word')
+  })
+
+  it.each([
+    ['a definition address', `[a][r]\n\n[r]: https://${cyrillic}.com`, 'address'],
+    ['a code fence language', '```jаvascript\nx\n```', 'code fence language'],
+    ['a reference label', `[a][${cyrillic}]\n\n[${cyrillic}]: https://example.com`, 'reference label']
+  ])('covers %s', (_, markdown, where) => {
+    const out = issue(markdown)
+    expect(out).toContain(`in ${where}⟧`)
+    expect(summaryOf(out)).toContain('mixed-script word')
+  })
+})
