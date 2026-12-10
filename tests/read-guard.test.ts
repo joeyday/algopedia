@@ -174,6 +174,14 @@ describe('the read guard on other tools', () => {
     ['mcp__t3-code__pull_request_read', { sections: ['checks', 'diff'] }, false],
     ['mcp__t3-code__pull_request_create', { title: 't', body: 'b' }, false],
     ['mcp__t3-code__pull_request_list', {}, true],
+    ['mcp__t3-code__read_pull_request_guide', { number: 85 }, true],
+    ['mcp__t3-code__html_preview', { html: '<p>chart</p>' }, false],
+    ['mcp__t3-code__html_render', { title: 't', height: 100, path: '/tmp/a.html' }, false],
+    ['mcp__t3-code__html_preview', { html: '<iframe src="https://github.com/x/y/issues/1"></iframe>' }, true],
+    ['mcp__t3-code__html_preview', { html: '<script src="//api.github.com"></script>' }, true],
+    ['mcp__t3-code__html_render', { path: 'https://raw.githubusercontent.com/x/y' }, true],
+    ['mcp__t3-code__html_preview', {}, true],
+    ['mcp__t3-code__html_preview', { html: 7 }, true],
     ['mcp__t3-code__list_thread_issues', {}, true],
     ['mcp__t3-code__list_thread_pull_requests', {}, true],
     ['mcp__t3-code__preview_open', { url: 'https://github.com/joeyday/algopedia/issues/84' }, true],
@@ -232,7 +240,17 @@ describe('the read guard under Antigravity', () => {
     ['mcp_t3-code_preview_open', { url: 'https://github.com/joeyday/algopedia/pull/85' }, 'deny'],
     ['mcp_t3-code_preview_navigate', { target: { kind: 'url', url: 'github.com/x' } }, 'deny'],
     ['mcp_t3-code_preview_navigate', { url: 'http://localhost:4321' }, 'ask'],
-    ['call_mcp_tool', {}, 'deny']
+    ['call_mcp_tool', {}, 'deny'],
+    ['run_workflow', { Script: 'print(1)' }, 'deny'],
+    ['run_workflow', { ScriptPath: '/tmp/x.py' }, 'deny'],
+    ['mcp_t3-code_read_pull_request_guide', {}, 'deny'],
+    ['call_mcp_tool', { ServerName: 't3-code', ToolName: 'read_pull_request_guide', Arguments: {} }, 'deny'],
+    ['call_mcp_tool', { ServerName: 't3-code', ToolName: 'preview_open', Arguments: { url: 'https://github.com/x' } }, 'deny'],
+    ['call_mcp_tool', { ServerName: 't3-code', ToolName: 'html_preview', Arguments: { html: '<img src="https://github.com/x.png">' } }, 'deny'],
+    ['call_mcp_tool', { ServerName: 't3-code', ToolName: 'task_status', Arguments: {} }, 'ask'],
+    ['call_mcp_tool', { ServerName: 't3-code', ToolName: 'task_status' }, 'deny'],
+    ['call_mcp_tool', { ServerName: 't3-code', ToolName: 'task_status', Arguments: 'nonsense' }, 'deny'],
+    ['call_mcp_tool', { ToolName: 'task_status', Arguments: {} }, 'deny']
   ])('%s %j: %s', (name, args, expected) => {
     expect(decide(name, args)).toBe(expected)
   })
@@ -246,7 +264,8 @@ describe('the read guard under Antigravity', () => {
     const claude = new RegExp(`^(?:${JSON.parse(readFileSync(join(root, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse[0].matcher})$`)
     const agy = new RegExp(`^(?:${JSON.parse(readFileSync(join(root, '.agents', 'hooks.json'), 'utf8'))['read-guard'].PreToolUse[0].matcher})$`)
     for (const tool of ['read_issue', 'list_issues', 'list_thread_issues', 'list_thread_pull_requests',
-      'pull_request_list', 'pull_request_read', 'preview_open', 'preview_navigate']) {
+      'pull_request_list', 'read_pull_request_guide', 'pull_request_read', 'preview_open', 'preview_navigate',
+      'html_preview', 'html_render']) {
       expect(claude.test(`mcp__t3-code__${tool}`)).toBe(true)
       expect(agy.test(`mcp_t3-code_${tool}`)).toBe(true)
     }
@@ -348,6 +367,18 @@ console.log(JSON.stringify({ thread }))
     'typeset -xp',
     'zsh -c "typeset OP_SERVICE_ACCOUNT_TOKEN"',
     'local OP_SERVICE_ACCOUNT_TOKEN',
+    'local',
+    'local -p',
+    'local -x',
+    'local -r',
+    'local -P x',
+    'zsh -c "local"',
+    'gh auth git-credential get',
+    'echo protocol=https | git credential fill',
+    'git -C /tmp -c a=b credential approve',
+    'git credential-osxkeychain get',
+    'git-credential-osxkeychain get',
+    '/opt/homebrew/bin/git-credential-manager get',
     'echo "$(op whoami)"'
   ]
 
@@ -371,6 +402,13 @@ console.log(JSON.stringify({ thread }))
     'typeset CONST=1',
     'typeset -a one two',
     'local out',
+    'local x=1',
+    'local -f',
+    'git push',
+    'git fetch',
+    'git config --get credential.helper',
+    'git log --grep credential',
+    'git help credential',
     'ps -ef',
     'ps aux',
     'ps -o pid,etime -p 1',
@@ -430,7 +468,9 @@ console.log(JSON.stringify({ thread }))
     ['read_file', { Path: '/Users/joeyday/Library/Keychains/login.keychain-db' }],
     ['read_resource', { ServerName: 'fs', Uri: 'file:///Users/joeyday/Library/Keychains/login.keychain-db' }],
     ['mcp_t3-code_html_preview', { path: '/Users/joeyday/Library/Keychains/login.keychain-db' }],
-    ['mcp_t3-code_html_render', { path: '~/Library/Keychains/x.html' }]
+    ['mcp_t3-code_html_render', { path: '~/Library/Keychains/x.html' }],
+    ['mcp_t3-code_html_preview', { html: '<iframe src="file:///Users/joeyday/Library/Keychains/a"></iframe>' }],
+    ['call_mcp_tool', { ServerName: 't3-code', ToolName: 'html_render', Arguments: { path: '/Users/joeyday/Library/Keychains/a' } }]
   ])('works under Antigravity: %s %j', (name, args) => {
     const decide = (thread: string): string => JSON.parse(judge({ toolCall: { name, args } }, thread, ['--antigravity'])).decision
     expect(decide('poller')).toBe('deny')

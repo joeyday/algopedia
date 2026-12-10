@@ -2,7 +2,7 @@
   "read-guard": {
     "PreToolUse": [
       {
-        "matcher": "run_command|view_.*|list_dir|grep_search|find_by_name|read_file|read_resource|.*html_(preview|render)|manage_task|send_command_input|read_url_content|.*browser.*|call_mcp_tool|.*(read_issue|list_issues|list_thread_issues|list_thread_pull_requests|pull_request_list|pull_request_read|preview_open|preview_navigate)",
+        "matcher": "run_command|run_workflow|view_.*|list_dir|grep_search|find_by_name|read_file|read_resource|manage_task|send_command_input|read_url_content|.*browser.*|call_mcp_tool|.*(read_issue|list_issues|list_thread_issues|list_thread_pull_requests|pull_request_list|read_pull_request_guide|pull_request_read|preview_open|preview_navigate|html_preview|html_render)",
         "hooks": [
           {
             "type": "command",

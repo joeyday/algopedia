@@ -370,6 +370,15 @@ function showsEnvironment (args) {
   return false
 }
 
+// The `git` subcommand: the first word after git's own flags.
+function gitSubcommand (args) {
+  let i = 0
+  while (i < args.length && args[i].startsWith('-')) {
+    i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--exec-path'].includes(args[i]) ? 2 : 1
+  }
+  return args[i] ?? ''
+}
+
 // How a command would reach a secret, or null.
 function secretUse (program, args) {
   const names = args.filter(arg => !/^[-+]/.test(arg))
@@ -385,12 +394,23 @@ function secretUse (program, args) {
       (flags.some(flag => flag.includes('m')) || (flags.length === 0 && names.some(name => !name.includes('=')))))
     return lists || prints ? `\`${program}\` printing variables` : null
   }
-  if (program === 'local' && args.includes('OP_SERVICE_ACCOUNT_TOKEN')) return '`local` printing the token'
+  if (program === 'local') {
+    // In zsh, `local` on its own, or with `-p`, prints exported variables too.
+    const flags = args.filter(arg => /^[-+][a-z]/i.test(arg))
+    const lists = names.length === 0 && !flags.some(flag => /f/i.test(flag))
+    const prints = flags.some(flag => /[mp]/i.test(flag)) || args.includes('OP_SERVICE_ACCOUNT_TOKEN')
+    return lists || prints ? '`local` printing variables' : null
+  }
+  // Credential helpers print the token or password they hold.
+  if (program.startsWith('git-credential') || (program === 'git' && gitSubcommand(args).startsWith('credential'))) {
+    return 'a git credential helper'
+  }
   if (program === 'ps' && showsEnvironment(args)) return '`ps` showing environments'
   if (program === 'gh') {
     const [group, action] = positionals(args, ['-h', '--hostname', '-R', '--repo', '-u', '--user'])
     if (group !== 'auth') return null
     if (action === 'token') return '`gh auth token`'
+    if (action === 'git-credential') return '`gh auth git-credential`'
     const shown = args.some(arg => arg.startsWith('--show-token') || /^-[a-z]*t/.test(arg))
     return action === 'status' && shown ? '`gh auth status --show-token`' : null
   }
@@ -463,14 +483,26 @@ function judgePreview (input) {
   return urls.map(url => url === undefined ? null : judgeUrl(url)).find(reason => reason !== null) ?? null
 }
 
+// A page for T3 to draw can pull in a file or a GitHub page.
+const githubInPage = /(\/\/|@)(((www|api|gist)\.)?github\.com|[\w-]+\.githubusercontent\.com)(?![\w.-])/i
+
+function judgePage ({ path, html }) {
+  const given = [path, html].filter(value => value !== undefined)
+  if (given.length === 0 || given.some(value => typeof value !== 'string')) return unchecked('no path or html')
+  if (given.some(value => githubInPage.test(value) || githubUrl.test(value))) return denial('a page that loads GitHub')
+  const reads = judgePaths([path]) !== null || /Library\/Keychains/i.test(html ?? '')
+  return reads ? secret('reading the Keychain files') : null
+}
+
 const t3Reads = new Set(['read_issue', 'list_issues', 'list_thread_issues', 'list_thread_pull_requests',
-  'pull_request_list'])
+  'pull_request_list', 'read_pull_request_guide'])
 
 function judgeMcp (name, input) {
-  const tool = /(?:^|[_./:])(read_issue|list_issues|list_thread_issues|list_thread_pull_requests|pull_request_list|pull_request_read|preview_open|preview_navigate)$/.exec(name)?.[1]
+  const tool = /(?:^|[_./:])(read_issue|list_issues|list_thread_issues|list_thread_pull_requests|pull_request_list|read_pull_request_guide|pull_request_read|preview_open|preview_navigate|html_preview|html_render)$/.exec(name)?.[1]
   if (tool === undefined) return null
   if (t3Reads.has(tool)) return denial(`\`${tool}\``)
   if (tool === 'preview_open' || tool === 'preview_navigate') return judgePreview(input)
+  if (tool === 'html_preview' || tool === 'html_render') return judgePage(input)
   const sections = input.sections
   const safe = Array.isArray(sections) && sections.length > 0 &&
     sections.every(section => section === 'checks' || section === 'diff')
@@ -501,6 +533,19 @@ function judgeAntigravity (payload) {
   if (!isObject(call) || typeof call.name !== 'string' || call.name === '') return unchecked('no tool name')
   const { name, args } = call
   if (!isObject(args)) return unchecked('no arguments')
+  // Runs Python on the host, where no rule here can see what it does.
+  if (name === 'run_workflow') {
+    return 'Blocked: `run_workflow` runs code that can\'t be checked. Use `run_command`, which is.'
+  }
+  // The generic way into MCP tools: judge the tool inside as itself.
+  if (name === 'call_mcp_tool') {
+    const { ServerName: server, ToolName: tool } = args
+    const input = typeof args.Arguments === 'string' ? JSON.parse(args.Arguments) : args.Arguments
+    if (typeof server !== 'string' || server === '' || typeof tool !== 'string' || tool === '' || !isObject(input)) {
+      return unchecked('no ServerName, ToolName and Arguments')
+    }
+    return judgeAntigravity({ toolCall: { name: `mcp_${server}_${tool}`, args: input } })
+  }
   if (name === 'run_command') return required(args, 'CommandLine', judgeCommand)
   // Typing into a running command.
   if (name === 'send_command_input') return required(args, 'Input', judgeCommand)
@@ -510,19 +555,14 @@ function judgeAntigravity (payload) {
     return required(args, 'Input', judgeCommand)
   }
   // The file tools, whatever they call the argument that names the place.
-  if (/^(view_|list_dir|grep_search|find_by_name|read_file|read_resource)|html_(preview|render)$/.test(name)) {
+  if (/^(view_|list_dir|grep_search|find_by_name|read_file|read_resource)/.test(name)) {
     return judgePaths(Object.entries(args).filter(([key]) => /path|dir|file|uri/i.test(key)).map(([, value]) => value))
   }
   if (name === 'read_url_content' || name === 'open_browser_url') return required(args, 'Url', judgeUrl)
-  // An MCP tool called directly, or through a tool that names it in its arguments.
-  if (name !== 'call_mcp_tool') {
-    const reason = judgeMcp(name, args)
-    const url = args.Url ?? args.url
-    return reason ?? (/browser/i.test(name) && typeof url === 'string' ? judgeUrl(url) : null)
-  }
-  const input = typeof args.Arguments === 'string' ? JSON.parse(args.Arguments) : args.Arguments
-  if (typeof args.ToolName !== 'string' || !isObject(input)) return unchecked('no ToolName and Arguments')
-  return judgeMcp(args.ToolName, input)
+  // An MCP tool.
+  const reason = judgeMcp(name, args)
+  const url = args.Url ?? args.url
+  return reason ?? (/browser/i.test(name) && typeof url === 'string' ? judgeUrl(url) : null)
 }
 
 const antigravity = process.argv.includes('--antigravity')
