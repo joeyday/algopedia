@@ -700,4 +700,14 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     const heading = /<h2 class="page-title"[^>]*>(.*?)<\/h2>/s.exec(previewOf(refused.html))?.[1] ?? ''
     expect(heading.replace(/<span[^>]*\shidden[^>]*>.*?<\/span>/g, '').replace(/<[^>]*>/g, '')).toBe('Unnamed method')
   })
+
+  it('previews a paginated set\'s page links as no landmark or current page', async () => {
+    const view = (await get('/set/ZBLS')).html
+    expect(view.match(/<nav class="pages"/g)).toHaveLength(2)
+    const preview = previewOf((await get('/set/ZBLS?action=edit')).html)
+    expect(preview.match(/class="pages"/g)).toHaveLength(2)
+    expect(preview.match(/<a [^>]*data-current[^>]*>1<\/a>/g)).toHaveLength(2)
+    expect(preview).not.toContain('<nav')
+    expect(preview).not.toContain('aria-current')
+  })
 })

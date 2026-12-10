@@ -271,9 +271,9 @@ const usedBy = showPage ? methodsUsingSet(await currentMethods(sql), set.id) : [
         ) : sorted.length > 0 && (
           <section>
             <h2>{copy.casesHeading} <span class="hint">({sorted.length})</span></h2>
-            {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} />}
+            {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} live={editView} />}
             <CaseList setId={set.id} cases={listed} records={records} urlNames={urlNames} />
-            {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} />}
+            {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} live={editView} />}
           </section>
         )}
       </Preview>
