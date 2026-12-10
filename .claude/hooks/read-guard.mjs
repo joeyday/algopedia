@@ -352,6 +352,9 @@ function judgeCommand (script) {
   return secretsIn(script)
 }
 
+// A path as a tool might give it: plain, or as a `file:` URI.
+const filePath = value => value.replace(/^file:\/\/(localhost)?/i, '').replace(/%20/g, ' ')
+
 const keychains = /^([\w-]*=)?(~[^/]*|\$\{?HOME\}?|\/Users\/[^/]+|\.{1,2})?\/?Library\/Keychains(\/|$)/i
 
 // Whether `ps` is asked to show each process's environment: `e` among BSD-style
@@ -374,9 +377,15 @@ function secretUse (program, args) {
   if (program === 'env') return 'a bare `env`'
   if (program === 'set' && args.length === 0) return 'a bare `set`'
   if (['declare', 'typeset', 'export'].includes(program)) {
-    const lists = names.length === 0 && !args.includes('-f') && !args.includes('-F')
-    return lists || args.some(arg => /^-[a-z]*p/.test(arg)) ? `\`${program}\` listing variables` : null
+    const flags = args.filter(arg => /^[-+][a-z]/i.test(arg))
+    const lists = names.length === 0 && !flags.some(flag => /f/i.test(flag))
+    // zsh, Antigravity's shell, also prints a variable that is only named, and
+    // those matching a pattern with `-m`.
+    const prints = flags.some(flag => /p/i.test(flag)) || (program !== 'export' &&
+      (flags.some(flag => flag.includes('m')) || (flags.length === 0 && names.some(name => !name.includes('=')))))
+    return lists || prints ? `\`${program}\` printing variables` : null
   }
+  if (program === 'local' && args.includes('OP_SERVICE_ACCOUNT_TOKEN')) return '`local` printing the token'
   if (program === 'ps' && showsEnvironment(args)) return '`ps` showing environments'
   if (program === 'gh') {
     const [group, action] = positionals(args, ['-h', '--hostname', '-R', '--repo', '-u', '--user'])
@@ -403,7 +412,7 @@ function secretsIn (script) {
   return null
 }
 
-const judgePaths = values => values.some(value => typeof value === 'string' && keychains.test(value))
+const judgePaths = values => values.some(value => typeof value === 'string' && keychains.test(filePath(value)))
   ? secret('reading the Keychain files')
   : null
 
@@ -501,8 +510,8 @@ function judgeAntigravity (payload) {
     return required(args, 'Input', judgeCommand)
   }
   // The file tools, whatever they call the argument that names the place.
-  if (/^(view_|list_dir|grep_search|find_by_name)/.test(name)) {
-    return judgePaths(Object.entries(args).filter(([key]) => /path|dir|file/i.test(key)).map(([, value]) => value))
+  if (/^(view_|list_dir|grep_search|find_by_name|read_file|read_resource)|html_(preview|render)$/.test(name)) {
+    return judgePaths(Object.entries(args).filter(([key]) => /path|dir|file|uri/i.test(key)).map(([, value]) => value))
   }
   if (name === 'read_url_content' || name === 'open_browser_url') return required(args, 'Url', judgeUrl)
   // An MCP tool called directly, or through a tool that names it in its arguments.

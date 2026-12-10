@@ -216,6 +216,12 @@ function prune (node) {
       : []
   }
   if (tagName === 'img') return pruneImage(properties)
+  // With a `<source>`, browsers show that and not the `<img>`, and which one
+  // depends on the reader's screen or theme. Nothing here is surely seen.
+  if (tagName === 'picture' && node.children.some(child => child.tagName === 'source')) {
+    count(removed, 'picture with sources')
+    return []
+  }
   if (tagName === 'details') return pruneDetails(node)
 
   const children = pruneAll(node.children)
@@ -271,7 +277,8 @@ function pruneLink (properties, node, children) {
     return children
   }
   const notes = []
-  const shown = textOf(node).trim()
+  // Only what survived pruning: hidden text mustn't pass for the address.
+  const shown = textOf({ children }).trim()
   const raw = decodeAddress(String(properties.href ?? ''))
   // An address that is its own text is flagged there.
   const autolink = [shown, `mailto:${shown}`, `http://${shown}`].includes(raw)

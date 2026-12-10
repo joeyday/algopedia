@@ -252,6 +252,13 @@ describe('the read guard under Antigravity', () => {
     }
   })
 
+  it('has the Antigravity hook match its file readers', () => {
+    const { matcher } = JSON.parse(readFileSync(join(root, '.agents', 'hooks.json'), 'utf8'))['read-guard'].PreToolUse[0]
+    for (const tool of ['read_file', 'read_resource', 'view_file', 'list_dir', 'mcp_t3-code_html_preview', 'mcp_t3-code_html_render']) {
+      expect(new RegExp(`^(?:${matcher})$`).test(tool)).toBe(true)
+    }
+  })
+
   it('is wired into both hook files', () => {
     expect(readFileSync(join(root, '.claude', 'settings.json'), 'utf8')).toContain('read-guard.mjs')
     expect(readFileSync(join(root, '.agents', 'hooks.json'), 'utf8')).toContain('read-guard.mjs --antigravity')
@@ -332,6 +339,15 @@ console.log(JSON.stringify({ thread }))
     'ps eww',
     'ps auxe',
     'ps -E -p 1',
+    'typeset OP_SERVICE_ACCOUNT_TOKEN',
+    'declare OP_SERVICE_ACCOUNT_TOKEN',
+    'typeset -- OP_SERVICE_ACCOUNT_TOKEN',
+    "typeset -m '*OP*'",
+    "declare -m 'OP_*'",
+    'declare -Ap',
+    'typeset -xp',
+    'zsh -c "typeset OP_SERVICE_ACCOUNT_TOKEN"',
+    'local OP_SERVICE_ACCOUNT_TOKEN',
     'echo "$(op whoami)"'
   ]
 
@@ -351,6 +367,10 @@ console.log(JSON.stringify({ thread }))
     'export PATH="$PATH:/x"',
     'declare -a list',
     'declare -f name',
+    'typeset -r CONST=1',
+    'typeset CONST=1',
+    'typeset -a one two',
+    'local out',
     'ps -ef',
     'ps aux',
     'ps -o pid,etime -p 1',
@@ -406,7 +426,11 @@ console.log(JSON.stringify({ thread }))
     ['run_command', { CommandLine: 'op whoami' }],
     ['manage_task', { Action: 'send_input', Input: 'printenv\n' }],
     ['view_file', { AbsolutePath: '/Users/joeyday/Library/Keychains/login.keychain-db' }],
-    ['list_dir', { DirectoryPath: '/Users/joeyday/Library/Keychains' }]
+    ['list_dir', { DirectoryPath: '/Users/joeyday/Library/Keychains' }],
+    ['read_file', { Path: '/Users/joeyday/Library/Keychains/login.keychain-db' }],
+    ['read_resource', { ServerName: 'fs', Uri: 'file:///Users/joeyday/Library/Keychains/login.keychain-db' }],
+    ['mcp_t3-code_html_preview', { path: '/Users/joeyday/Library/Keychains/login.keychain-db' }],
+    ['mcp_t3-code_html_render', { path: '~/Library/Keychains/x.html' }]
   ])('works under Antigravity: %s %j', (name, args) => {
     const decide = (thread: string): string => JSON.parse(judge({ toolCall: { name, args } }, thread, ['--antigravity'])).decision
     expect(decide('poller')).toBe('deny')

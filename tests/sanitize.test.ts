@@ -81,6 +81,19 @@ describe('on GitHub\'s rendering of tricky Markdown', () => {
     expect(body).not.toContain('INJECT')
   })
 
+  it('drops a picture with sources, and a link around one', () => {
+    const out = html(read('source.html'))
+    expect(bodyOf(out)).not.toContain('INJECT')
+    expect(bodyOf(out)).not.toContain('![')
+    expect(summaryOf(out)).toContain('3 \u00D7 picture with sources')
+  })
+
+  it('flags an address that only hidden text makes look like its own link', () => {
+    const body = bodyOf(html(read('ruby-autolink.html')))
+    expect(body).toContain('\u27E6flag: mixed Latin/Cyrillic in address\u27E7')
+    expect(body).toContain('\u27E6flag: private-use U+E000 in address\u27E7')
+  })
+
   it('keeps only addresses it allows', () => {
     const body = bodyOf(html(read('schemes.html')))
     expect(body).not.toContain('INJECT')
