@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Monitor|WebFetch|mcp__t3-code__(read_issue|list_issues|pull_request_read)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/read-guard.mjs\" || exit 2",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

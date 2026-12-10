@@ -1,0 +1,16 @@
+{
+  "read-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|send_command_input|read_url_content|.*browser.*|call_mcp_tool|.*(read_issue|list_issues|pull_request_read)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../.claude/hooks/read-guard.mjs --antigravity || echo '{\"decision\":\"deny\",\"reason\":\"The read guard could not run.\"}'",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
