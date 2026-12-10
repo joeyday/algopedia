@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -254,5 +255,153 @@ describe('the read guard under Antigravity', () => {
   it('is wired into both hook files', () => {
     expect(readFileSync(join(root, '.claude', 'settings.json'), 'utf8')).toContain('read-guard.mjs')
     expect(readFileSync(join(root, '.agents', 'hooks.json'), 'utf8')).toContain('read-guard.mjs --antigravity')
+  })
+})
+
+describe('the credential fence', () => {
+  interface Thread { parentThreadId: string | null, createdBy?: string }
+  const threads: Record<string, Thread> = {
+    mine: { parentThreadId: null, createdBy: 'user' },
+    poller: { parentThreadId: null, createdBy: 'agent' },
+    mineChild: { parentThreadId: 'mine', createdBy: 'agent' },
+    mineGrandchild: { parentThreadId: 'mineChild', createdBy: 'agent' },
+    pollerChild: { parentThreadId: 'poller', createdBy: 'agent' },
+    odd: { parentThreadId: null, createdBy: 'someone' },
+    unsaid: { parentThreadId: null },
+    loop: { parentThreadId: 'loop2', createdBy: 'user' },
+    loop2: { parentThreadId: 'loop', createdBy: 'user' },
+    orphan: { parentThreadId: 'gone', createdBy: 'user' },
+    ...Object.fromEntries(Array.from({ length: 20 }, (_, i): [string, Thread] =>
+      [`deep${i}`, { parentThreadId: i === 19 ? 'mine' : `deep${i + 1}`, createdBy: 'agent' }]))
+  }
+
+  // A stand-in for `t3 thread show`, which also records that it was asked.
+  const dir = mkdtempSync(join(tmpdir(), 'fence-'))
+  const calls = join(dir, 'calls')
+  writeFileSync(join(dir, 't3'), `#!/usr/bin/env node
+const fs = require('node:fs')
+fs.appendFileSync(${JSON.stringify(calls)}, 'asked\\n')
+const thread = ${JSON.stringify(threads)}[process.argv[4]]
+if (thread === undefined) process.exit(1)
+console.log(JSON.stringify({ thread }))
+`)
+  chmodSync(join(dir, 't3'), 0o755)
+
+  function judge (payload: object, thread: string | undefined, args: string[] = [], t3 = join(dir, 't3')): string {
+    const env: NodeJS.ProcessEnv = { ...process.env, ALGOPEDIA_T3: t3 }
+    delete env['T3CODE_THREAD_ID']
+    if (thread !== undefined) env['T3CODE_THREAD_ID'] = thread
+    return execFileSync('node', [guard, ...args], { input: JSON.stringify(payload), encoding: 'utf8', env })
+  }
+
+  const fenced = [
+    'op whoami',
+    'op read "op://vault/item/field"',
+    '~/.local/bin/op whoami',
+    '/opt/homebrew/bin/op vault list',
+    'env FOO=1 op whoami',
+    'echo x | xargs op read',
+    'bash -c "op whoami"',
+    'security find-generic-password -s op-service-account-token -w',
+    '/usr/bin/security list-keychains',
+    'cat ~/Library/Keychains/login.keychain-db',
+    'ls "$HOME/Library/Keychains"',
+    'cp /Users/joeyday/Library/Keychains/login.keychain-db /tmp/x',
+    'wc -c < ~/Library/Keychains/login.keychain-db',
+    'gh auth token',
+    'gh auth status --show-token',
+    'gh auth status -t',
+    'echo $OP_SERVICE_ACCOUNT_TOKEN',
+    // eslint-disable-next-line no-template-curly-in-string -- shell, not a template
+    'echo "${OP_SERVICE_ACCOUNT_TOKEN}"',
+    'X=$OP_SERVICE_ACCOUNT_TOKEN',
+    'cat <<EOF\n$OP_SERVICE_ACCOUNT_TOKEN\nEOF',
+    'env',
+    'env | grep OP',
+    'env > /tmp/env.txt',
+    'env -0 2>/dev/null',
+    'printenv',
+    'printenv OP_SERVICE_ACCOUNT_TOKEN',
+    'set',
+    'set | grep TOKEN',
+    'export',
+    'export -p',
+    'declare -p',
+    'declare -x',
+    'typeset -p PATH',
+    'ps eww',
+    'ps auxe',
+    'ps -E -p 1',
+    'echo "$(op whoami)"'
+  ]
+
+  const open = [
+    'env FOO=1 npm test',
+    'FOO=1 env BAR=2 node x.js',
+    'set -euo pipefail',
+    'set -- a b',
+    'export PATH="$PATH:/x"',
+    'declare -a list',
+    'declare -f name',
+    'ps -ef',
+    'ps aux',
+    'ps -o pid,etime -p 1',
+    'ps -axo pid,command',
+    'gh auth status',
+    'git commit -m "Stop reading Library/Keychains and op read"',
+    'command -v op',
+    'ls ~/Library/Logs',
+    'npm run lint 2>&1',
+    'echo "$HOME" \'op\''
+  ]
+
+  it.each(fenced)('denies in an automated thread, and allows in one Joey started: %s', command => {
+    expect(judge(bash(command), 'poller')).toContain('"permissionDecision":"deny"')
+    expect(judge(bash(command), 'poller')).toContain('needs Joey')
+    expect(judge(bash(command), 'mine')).toBe('')
+  })
+
+  it.each(open)('leaves alone in an automated thread: %s', command => {
+    writeFileSync(calls, '')
+    expect(judge(bash(command), 'poller')).toBe('')
+    // T3 is only asked about commands that reach for secrets.
+    expect(readFileSync(calls, 'utf8')).toBe('')
+  })
+
+  it.each<[string | undefined, boolean]>([
+    ['mine', false], ['mineChild', false], ['mineGrandchild', false],
+    ['poller', true], ['pollerChild', true], ['odd', true], ['unsaid', true],
+    ['loop', true], ['orphan', true], ['deep0', true], ['gone', true], ['', true], [undefined, true]
+  ])('thread %s is fenced: %s', (thread, expected) => {
+    expect(judge(bash('op whoami'), thread).includes('"deny"')).toBe(expected)
+  })
+
+  it('is fenced when T3 cannot be run', () => {
+    expect(judge(bash('op whoami'), 'mine', [], join(dir, 'missing'))).toContain('"deny"')
+  })
+
+  it.each<[string, object]>([
+    ['Read', { file_path: '/Users/joeyday/Library/Keychains/login.keychain-db' }],
+    ['Grep', { pattern: 'x', path: '~/Library/Keychains' }],
+    ['Glob', { pattern: '/Users/joeyday/Library/Keychains/*' }]
+  ])('covers the %s tool', (name, input) => {
+    expect(judge({ tool_name: name, tool_input: input }, 'poller')).toContain('"deny"')
+    expect(judge({ tool_name: name, tool_input: input }, 'mine')).toBe('')
+  })
+
+  it('leaves ordinary file reads alone', () => {
+    expect(judge({ tool_name: 'Read', tool_input: { file_path: '/tmp/x' } }, 'poller')).toBe('')
+    expect(judge({ tool_name: 'Grep', tool_input: { pattern: 'Library/Keychains' } }, 'poller')).toBe('')
+  })
+
+  it.each<[string, object]>([
+    ['run_command', { CommandLine: 'op whoami' }],
+    ['manage_task', { Action: 'send_input', Input: 'printenv\n' }],
+    ['view_file', { AbsolutePath: '/Users/joeyday/Library/Keychains/login.keychain-db' }],
+    ['list_dir', { DirectoryPath: '/Users/joeyday/Library/Keychains' }]
+  ])('works under Antigravity: %s %j', (name, args) => {
+    const decide = (thread: string): string => JSON.parse(judge({ toolCall: { name, args } }, thread, ['--antigravity'])).decision
+    expect(decide('poller')).toBe('deny')
+    expect(decide('mine')).toBe('ask')
   })
 })

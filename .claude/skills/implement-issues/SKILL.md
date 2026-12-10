@@ -110,6 +110,10 @@ Don't poll the children; their completions wake you. Issues move through the loo
 
 A thread started by the poller is about exactly one issue, #N, which the poller has already labeled `in-progress` (it swaps `agent-ready` for `in-progress` once the thread starts). It runs in the project root. Steps 1 to 3 apply as written, for that one issue, with these changes. Don't ask Joey for permission to start; the label is the permission.
 
+### No credentials
+
+An automated thread and its delegates can't use 1Password, the Keychain, `gh auth token` or anything that prints the environment: a hook denies them in every thread chain Joey didn't start in T3. Don't work around it. If the work needs a credential, that's a blocker: tell Joey.
+
 ### Order of operations
 
 Before you start the implementer, run `node .claude/skills/implement-issues/sanitize.mjs check N` and check the issue is still in the state the poller left it:

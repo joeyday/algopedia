@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Monitor|WebFetch|mcp__t3-code__(read_issue|list_issues|list_thread_issues|list_thread_pull_requests|pull_request_list|pull_request_read|preview_open|preview_navigate)",
+        "matcher": "Bash|Monitor|WebFetch|Read|Grep|Glob|mcp__t3-code__(read_issue|list_issues|list_thread_issues|list_thread_pull_requests|pull_request_list|pull_request_read|preview_open|preview_navigate)",
         "hooks": [
           {
             "type": "command",

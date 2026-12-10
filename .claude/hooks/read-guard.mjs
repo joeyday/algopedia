@@ -4,12 +4,17 @@
 // Antigravity (with --antigravity) from .agents/hooks.json. Commands that
 // return no free text stay allowed.
 //
+// It also fences credentials off from automated threads: in a thread chain that
+// joeyday didn't start in T3, it denies the common ways to reach secrets.
+//
 // This catches what an agent would ordinarily reach for. It is not a sandbox:
 // a command built to get around it can.
 //
 // Node built-ins only, so it works in a worktree that has no node_modules.
-import { readFileSync } from 'node:fs'
-import { basename } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
 
 const sanitizer = 'node .claude/skills/implement-issues/sanitize.mjs'
 const denial = what => `Blocked: ${what} would read GitHub issue or PR text that hasn't been sanitized. ` +
@@ -24,6 +29,8 @@ const safeFields = new Set(['additions', 'baseRefName', 'baseRefOid', 'changedFi
   'updatedAt', 'url'])
 // The open-PR check: reads branch names but prints only numbers.
 const numbersOnly = /^\.\[\] \| select\(\.headRefName \| startswith\("[\w./-]*"\)\) \| \.number$/
+
+const tokenReference = /^\$\{?[#!]?OP_SERVICE_ACCOUNT_TOKEN/
 
 // Split a shell script into simple commands, each a list of words with the
 // quoting removed. Commands inside $( ), backticks and subshells are included.
@@ -58,7 +65,10 @@ function shellCommands (script) {
           }
         }
         lineStart = script[i] === '\n'
-        if (!quoted && script[i] === '\\') i += 2
+        if (!quoted && tokenReference.test(script.slice(i, i + 40))) {
+          commands.push(Object.assign([script.slice(i, i + 40)], { redirects: [] }))
+          i++
+        } else if (!quoted && script[i] === '\\') i += 2
         else if (!quoted && (script.startsWith('$(', i) || script[i] === '`')) substitution()
         else i++
       }
@@ -67,10 +77,24 @@ function shellCommands (script) {
 
   function parse (closer) {
     let words = []
+    let redirects = []
     let word = null
+    let redirecting = false
     const add = text => { word = (word ?? '') + text }
-    const endWord = () => { if (word !== null) words.push(word); word = null }
-    const endCommand = () => { endWord(); if (words.length > 0) commands.push(words); words = [] }
+    const endWord = () => {
+      if (word === null) return
+      if (redirecting) redirects.push(word)
+      else words.push(word)
+      word = null
+      redirecting = false
+    }
+    const endCommand = () => {
+      endWord()
+      if (words.length > 0 || redirects.length > 0) commands.push(Object.assign(words, { redirects }))
+      words = []
+      redirects = []
+      redirecting = false
+    }
 
     while (i < script.length) {
       const char = script[i]
@@ -111,7 +135,10 @@ function shellCommands (script) {
         if (found !== null) heredocs.push({ end: found[3], quoted: found[1] !== '' || found[2] !== '' })
         i += found?.[0].length ?? 2
       } else if (char === '<' || char === '>') {
+        // A number right before is the file descriptor, not an argument.
+        if (word !== null && /^\d+$/.test(word)) word = null
         endWord()
+        redirecting = true
         i += script[i + 1] === '&' ? 2 : 1
       } else if (char === ' ' || char === '\t') {
         endWord()
@@ -251,6 +278,8 @@ const prefixes = new Map(Object.entries({
 // The commands a line of words runs, each from its program on.
 function commandsIn (words) {
   let i = 0
+  // An `env` with no command after it prints the environment.
+  let bareEnv = false
   while (i < words.length) {
     const name = basename(words[i])
     if (/^\w+\+?=/.test(words[i])) {
@@ -262,6 +291,7 @@ function commandsIn (words) {
     } else if (name === 'function') {
       i += 2
     } else if (prefixes.has(name)) {
+      if (name === 'env') bareEnv = true
       const valueFlags = prefixes.get(name)
       i++
       while (i < words.length && words[i].startsWith('-')) {
@@ -279,33 +309,130 @@ function commandsIn (words) {
       return [words.slice(i)]
     }
   }
-  return []
+  return bareEnv ? [['env']] : []
 }
 
-function judgeProgram (program, args, depth) {
+// Every command a script runs, including through `eval` and `sh -c`.
+function * commandsRun (script, depth = 0) {
+  if (depth > 4) {
+    yield { tooDeep: true }
+    return
+  }
+  for (const words of shellCommands(script)) {
+    const found = commandsIn(words)
+    yield { words: [...words, ...words.redirects] }
+    for (const [name, ...args] of found) {
+      const program = basename(name)
+      yield { program, args }
+      if (program === 'eval') yield * commandsRun(args.join(' '), depth + 1)
+      if (['bash', 'sh', 'zsh'].includes(program)) {
+        const flag = args.findIndex(arg => /^-[a-z]*c[a-z]*$/.test(arg))
+        if (flag === -1) continue
+        const inner = args.slice(flag + 1).find(arg => arg !== '--' && !/^[-+]/.test(arg))
+        yield * commandsRun(inner ?? '', depth + 1)
+      }
+    }
+  }
+}
+
+function judgeProgram (program, args) {
   if (program === 'gh') return judgeGh(args)
   if (program === 'curl' || program === 'wget') {
     return args.some(arg => githubUrl.test(arg)) ? denial(`\`${program}\` of GitHub`) : null
   }
-  if (program === 'eval') return judgeCommand(args.join(' '), depth + 1)
-  if (['bash', 'sh', 'zsh'].includes(program)) {
-    const flag = args.findIndex(arg => /^-[a-z]*c[a-z]*$/.test(arg))
-    if (flag === -1) return null
-    const script = args.slice(flag + 1).find(arg => arg !== '--' && !/^[-+]/.test(arg))
-    return judgeCommand(script ?? '', depth + 1)
+  return null
+}
+
+function judgeCommand (script) {
+  for (const { program, args, tooDeep } of commandsRun(script)) {
+    if (tooDeep === true) return denial('a command nested this deeply')
+    const reason = program === undefined ? null : judgeProgram(program, args)
+    if (reason !== null) return reason
+  }
+  return secretsIn(script)
+}
+
+const keychains = /^([\w-]*=)?(~[^/]*|\$\{?HOME\}?|\/Users\/[^/]+|\.{1,2})?\/?Library\/Keychains(\/|$)/i
+
+// Whether `ps` is asked to show each process's environment: `e` among BSD-style
+// options, or `-E`. A plain `-e` only means every process.
+function showsEnvironment (args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (!/^-?[a-z]+$/i.test(arg)) continue
+    if (arg.startsWith('-') ? arg.includes('E') : /e/i.test(arg)) return true
+    // The last letter of a cluster may take the next word as its value.
+    if (/[oOpuUgGt]$/.test(arg)) i++
+  }
+  return false
+}
+
+// How a command would reach a secret, or null.
+function secretUse (program, args) {
+  const names = args.filter(arg => !/^[-+]/.test(arg))
+  if (program === 'op' || program === 'security' || program === 'printenv') return `\`${program}\``
+  if (program === 'env') return 'a bare `env`'
+  if (program === 'set' && args.length === 0) return 'a bare `set`'
+  if (['declare', 'typeset', 'export'].includes(program)) {
+    const lists = names.length === 0 && !args.includes('-f') && !args.includes('-F')
+    return lists || args.some(arg => /^-[a-z]*p/.test(arg)) ? `\`${program}\` listing variables` : null
+  }
+  if (program === 'ps' && showsEnvironment(args)) return '`ps` showing environments'
+  if (program === 'gh') {
+    const [group, action] = positionals(args, ['-h', '--hostname', '-R', '--repo', '-u', '--user'])
+    if (group !== 'auth') return null
+    if (action === 'token') return '`gh auth token`'
+    const shown = args.some(arg => arg.startsWith('--show-token') || /^-[a-z]*t/.test(arg))
+    return action === 'status' && shown ? '`gh auth status --show-token`' : null
   }
   return null
 }
 
-function judgeCommand (script, depth = 0) {
-  if (depth > 4) return denial('a command nested this deeply')
-  for (const words of shellCommands(script)) {
-    for (const [program, ...args] of commandsIn(words)) {
-      const reason = judgeProgram(basename(program), args, depth)
-      if (reason !== null) return reason
+// Marks a use of credentials, which is denied only in automated threads.
+const secret = what => ({ secret: what })
+
+function secretsIn (script) {
+  for (const { program, args, words } of commandsRun(script)) {
+    if (words?.some(word => keychains.test(word)) === true) return secret('reading the Keychain files')
+    if (words?.some(word => /\$\{?[#!]?OP_SERVICE_ACCOUNT_TOKEN/.test(word)) === true) {
+      return secret('printing the 1Password token')
     }
+    const use = program === undefined ? null : secretUse(program, args)
+    if (use !== null) return secret(use)
   }
   return null
+}
+
+const judgePaths = values => values.some(value => typeof value === 'string' && keychains.test(value))
+  ? secret('reading the Keychain files')
+  : null
+
+// Whether joeyday started this thread's chain in T3: the root, found by walking
+// up the parents, was created by the user. Anything unknown counts as not.
+function startedByJoey () {
+  const local = join(homedir(), '.local', 'bin', 't3')
+  // ALGOPEDIA_T3 lets the tests stand in for T3.
+  const t3 = process.env.ALGOPEDIA_T3 ?? (existsSync(local) ? local : 't3')
+  let id = process.env.T3CODE_THREAD_ID
+  const seen = new Set()
+  while (typeof id === 'string' && id !== '' && !seen.has(id) && seen.size < 12) {
+    seen.add(id)
+    const { thread } = JSON.parse(execFileSync(t3, ['thread', 'show', id, '--json'],
+      { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }))
+    if (thread.parentThreadId === null) return thread.createdBy === 'user'
+    id = thread.parentThreadId
+  }
+  return false
+}
+
+// Turn a use of credentials into a denial, unless the thread may have them.
+function settle (verdict) {
+  if (verdict === null || typeof verdict === 'string') return verdict
+  try {
+    if (startedByJoey()) return null
+  } catch {}
+  return `Blocked: ${verdict.secret} would reach credentials, which aren't available in automated threads. ` +
+    'This task needs Joey: stop and tell him.'
 }
 
 function judgeUrl (url) {
@@ -354,6 +481,9 @@ function judgeClaude (payload) {
   }
   if (name === 'Monitor') return required(input, 'command', judgeCommand)
   if (name === 'WebFetch') return required(input, 'url', judgeUrl)
+  if (name === 'Read') return required(input, 'file_path', path => judgePaths([path]))
+  if (name === 'Grep') return judgePaths([input.path])
+  if (name === 'Glob') return judgePaths([input.path, input.pattern])
   return judgeMcp(name, input)
 }
 
@@ -369,6 +499,10 @@ function judgeAntigravity (payload) {
     if (typeof args.Action !== 'string') return unchecked('no Action')
     if (args.Input === undefined) return /input/i.test(args.Action) ? unchecked('no Input') : null
     return required(args, 'Input', judgeCommand)
+  }
+  // The file tools, whatever they call the argument that names the place.
+  if (/^(view_|list_dir|grep_search|find_by_name)/.test(name)) {
+    return judgePaths(Object.entries(args).filter(([key]) => /path|dir|file/i.test(key)).map(([, value]) => value))
   }
   if (name === 'read_url_content' || name === 'open_browser_url') return required(args, 'Url', judgeUrl)
   // An MCP tool called directly, or through a tool that names it in its arguments.
@@ -386,7 +520,7 @@ const antigravity = process.argv.includes('--antigravity')
 let reason
 try {
   const payload = JSON.parse(readFileSync(0, 'utf8'))
-  reason = antigravity ? judgeAntigravity(payload) : judgeClaude(payload)
+  reason = settle(antigravity ? judgeAntigravity(payload) : judgeClaude(payload))
 } catch (error) {
   reason = `Blocked: the read guard could not check this call (${error.message}).`
 }
