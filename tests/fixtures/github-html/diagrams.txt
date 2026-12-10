@@ -1,0 +1,12 @@
+Removed: 1 × mermaid diagram (replaced with a placeholder), 1 × geojson map (replaced with a placeholder), 1 × topojson map (replaced with a placeholder), 1 × stl 3D model (replaced with a placeholder)
+Flagged: nothing
+
+| ⟦mermaid diagram omitted⟧
+| 
+| ⟦geojson map omitted⟧
+| 
+| ⟦topojson map omitted⟧
+| 
+| ⟦stl 3D model omitted⟧
+| 
+| shown

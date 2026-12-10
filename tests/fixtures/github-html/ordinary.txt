@@ -1,5 +1,5 @@
-Removed: nothing
-Flagged: nothing
+Removed: 1 × math (replaced with a placeholder)
+Flagged: 1 × collapsed section (kept and marked)
 
 | ## Heading
 | 
@@ -25,10 +25,14 @@ Flagged: nothing
 | 
 | More
 | 
+| ⟦collapsed on GitHub; Joey may not have seen this⟧
+| 
 | Inside.
+| 
+| ⟦end of collapsed section⟧
 | 
 | Note
 | 
 | An alert.
 | 
-| $x^2$ 🎉 R U R' U'
+| ⟦math omitted⟧ 🎉 R U R' U'

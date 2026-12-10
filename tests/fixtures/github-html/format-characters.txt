@@ -1,0 +1,4 @@
+Removed: 3 × link with no visible text, 7 × invisible character
+Flagged: 1 × mixed-script word
+
+| abc аbc⟦flag: mixed Latin/Cyrillic⟧ de á `x�[8my�z` ⠀ ́̂ shown

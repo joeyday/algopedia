@@ -1,0 +1,26 @@
+Removed: nothing
+Flagged: 2 × collapsed section (kept and marked)
+
+| one
+| 
+| ⟦collapsed on GitHub; Joey may not have seen this⟧
+| 
+| hidden words
+| 
+| second
+| 
+| ⟦end of collapsed section⟧
+| 
+| open
+| 
+| seen
+| 
+| empty
+| 
+| Details
+| 
+| ⟦collapsed on GitHub; Joey may not have seen this⟧
+| 
+| no summary
+| 
+| ⟦end of collapsed section⟧

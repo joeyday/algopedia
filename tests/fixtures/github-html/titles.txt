@@ -1,4 +1,4 @@
 Removed: nothing
 Flagged: nothing
 
-| [x](https://example.com) ![y](https://camo.githubusercontent.com/beda36a5fc35493beddfe07c4cd1ad12edfd8ef5addd2a16ceaa76c0f02f7b72/68747470733a2f2f6578616d706c652e636f6d2f792e706e67) [z](https://example.com) [z](https://example.com)
+| [x](https://example.com) ![](https://camo.githubusercontent.com/beda36a5fc35493beddfe07c4cd1ad12edfd8ef5addd2a16ceaa76c0f02f7b72/68747470733a2f2f6578616d706c652e636f6d2f792e706e67) [z](https://example.com) [z](https://example.com)

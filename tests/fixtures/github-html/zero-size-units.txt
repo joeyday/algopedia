@@ -1,0 +1,6 @@
+Removed: 6 × zero-size image, 6 × link with no visible text
+Flagged: nothing
+
+| shown
+| 
+| ![](https://camo.githubusercontent.com/70ccf55fe5455c88e85b20a76b601a538a7b86e061479fb1371490ed20576332/68747470733a2f2f6578616d706c652e636f6d2f6f6e652d706978656c2e706e67)

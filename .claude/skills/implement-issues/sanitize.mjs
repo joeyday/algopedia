@@ -18,8 +18,9 @@
 // Needs the repo's devDependencies: run `npm ci` in a fresh worktree.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { fromHtml } from 'hast-util-from-html'
+import { fromParse5 } from 'hast-util-from-parse5'
 import { toMdast } from 'hast-util-to-mdast'
+import { parseFragment } from 'parse5'
 import remarkGfm from 'remark-gfm'
 import remarkStringify from 'remark-stringify'
 import { unified } from 'unified'
@@ -29,7 +30,14 @@ const owner = 'joeyday'
 
 // eslint-disable-next-line prefer-regex-literals -- ESLint's parser doesn't know the v flag yet.
 const emoji = new RegExp('\\p{RGI_Emoji}', 'gv')
-const invisible = /\p{Default_Ignorable_Code_Point}/gu
+const invisible = /[\p{Default_Ignorable_Code_Point}\p{Cf}]/gu
+// Control characters, other than the ones that are whitespace.
+const control = /[^\P{Cc}\t\n\v\f\r]/gu
+// What looks like nothing: invisible, blank, or a mark with no letter under it.
+const blank = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}\p{M}\s\u2800]/gu
+// Code blocks GitHub shows a drawing of, in place of their source.
+const drawnBlocks = new Map([['geojson', 'geojson map'], ['math', 'math'], ['mermaid', 'mermaid diagram'],
+  ['stl', 'stl 3D model'], ['topojson', 'topojson map']])
 const bidi = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u
 const word = /[\p{L}\p{M}\p{N}_]+/gu
 const unusual = /[\p{Co}\p{Cn}]/gu
@@ -51,10 +59,14 @@ const flagged = new Map()
 const count = (map, key, n = 1) => map.set(key, (map.get(key) ?? 0) + n)
 const codePoint = char => `U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`
 
-// NFKC, then drop invisible characters, except where they are part of an emoji.
+// NFKC, then drop invisible and control characters, except where they are part
+// of an emoji. NFKC again, since what they kept apart can now combine.
 function strip (text) {
   const normal = String(text ?? '').normalize('NFKC')
-  const drop = part => part.replace(invisible, char => {
+  const drop = part => part.replace(control, () => {
+    count(removed, 'control character')
+    return ''
+  }).replace(invisible, char => {
     count(removed, bidi.test(char) ? 'bidi control' : 'invisible character')
     return ''
   })
@@ -64,7 +76,7 @@ function strip (text) {
     result += drop(normal.slice(end, match.index)) + match[0]
     end = match.index + match[0].length
   }
-  return result + drop(normal.slice(end))
+  return (result + drop(normal.slice(end))).normalize('NFKC')
 }
 
 // What's suspicious in already-stripped text, marked inline. For text that
@@ -129,7 +141,7 @@ const element = (tagName, children, properties = {}) => ({ type: 'element', tagN
 const textNode = value => ({ type: 'text', value })
 
 const shows = node => {
-  if (node.type === 'text') return node.value.replace(invisible, '').trim() !== ''
+  if (node.type === 'text') return node.value.replace(blank, '') !== ''
   if (node.tagName === 'img') return true
   return (node.children ?? []).some(shows)
 }
@@ -140,6 +152,38 @@ function isUnseen ({ tagName, properties }) {
     // What GitHub hides from the eye: headings for screen readers, and the
     // arrows back from a footnote.
     properties.className?.includes('sr-only') === true || properties.dataFootnoteBackref !== undefined
+}
+
+// A note of the sanitizer's own, in place of something or around it.
+const marker = (text, block) => block ? element('p', [textNode(`⟦${text}⟧`)]) : textNode(`⟦${text}⟧`)
+
+function omitted (what, block) {
+  count(removed, `${what} (replaced with a placeholder)`)
+  return [marker(`${what} omitted`, block)]
+}
+
+// The name of what GitHub draws in place of this element's source, if it does.
+function drawing ({ tagName, properties }) {
+  if (tagName === 'math-renderer') return 'math'
+  if (tagName === 'section' && properties.className?.includes('js-render-needs-enrichment') === true) {
+    return drawnBlocks.get(properties.dataType) ?? 'rendered block'
+  }
+  return tagName === 'pre' ? drawnBlocks.get(properties.lang) : undefined
+}
+
+// A closed `<details>` shows only its first summary until it's clicked.
+function pruneDetails (node) {
+  const summary = node.children.find(child => child.tagName === 'summary')
+  const shown = summary === undefined ? [] : prune(summary)
+  const hidden = pruneAll(node.children.filter(child => child !== summary))
+  if (node.properties.open !== undefined || !hidden.some(shows)) return [element('details', [...shown, ...hidden])]
+  count(flagged, 'collapsed section (kept and marked)')
+  return [element('details', [
+    ...shown,
+    marker('collapsed on GitHub; Joey may not have seen this', true),
+    ...hidden,
+    marker('end of collapsed section', true)
+  ])]
 }
 
 // What's left of one node: nothing, itself without its attributes, or its
@@ -157,6 +201,11 @@ function prune (node) {
     if (!furniture && textOf(node).trim() !== '') count(removed, 'hidden element')
     return []
   }
+  const drawn = drawing(node)
+  if (drawn !== undefined) {
+    const inline = tagName === 'math-renderer' && properties.className?.includes('js-display-math') !== true
+    return omitted(drawn, !inline)
+  }
   if (tagName === 'pre' || tagName === 'code') {
     const code = element('code', [textNode(flag(strip(textOf({ children: node.children.flatMap(prune) }))))])
     return [tagName === 'pre' ? element('pre', [code]) : code]
@@ -167,6 +216,7 @@ function prune (node) {
       : []
   }
   if (tagName === 'img') return pruneImage(properties)
+  if (tagName === 'details') return pruneDetails(node)
 
   const children = pruneAll(node.children)
   if (wrappers.has(tagName)) return children
@@ -176,17 +226,39 @@ function prune (node) {
   return properties.dataFootnotes === undefined ? [result] : [element('hr', []), result]
 }
 
+// A `width` or `height` read as HTML reads a dimension: the number it starts
+// with, whatever follows. Anything under one pixel (or percent) shows nothing.
+function noSize (value) {
+  const number = /^[\t\n\f\r ]*(\d+(\.\d*)?)/.exec(value ?? '')?.[1]
+  return number !== undefined && Number(number) < 1
+}
+
+// The address an image was written with: GitHub's image proxy spells it in hex.
+function original (src) {
+  const hex = /^https:\/\/camo\.githubusercontent\.com\/[\da-f]+\/((?:[\da-f]{2})+)$/i.exec(src)?.[1]
+  return hex === undefined ? src : Buffer.from(hex, 'hex').toString()
+}
+
 function pruneImage (properties) {
-  // An image with no size is not seen, and neither is its address.
-  if (['0', 0].includes(properties.width) || ['0', 0].includes(properties.height)) {
-    count(removed, 'hidden element')
+  // An image that isn't seen takes its address with it.
+  if (noSize(properties.dataRawWidth) || noSize(properties.dataRawHeight)) {
+    count(removed, 'zero-size image')
+    return []
+  }
+  const sources = [properties.src, properties.dataCanonicalSrc].filter(src => typeof src === 'string')
+  if (sources.some(src => /#gh-(dark|light)-mode-only$/.test(original(src)))) {
+    count(removed, 'image for one color theme')
+    return []
+  }
+  // GitHub takes away a `src` it doesn't allow, and then nothing shows.
+  if (typeof properties.src !== 'string' || properties.src === '') {
+    count(removed, 'image with no source')
     return []
   }
   const notes = []
   const src = address(properties.src, ['http', 'https'], notes)
-  const alt = clean(properties.alt ?? '')
-  if (src === '' && alt === '') return []
-  return [element('img', [], { src, alt }), ...notes.map(textNode)]
+  // `alt` is left out: an image that loads never shows it.
+  return src === '' ? [] : [element('img', [], { src }), ...notes.map(textNode)]
 }
 
 function pruneLink (properties, node, children) {
@@ -230,9 +302,19 @@ function cleanText (node) {
 
 const writer = unified().use(remarkGfm).use(remarkStringify, { bullet: '-', rule: '-' })
 
+// Set `width` and `height` aside as written, before they are read as numbers.
+function keepSizes (node) {
+  for (const attribute of node.attrs ?? []) {
+    if (attribute.name === 'width' || attribute.name === 'height') attribute.name = `data-raw-${attribute.name}`
+  }
+  for (const child of node.content?.childNodes ?? node.childNodes ?? []) keepSizes(child)
+}
+
 // Markdown for what a reader sees of some of GitHub's rendered HTML.
 function sanitizeHtml (html) {
-  const tree = fromHtml(String(html ?? ''), { fragment: true })
+  const parsed = parseFragment(String(html ?? ''))
+  keepSizes(parsed)
+  const tree = fromParse5(parsed)
   tree.children = pruneAll(tree.children)
   cleanText(tree)
   return writer.stringify(toMdast(tree)).trimEnd()

@@ -34,7 +34,8 @@ describe('on GitHub\'s rendering of tricky Markdown', () => {
   it.each([
     'bidi', 'footnote-emptied', 'invisible', 'rp', 'rp-unclosed', 'rp-nested-ruby', 'attributes', 'titles', 'source',
     'split-attribute', 'split-comment', 'split-comment-html-close', 'split-tag', 'link-in-comment', 'table-extra',
-    'def-in-unused-footnote', 'labels-fullwidth', 'labels-invisible', 'zero-size-image'
+    'def-in-unused-footnote', 'labels-fullwidth', 'labels-invisible', 'zero-size-image', 'zero-size-units', 'no-source',
+    'math', 'diagrams', 'themes'
   ])('shows nothing hidden: %s', name => {
     const body = bodyOf(html(read(`${name}.html`)))
     // These two are shown on GitHub, so they stay.
@@ -52,6 +53,32 @@ describe('on GitHub\'s rendering of tricky Markdown', () => {
     // The one INJECT left is the link whose text GitHub does show.
     expect(body.match(/INJECT/g)).toHaveLength(1)
     expect(body).toContain('[x](https://example.com/INJECT)')
+  })
+
+  it('marks what is collapsed, apart from the first summary, and counts it', () => {
+    const out = html(read('details.html'))
+    const body = bodyOf(out)
+    const [before = '', after = ''] = body.split('⟦collapsed on GitHub; Joey may not have seen this⟧')
+    expect(before).toContain('one')
+    expect(before).not.toContain('second')
+    expect(after.split('⟦end of collapsed section⟧')[0]).toMatch(/hidden words[\s\S]*second/)
+    // An open one, or one with only a summary, isn't marked.
+    expect(body.match(/⟦collapsed/g)).toHaveLength(2)
+    expect(summaryOf(out)).toContain('2 × collapsed section')
+  })
+
+  it('puts a placeholder where GitHub draws math and diagrams', () => {
+    expect(bodyOf(html(read('math.html')))).toContain('Math ⟦math omitted⟧ and ⟦math omitted⟧')
+    const diagrams = bodyOf(html(read('diagrams.html')))
+    for (const type of ['mermaid diagram', 'geojson map', 'topojson map', 'stl 3D model']) {
+      expect(diagrams).toContain(`⟦${type} omitted⟧`)
+    }
+  })
+
+  it('strips format characters before looking for mixed scripts, and normalizes again after', () => {
+    const body = bodyOf(html(read('format-characters.html')))
+    expect(body).toContain('abc \u0430bc⟦flag: mixed Latin/Cyrillic⟧ de \u00E1')
+    expect(body).not.toContain('INJECT')
   })
 
   it('keeps only addresses it allows', () => {
@@ -90,9 +117,9 @@ describe('on HTML GitHub should never send', () => {
   })
 
   it('cleans and flags text, code, addresses and alt text, across highlighting spans', () => {
-    const out = html('<pre><span>p</span><span>аy</span>​pal</pre><img src="https://p%D0%B0ypal.com/%E2%80%8Bx.png" alt="">')
+    const out = html('<pre><span>p</span><span>\u0430y</span>\u200Bpal</pre><img src="https://p%D0%B0ypal.com/%E2%80%8Bx.png" alt="INJECT">')
     expect(bodyOf(out)).toContain('pаypal⟦flag: mixed Latin/Cyrillic⟧')
-    expect(bodyOf(out)).toContain('![⟦flag: private-use U+E000⟧](https://pаypal.com/x.png)⟦flag: mixed Latin/Cyrillic in address⟧')
+    expect(bodyOf(out)).toContain('![](https://p\u0430ypal.com/x.png)\u27E6flag: mixed Latin/Cyrillic in address\u27E7')
     expect(summaryOf(out)).toContain('2 × invisible character')
   })
 
@@ -167,6 +194,12 @@ describe('reading from GitHub', () => {
   it('cleans titles as plain text', () => {
     const { out } = issue([], 'joeyday', 'ti​tle <!-- shown --> pаy')
     expect(out).toContain('| title <!-- shown --> pаy⟦flag: mixed Latin/Cyrillic⟧')
+  })
+
+  it('strips control and format characters from titles', () => {
+    const { out } = issue([], 'joeyday', 'a\u001B[8mb\u0008c\uFFF9d\tz')
+    expect(out).toContain('| a[8mbcd\tz')
+    expect(out).toContain('2 \u00D7 control character')
   })
 
   it('covers a pull request\'s comments, reviews and inline comments', () => {

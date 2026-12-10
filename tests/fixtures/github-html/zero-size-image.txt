@@ -1,4 +1,4 @@
-Removed: 2 × hidden element, 2 × link with no visible text
+Removed: 2 × zero-size image, 2 × link with no visible text
 Flagged: nothing
 
-| ![seen](https://camo.githubusercontent.com/a761b35d01016d60600be584b7ca540c1552cc8505a721f14e0e0269d4c71239/68747470733a2f2f6578616d706c652e636f6d2f7365656e2e706e67)
+| ![](https://camo.githubusercontent.com/a761b35d01016d60600be584b7ca540c1552cc8505a721f14e0e0269d4c71239/68747470733a2f2f6578616d706c652e636f6d2f7365656e2e706e67)

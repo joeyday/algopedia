@@ -1,0 +1,8 @@
+Removed: 4 × math (replaced with a placeholder)
+Flagged: nothing
+
+| Math ⟦math omitted⟧ and ⟦math omitted⟧ and ⟦math omitted⟧
+| 
+| ⟦math omitted⟧
+| 
+| shown
