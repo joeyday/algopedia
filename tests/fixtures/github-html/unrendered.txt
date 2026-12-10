@@ -1,0 +1,16 @@
+Removed: nothing
+Flagged: nothing
+
+| before \<script>alert("INJECT")\</script> after
+| 
+| \<style>INJECT {}\</style>
+| 
+| INJECT
+| 
+| x INJECT **INJECT** y
+| 
+| \<iframe src="INJECT">INJECT\</iframe>kept
+| 
+| INJECT
+| 
+| INJECT shown

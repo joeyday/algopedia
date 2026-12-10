@@ -1,0 +1,4 @@
+Removed: nothing
+Flagged: nothing
+
+| [x](https://example.com/real)

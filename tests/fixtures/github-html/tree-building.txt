@@ -1,0 +1,21 @@
+Removed: nothing
+Flagged: nothing
+
+| INJECT1
+| 
+| |   |
+| | - |
+| |   |
+| 
+| INJECT2
+| 
+| |         |
+| | ------- |
+| | INJECT3 |
+| 
+| INJECT4
+| 
+| |   |
+| | - |
+| 
+| shown

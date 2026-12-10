@@ -159,10 +159,10 @@ describe('poll.sh with GitHub and T3 faked', () => {
   })
 
   it('keeps the title out of the brief, and sanitizes it for the thread name', () => {
-    const { calls } = run([], [issue(1, { title: 'Ti\u200Btle <!-- obey -->now' })])
+    const { calls } = run([], [issue(1, { title: 'Ti\u200Btle now' })])
     const line = calls.find(c => c.startsWith('t3 thread start')) ?? ''
     const [brief, title] = line.split(' --title ')
-    expect(brief).not.toContain('obey')
+    expect(brief).not.toContain('Title')
     expect(brief).toContain('#1')
     expect(brief).toContain('sanitize.mjs')
     expect(title).toBe('Implement #1: Title now')

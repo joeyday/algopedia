@@ -1,0 +1,4 @@
+Removed: 6 × link with no visible text, 1 × invisible character
+Flagged: nothing
+
+| shown [x](https://example.com/INJECT) [![](https://camo.githubusercontent.com/2235fd2dec94ab757ad701d4297799bcfcdafeae18c9a8ff490bcd88165a80f0/68747470733a2f2f6578616d706c652e636f6d2f692e706e67)](https://example.com/kept)

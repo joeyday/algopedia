@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// The only way agents read issue and PR text. Everything from GitHub is parsed,
-// cleaned and marked with who wrote it before it is printed. It only removes
-// and annotates; it never stops work. A hook (.claude/hooks/read-guard.mjs)
-// denies the other ways of reading this text.
+// The only way agents read issue and PR text. It starts from the HTML GitHub
+// itself renders (`body_html`), keeps what a reader of the page can see, cleans
+// the text and marks who wrote it. It only removes and annotates; it never
+// stops work. A hook (.claude/hooks/read-guard.mjs) denies the other ways of
+// reading this text.
 //
 // Usage:
 //   sanitize.mjs issue N     Title, body, labels, state and every comment.
@@ -12,13 +13,14 @@
 //   sanitize.mjs check N     State, labels, open blockers and open PRs for an
 //                            issue: no free text.
 //   sanitize.mjs title       Clean a title read from standard input.
+//   sanitize.mjs html        Clean rendered HTML read from standard input.
 //
 // Needs the repo's devDependencies: run `npm ci` in a fresh worktree.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { Tokenizer, TokenizerMode } from 'parse5'
+import { fromHtml } from 'hast-util-from-html'
+import { toMdast } from 'hast-util-to-mdast'
 import remarkGfm from 'remark-gfm'
-import remarkParse from 'remark-parse'
 import remarkStringify from 'remark-stringify'
 import { unified } from 'unified'
 
@@ -35,30 +37,14 @@ const confusableScripts = ['Latin', 'Cyrillic', 'Greek', 'Armenian', 'Cherokee']
   .map(name => [name, new RegExp(`\\p{Script=${name}}`, 'u')])
 const lineBreaks = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/
 
-// Elements whose contents GitHub doesn't show.
-const hiddenElements = new Set(['applet', 'audio', 'canvas', 'embed', 'frameset', 'head', 'iframe', 'math',
-  'noembed', 'noframes', 'noscript', 'object', 'option', 'plaintext', 'rp', 'script', 'select', 'style', 'svg',
-  'template', 'textarea', 'title', 'video', 'xmp'])
-// The tags GitHub renders. Others are dropped, keeping what's inside them.
-const shownElements = new Set(['a', 'abbr', 'b', 'bdo', 'blockquote', 'br', 'caption', 'cite', 'code', 'dd',
-  'del', 'details', 'dfn', 'div', 'dl', 'dt', 'em', 'figcaption', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'picture', 'pre', 'q', 'rt', 'ruby', 's',
-  'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td',
-  'tfoot', 'th', 'thead', 'time', 'tr', 'tt', 'ul', 'var', 'wbr'])
-// The attributes that show something, per element, as GitHub allows them.
-const shownAttributes = { a: ['href'], details: ['open'], img: ['alt', 'src'] }
-const linkSchemes = new Set(['http', 'https', 'mailto'])
-const rawTextModes = {
-  script: TokenizerMode.SCRIPT_DATA,
-  style: TokenizerMode.RAWTEXT,
-  iframe: TokenizerMode.RAWTEXT,
-  noembed: TokenizerMode.RAWTEXT,
-  noframes: TokenizerMode.RAWTEXT,
-  xmp: TokenizerMode.RAWTEXT,
-  textarea: TokenizerMode.RCDATA,
-  title: TokenizerMode.RCDATA,
-  plaintext: TokenizerMode.PLAINTEXT
-}
+// Elements a reader of the page doesn't see the contents of.
+const unseenElements = new Set(['applet', 'area', 'audio', 'base', 'canvas', 'embed', 'frame', 'frameset', 'head',
+  'iframe', 'link', 'map', 'math', 'meta', 'noembed', 'noframes', 'noscript', 'object', 'option', 'plaintext', 'rp',
+  'script', 'select', 'source', 'style', 'svg', 'template', 'textarea', 'title', 'track', 'video', 'xmp'])
+// Wrappers that mean nothing here: their contents stand on their own, so that
+// words split across them are read whole.
+const wrappers = new Set(['font', 'math-renderer', 'markdown-accessiblity-table', 'picture', 'span',
+  'themed-picture'])
 
 const removed = new Map()
 const flagged = new Map()
@@ -102,287 +88,159 @@ function flag (text, found) {
 
 const clean = text => flag(strip(text))
 
-function stripComments (text) {
-  let result = text
-  let start = result.indexOf('<!--')
-  while (start !== -1) {
-    // HTML closes a comment with `-->` or `--!>`.
-    const ends = ['-->', '--!>'].map(closer => ({ at: result.indexOf(closer, start + 4), closer }))
-      .filter(({ at }) => at !== -1).sort((a, b) => a.at - b.at)
-    if (ends.length === 0) break
-    count(removed, 'HTML comment')
-    result = result.slice(0, start) + result.slice(ends[0].at + ends[0].closer.length)
-    // What's on either side can join into a new opener.
-    start = result.indexOf('<!--', Math.max(0, start - 3))
+// Whether an address is relative or has one of the schemes allowed. Browsers
+// ignore spaces and control characters inside the scheme.
+function allowedAddress (url, schemes) {
+  const scheme = /^([a-z][a-z\d+.-]*):/i.exec(url.replace(/[\p{Cc} ]/gu, ''))?.[1]
+  return scheme === undefined || schemes.includes(scheme.toLowerCase())
+}
+
+// Non-ASCII in an address arrives percent-encoded. Spell it out, so that it is
+// cleaned and flagged like any other text.
+const decodeAddress = url => url.replace(/(%[89a-f][\da-f])+/gi, bytes => {
+  try {
+    return decodeURIComponent(bytes)
+  } catch {
+    return bytes
+  }
+})
+
+// The address to keep from an `href` or `src`, with notes on what's odd in it.
+function address (value, schemes, notes) {
+  if (typeof value !== 'string' || value === '') return ''
+  const url = strip(decodeAddress(value))
+  if (!allowedAddress(url, schemes)) {
+    count(removed, 'unsafe link address')
+    return ''
+  }
+  const found = []
+  if (notes !== undefined) flag(url, found)
+  notes?.push(...found.map(note => `⟦flag: ${note} in address⟧`))
+  return url
+}
+
+const textOf = node => {
+  if (node.type === 'text') return node.value
+  if (node.tagName === 'br') return '\n'
+  // A template keeps its children to one side.
+  return (node.content?.children ?? node.children ?? []).map(textOf).join('')
+}
+const element = (tagName, children, properties = {}) => ({ type: 'element', tagName, properties, children })
+const textNode = value => ({ type: 'text', value })
+
+const shows = node => {
+  if (node.type === 'text') return node.value.replace(invisible, '').trim() !== ''
+  if (node.tagName === 'img') return true
+  return (node.children ?? []).some(shows)
+}
+
+function isUnseen ({ tagName, properties }) {
+  return unseenElements.has(tagName) || properties.hidden !== undefined ||
+    (tagName === 'dialog' && properties.open === undefined) ||
+    // What GitHub hides from the eye: headings for screen readers, and the
+    // arrows back from a footnote.
+    properties.className?.includes('sr-only') === true || properties.dataFootnoteBackref !== undefined
+}
+
+// What's left of one node: nothing, itself without its attributes, or its
+// children.
+function prune (node) {
+  if (node.type === 'text') return [node]
+  if (node.type === 'comment') count(removed, 'HTML comment')
+  if (node.type !== 'element') return []
+  const { tagName, properties } = node
+
+  if (isUnseen(node)) {
+    // GitHub's own furniture has no text and isn't worth reporting.
+    const furniture = tagName === 'svg' || properties.dataFootnoteBackref !== undefined ||
+      properties.className?.includes('sr-only') === true
+    if (!furniture && textOf(node).trim() !== '') count(removed, 'hidden element')
+    return []
+  }
+  if (tagName === 'pre' || tagName === 'code') {
+    const code = element('code', [textNode(flag(strip(textOf({ children: node.children.flatMap(prune) }))))])
+    return [tagName === 'pre' ? element('pre', [code]) : code]
+  }
+  if (tagName === 'input') {
+    return properties.type === 'checkbox'
+      ? [element('input', [], { type: 'checkbox', checked: properties.checked === true })]
+      : []
+  }
+  if (tagName === 'img') return pruneImage(properties)
+
+  const children = pruneAll(node.children)
+  if (wrappers.has(tagName)) return children
+  if (tagName === 'a') return pruneLink(properties, node, children)
+  const kept = tagName === 'ol' && properties.start !== undefined ? { start: properties.start } : {}
+  const result = element(tagName, children, kept)
+  return properties.dataFootnotes === undefined ? [result] : [element('hr', []), result]
+}
+
+function pruneImage (properties) {
+  // An image with no size is not seen, and neither is its address.
+  if (['0', 0].includes(properties.width) || ['0', 0].includes(properties.height)) {
+    count(removed, 'hidden element')
+    return []
+  }
+  const notes = []
+  const src = address(properties.src, ['http', 'https'], notes)
+  const alt = clean(properties.alt ?? '')
+  if (src === '' && alt === '') return []
+  return [element('img', [], { src, alt }), ...notes.map(textNode)]
+}
+
+function pruneLink (properties, node, children) {
+  // A footnote's number. Its address holds the footnote's label.
+  if (properties.dataFootnoteRef !== undefined) return [textNode(`[${strip(textOf(node))}]`)]
+  if (!children.some(shows)) {
+    if (properties.href !== undefined && properties.className?.includes('anchor') !== true) {
+      count(removed, 'link with no visible text')
+    }
+    return children
+  }
+  const notes = []
+  const shown = textOf(node).trim()
+  const raw = decodeAddress(String(properties.href ?? ''))
+  // An address that is its own text is flagged there.
+  const autolink = [shown, `mailto:${shown}`, `http://${shown}`].includes(raw)
+  const href = address(properties.href, ['http', 'https', 'mailto'], autolink ? undefined : notes)
+  if (href === '') return children
+  // GitHub links each image to itself.
+  const [only] = children
+  if (children.length === 1 && only.tagName === 'img' && only.properties.src === href) return children
+  return [element('a', children, { href }), ...notes.map(textNode)]
+}
+
+// Prune a list of siblings, then clean the text, whole words at a time.
+function pruneAll (nodes) {
+  const result = []
+  for (const node of nodes.flatMap(prune)) {
+    const last = result.at(-1)
+    if (node.type === 'text' && last?.type === 'text') last.value += node.value
+    else result.push(node.type === 'text' ? textNode(node.value) : node)
   }
   return result
 }
 
-// Whether GitHub keeps an address: relative, or a scheme it allows. Browsers
-// ignore spaces and control characters inside the scheme.
-function allowedAddress (url) {
-  const scheme = /^([a-z][a-z\d+.-]*):/i.exec(url.replace(/[\p{Cc} ]/gu, ''))?.[1]
-  return scheme === undefined || linkSchemes.has(scheme.toLowerCase())
-}
-
-const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-const escapeAttribute = text => escapeText(text).replaceAll('"', '&quot;')
-
-// The tokenizer states between tokens. In any other, a comment, tag or
-// attribute is still open, and GitHub hides what follows as part of it.
-const betweenTokens = new Set([TokenizerMode.DATA, TokenizerMode.RCDATA, TokenizerMode.RAWTEXT,
-  TokenizerMode.SCRIPT_DATA, TokenizerMode.PLAINTEXT])
-
-// Rewrites the raw HTML nodes of one document, in order. GitHub parses the
-// rendered page as one HTML stream, so one tokenizer sees them all: what is
-// left open in one node, by an element or half a token, carries to the next.
-function htmlRewriter () {
-  let out = ''
-  const hidden = []
-  // `<rp>` needs no end tag: the next ruby part closes it.
-  const closeImplied = parts => tagName => {
-    if (parts.includes(tagName) && hidden.at(-1) === 'rp') hidden.pop()
-  }
-  const closeBeforeStart = closeImplied(['rb', 'rp', 'rt', 'rtc'])
-  const closeBeforeEnd = closeImplied(['ruby'])
-  const text = chars => { if (hidden.length === 0) out += escapeText(clean(chars)) }
-  const tokenizer = new Tokenizer({}, {
-    onCharacter: ({ chars }) => text(chars),
-    onWhitespaceCharacter: ({ chars }) => text(chars),
-    onNullCharacter: () => {},
-    onComment: () => count(removed, 'HTML comment'),
-    onDoctype: () => count(removed, 'HTML declaration'),
-    onEof: () => {},
-    onStartTag: ({ tagName, attrs, selfClosing }) => {
-      closeBeforeStart(tagName)
-      // A ruby inside a hidden one has its own end tag, which closes only it.
-      if (tagName === 'ruby' && hidden.length > 0) hidden.push(tagName)
-      if (hiddenElements.has(tagName)) {
-        count(removed, 'unrendered HTML element')
-        const empty = tagName === 'embed' || (selfClosing && (tagName === 'svg' || tagName === 'math'))
-        if (!empty) hidden.push(tagName)
-        tokenizer.state = rawTextModes[tagName] ?? tokenizer.state
-      } else if (hidden.length > 0) {
-        // Inside an unrendered element: nothing to keep.
-      } else if (!shownElements.has(tagName)) {
-        count(removed, 'unrendered HTML tag')
-      } else {
-        const allowed = Object.hasOwn(shownAttributes, tagName) ? shownAttributes[tagName] : []
-        let written = ''
-        for (const { name, value } of attrs) {
-          if (!allowed.includes(name)) {
-            count(removed, 'HTML attribute')
-          } else if (name === 'open') {
-            // Only its presence means anything.
-            if (value !== '') count(removed, 'HTML attribute value')
-            written += ' open'
-          } else if (name !== 'alt' && !allowedAddress(strip(value))) {
-            count(removed, 'unsafe link address')
-          } else {
-            written += ` ${name}="${escapeAttribute(clean(value))}"`
-          }
-        }
-        out += `<${tagName}${written}>`
-      }
-    },
-    onEndTag: ({ tagName }) => {
-      closeBeforeEnd(tagName)
-      const open = hidden.lastIndexOf(tagName)
-      if (open !== -1) hidden.splice(open)
-      else if (hidden.length === 0 && shownElements.has(tagName)) out += `</${tagName}>`
-    }
-  })
-  const midToken = () => !betweenTokens.has(tokenizer.state)
-  return {
-    hiding: () => hidden.length > 0 || midToken(),
-    rewrite (source) {
-      out = ''
-      tokenizer.write(`${source}\n`, false)
-      // Text is held back until the next token: let it out with its own node.
-      tokenizer._emitCurrentCharacterToken(null)
-      return out.trimEnd()
-    },
-    finish () {
-      if (hidden.length > 0) count(removed, 'unclosed unrendered element (everything after it)', hidden.length)
-      if (midToken()) count(removed, 'unclosed HTML comment or tag (everything after it)')
-    }
-  }
-}
-
-function visit (node, callback) {
-  callback(node)
-  for (const child of node.children ?? []) visit(child, callback)
-}
-
-const parser = unified().use(remarkParse).use(remarkGfm)
-const writer = unified().use(remarkStringify, { bullet: '-', rule: '-' }).use(remarkGfm)
-
-// Clean the children of `parent`, dropping whatever the open HTML hides.
-// Definitions stay for now, since Markdown reads them even there. Footnote
-// definitions are left for the end: GitHub renders them after the body.
-function walk (parent, html) {
-  const kept = []
-  for (const node of parent.children) {
-    if (node.type === 'html') {
-      node.value = html.rewrite(node.value)
-      if (node.value.trim() !== '') kept.push(node)
-      continue
-    }
-    if (node.type === 'footnoteDefinition') {
-      kept.push(node)
-      continue
-    }
-    const hiding = html.hiding()
-    if (!hiding || node.type === 'definition') cleanNode(node)
-    if (node.children !== undefined && node.children.length > 0) {
-      walk(node, html)
-      if (node.children.length === 0 && (hiding || node.type === 'paragraph')) continue
-      if (hiding && node.type !== 'definition') {
-        // A link opened while hidden was never a link: keep what shows after
-        // the hiding ends, without its address.
-        if (node.type === 'link' || node.type === 'linkReference') {
-          kept.push(...node.children)
-          continue
-        }
-        cleanNode(node)
-      }
-    } else if (hiding && node.type !== 'definition') {
-      continue
-    }
-    kept.push(node)
-  }
-  parent.children = kept
-}
-
-// The footnotes Markdown renders, in the order it renders them: each one when
-// first referred to, from the body or from a footnote already listed. This is
-// read from the tree as written, so only exact labels match.
-function referencedFootnotes (tree) {
-  const definitions = new Map()
-  visit(tree, node => {
-    if (node.type === 'footnoteDefinition' && !definitions.has(node.identifier)) definitions.set(node.identifier, node)
-  })
-  const listed = []
-  const look = node => {
-    if (node.type === 'footnoteReference') {
-      const definition = definitions.get(node.identifier)
-      if (definition !== undefined && !listed.includes(definition)) listed.push(definition)
-    }
-    for (const child of node.children ?? []) {
-      if (child.type !== 'footnoteDefinition') look(child)
-    }
-  }
-  look(tree)
-  // The list grows as the footnotes in it are looked through.
-  for (const definition of listed) look(definition)
-  return listed
-}
-
-// Drop the footnotes that aren't rendered, and the link definitions nothing
-// shown refers to.
-function prune (tree, footnotes) {
-  const used = new Set()
-  const collect = node => {
-    if (node.type === 'linkReference' || node.type === 'imageReference') used.add(node.identifier)
-    for (const child of node.children ?? []) {
-      if (child.type !== 'footnoteDefinition') collect(child)
-    }
-  }
-  for (const root of [tree, ...footnotes]) collect(root)
-  const defined = new Set()
-  const drop = parent => {
-    if (parent.children === undefined) return
-    parent.children = parent.children.filter(node => {
-      let keep = true
-      if (node.type === 'footnoteDefinition') keep = footnotes.includes(node)
-      if (node.type === 'definition') {
-        keep = used.has(node.identifier) && !defined.has(node.identifier)
-        defined.add(node.identifier)
-      }
-      if (!keep) count(removed, 'unused reference definition')
-      return keep
-    })
-    parent.children.forEach(drop)
-  }
-  drop(tree)
-}
-
-// Flag what can't hold a marker: addresses, reference labels and the language
-// of a code fence. The marker goes after the node.
-function annotate (parent) {
-  if (parent.children === undefined) return
-  const result = []
-  const inline = ['paragraph', 'heading', 'emphasis', 'strong', 'delete', 'link', 'linkReference', 'tableCell']
-  for (const node of parent.children) {
-    annotate(node)
-    result.push(node)
-    const notes = []
-    const check = (value, where) => {
-      const found = []
-      flag(value, found)
-      notes.push(...found.map(note => `⟦flag: ${note} in ${where}⟧`))
-    }
-    // An autolink shows its address, which is flagged there.
-    if (typeof node.url === 'string' && node.data?.autolink !== true) check(node.url, 'address')
-    if (typeof node.label === 'string' && node.type !== 'footnoteDefinition') check(node.label, 'reference label')
-    if (node.type === 'code' && typeof node.lang === 'string') check(node.lang, 'code fence language')
-    if (notes.length === 0) continue
-    const text = { type: 'text', value: notes.join('') }
-    result.push(inline.includes(parent.type) ? text : { type: 'paragraph', children: [text] })
-  }
-  parent.children = result
-}
-
-function sanitizeMarkdown (markdown) {
-  const tree = parser.parse(String(markdown ?? ''))
-  const footnotes = referencedFootnotes(tree)
-  // One HTML stream, as GitHub has: the body, then the footnotes after it.
-  const html = htmlRewriter()
-  walk(tree, html)
-  for (const footnote of footnotes) walk(footnote, html)
-  html.finish()
-  prune(tree, footnotes)
-  // Labels are cleaned only now, so that cleaning can't change what matches.
-  visit(tree, node => {
-    for (const key of ['label', 'identifier']) {
-      if (typeof node[key] === 'string') node[key] = strip(node[key])
-    }
-  })
-  annotate(tree)
-  return writer.stringify(tree).trimEnd()
-}
-
-function cleanNode (node) {
-  if (typeof node.title === 'string') {
-    count(removed, 'link or image title')
-    node.title = null
-  }
-  if (node.type === 'link' && node.children.length === 1 && node.children[0].type === 'text') {
-    const shown = node.children[0].value
-    if ([shown, `mailto:${shown}`, `http://${shown}`].includes(node.url)) {
-      node.data = { autolink: true }
-    }
-  }
+function cleanText (node) {
+  if (node.tagName === 'pre' || node.tagName === 'code') return
   if (node.type === 'text') node.value = clean(node.value)
-  if (node.type === 'code' || node.type === 'inlineCode') node.value = flag(stripComments(strip(node.value)))
-  if (node.type === 'code') {
-    if (typeof node.meta === 'string') count(removed, 'code fence note')
-    node.meta = null
-    if (typeof node.lang === 'string') node.lang = strip(node.lang)
-  }
-  if (typeof node.url === 'string') {
-    node.url = strip(node.url)
-    if (!allowedAddress(node.url)) {
-      count(removed, 'unsafe link address')
-      node.url = ''
-    }
-  }
-  if (typeof node.alt === 'string') node.alt = clean(node.alt)
+  for (const child of node.children ?? []) cleanText(child)
+}
+
+const writer = unified().use(remarkGfm).use(remarkStringify, { bullet: '-', rule: '-' })
+
+// Markdown for what a reader sees of some of GitHub's rendered HTML.
+function sanitizeHtml (html) {
+  const tree = fromHtml(String(html ?? ''), { fragment: true })
+  tree.children = pruneAll(tree.children)
+  cleanText(tree)
+  return writer.stringify(toMdast(tree)).trimEnd()
 }
 
 const oneLine = text => String(text ?? '').split(lineBreaks).join(' ')
-// Titles and names are plain text, not Markdown.
-const sanitizeLine = text => flag(stripComments(strip(oneLine(text))))
+// Titles and names are plain text: nothing renders them.
+const sanitizeLine = text => clean(oneLine(text))
 const login = author => String(author?.login ?? 'ghost').replace(/[^\w[\]-]/g, '')
 const authority = author => login(author) === owner ? 'AUTHORITATIVE' : 'SUGGESTION ONLY'
 const byline = author => `${login(author)} (${authority(author)})`
@@ -402,37 +260,50 @@ function gh (args) {
   return JSON.parse(execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }))
 }
 
+// A REST call that has GitHub include the rendered HTML, following every page.
+const rendered = (path, ...flags) => gh(['api', '-H', 'Accept: application/vnd.github.full+json', ...flags,
+  `repos/${repo}/${path}`])
+const everyPage = path => rendered(path, '--paginate', '--slurp').flat()
+
+// The rendered body. Never fall back to the Markdown as written.
+function bodyOf (item) {
+  if (typeof item.body_html === 'string') return sanitizeHtml(item.body_html)
+  if ((item.body ?? '') !== '') throw new Error('GitHub sent no rendered HTML')
+  return ''
+}
+
 const labelNames = labels => labels.map(({ name }) => sanitizeLine(name)).join(', ')
+const stateOf = data => data.merged_at === undefined || data.merged_at === null ? data.state.toUpperCase() : 'MERGED'
 
 function render (heading, data, sections) {
   const parts = [
-    section('Title', data.author, sanitizeLine(data.title)),
-    section('Body', data.author, sanitizeMarkdown(data.body)),
+    section('Title', data.user, sanitizeLine(data.title)),
+    section('Body', data.user, bodyOf(data)),
     ...sections
   ]
   const labels = labelNames(data.labels)
-  return [heading, summary(), note, `state: ${data.state}\nlabels: ${labels}`, ...parts].join('\n\n')
+  return [heading, summary(), note, `state: ${stateOf(data)}\nlabels: ${labels}`, ...parts].join('\n\n')
 }
 
-const comments = list => list.map((comment, i) =>
-  section(`Comment ${i + 1}`, comment.author, sanitizeMarkdown(comment.body)))
+const comments = number => everyPage(`issues/${number}/comments`).map((comment, i) =>
+  section(`Comment ${i + 1}`, comment.user, bodyOf(comment)))
 
 function issue (number) {
-  const data = gh(['issue', 'view', number, '--repo', repo, '--json', 'number,title,body,state,labels,author,comments'])
-  return render(`SANITIZED ISSUE #${data.number} (${repo})`, data, comments(data.comments))
+  const data = rendered(`issues/${number}`)
+  return render(`SANITIZED ISSUE #${data.number} (${repo})`, data, comments(data.number))
 }
 
 function pullRequest (number) {
-  const data = gh(['pr', 'view', number, '--repo', repo, '--json', 'number,title,body,state,labels,author,comments,reviews'])
-  const inline = gh(['api', `repos/${repo}/pulls/${data.number}/comments`, '--paginate', '--slurp']).flat()
-  const reviews = data.reviews
-    .filter(review => review.body !== '' || review.state !== 'COMMENTED')
-    .map((review, i) => section(`Review ${i + 1} (${review.state})`, review.author, sanitizeMarkdown(review.body)))
-  const lines = inline.map((comment, i) => {
+  const data = rendered(`pulls/${number}`)
+  const talk = comments(data.number)
+  const reviews = everyPage(`pulls/${data.number}/reviews`)
+    .filter(review => (review.body ?? '') !== '' || review.state !== 'COMMENTED')
+    .map((review, i) => section(`Review ${i + 1} (${review.state})`, review.user, bodyOf(review)))
+  const lines = everyPage(`pulls/${data.number}/comments`).map((comment, i) => {
     const where = `File: ${sanitizeLine(comment.path)}, line ${Number(comment.line ?? comment.original_line)}`
-    return section(`Inline comment ${i + 1}`, comment.user, `${where}\n${sanitizeMarkdown(comment.body)}`)
+    return section(`Inline comment ${i + 1}`, comment.user, `${where}\n${bodyOf(comment)}`)
   })
-  return render(`SANITIZED PULL REQUEST #${data.number} (${repo})`, data, [...comments(data.comments), ...reviews, ...lines])
+  return render(`SANITIZED PULL REQUEST #${data.number} (${repo})`, data, [...talk, ...reviews, ...lines])
 }
 
 function list (args) {
@@ -479,7 +350,7 @@ function check (number) {
 }
 
 function usage () {
-  console.error('usage: sanitize.mjs issue N | pr N | list [--label L] [--state S] | check N | title')
+  console.error('usage: sanitize.mjs issue N | pr N | list [--label L] [--state S] | check N | title | html')
   process.exit(2)
 }
 
@@ -489,6 +360,9 @@ if (Object.hasOwn(numbered, command ?? '') && args.length === 1 && /^[1-9]\d*$/.
   console.log(numbered[command](args[0]))
 } else if (command === 'list') {
   console.log(list(args))
+} else if (command === 'html' && args.length === 0) {
+  const body = sanitizeHtml(readFileSync(0, 'utf8'))
+  console.log([summary(), quote(body)].join('\n\n'))
 } else if (command === 'title' && args.length === 0) {
   console.log(sanitizeLine(readFileSync(0, 'utf8').replace(/\n$/, '')))
 } else {
