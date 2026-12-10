@@ -287,3 +287,53 @@ describe('flags on what cannot hold a marker', () => {
     expect(summaryOf(out)).toContain('mixed-script word')
   })
 })
+
+describe('mirroring how GitHub renders', () => {
+  it.each([
+    ['an element left open in the body swallows a footnote', 'Hi[^1]\n\n<template>\n\n[^1]: INJECT'],
+    ['an element left open in one footnote swallows the next', 'Hi[^1] and [^2]\n\n[^1]: <template>\n\n[^2]: INJECT'],
+    ['a comment left open in the body swallows a footnote', 'Hi[^1]\n\n<div>\n<!--\n\n[^1]: INJECT'],
+    ['footnotes render in the order referred to', 'Hi[^2] and [^1]\n\n[^1]: INJECT\n\n[^2]: <template>'],
+    ['a link opening inside a hidden element', '<template>\n\n[a</template>b](https://evil.com/INJECT)'],
+    ['a link opening inside a comment', '<div>\n<!--\n\n[a<span>--></span>b](https://evil.com/INJECT)'],
+    ['a reference link opening inside a hidden element', '<template>\n\n[a</template>b][r]\n\n[r]: https://evil.com/INJECT'],
+    ['a nested ruby inside rp', '<ruby>A<rp><ruby>INJECT</ruby><rt>b</rt></ruby>'],
+    ['a nested ruby end tag inside rp', '<ruby>A<rp><ruby>x</ruby>INJECT<rt>b</rt></ruby>'],
+    ['attributes GitHub drops', '<div alt="INJECT" href="INJECT" src="INJECT" open="INJECT">visible</div>'],
+    ['a value on open', '<details open="INJECT">visible</details>'],
+    ['an address with a scheme GitHub drops', '<a href="data:INJECT">x</a> <img src=" java\tscript:INJECT"> [y](data:INJECT) [z][r]\n\n[r]: vbscript:INJECT']
+  ])('hides it: %s', (_, markdown) => {
+    const out = issue(markdown)
+    expect(out).not.toContain('INJECT')
+    expect(summaryOf(out)).not.toBe('Removed: nothing\nFlagged: nothing')
+  })
+
+  it('keeps the words of a link that shows once the hiding ends, without its address', () => {
+    expect(bodyOf(issue('<template>\n\n[a</template>b](https://example.com)'))).toContain('b')
+  })
+
+  it('keeps the attributes GitHub shows', () => {
+    const html = '<details open><summary><a href="https://example.com/x">x</a> <a href="/y">y</a> <img alt="alt text" src="a.png"></summary></details>'
+    expect(bodyOf(issue(html))).toBe(html)
+  })
+
+  it('shows a footnote after the hiding closes', () => {
+    expect(issue('Hi[^1] and [^2]\n\n[^1]: <template>\n\n[^2]: </template> SHOWN')).toContain('SHOWN')
+  })
+
+  it.each([
+    ['a fullwidth label', '[x][a]\n\n[\uFF41]: https://evil.com/INJECT\n\n[a]: https://example.com/real'],
+    ['an invisible character in a label', '[x][a]\n\n[a\u200B]: https://evil.com/INJECT\n\n[a]: https://example.com/real'],
+    ['a superscript footnote label', 'x[^1]\n\n[^\u00B9]: INJECT\n\n[^1]: https://example.com/real']
+  ])('does not let %s take over the real definition', (_, markdown) => {
+    const out = issue(markdown)
+    expect(out).not.toContain('INJECT')
+    expect(out).toContain('https://example.com/real')
+  })
+
+  it('does not let an unrendered footnote change what follows', () => {
+    const out = issue('Hi[^1]\n\n[^0]: <template>\n\n[^1]: SHOWN')
+    expect(out).toContain('SHOWN')
+    expect(summaryOf(out)).toBe('Removed: 1 × unused reference definition\nFlagged: nothing')
+  })
+})

@@ -195,19 +195,30 @@ function judgeApi (args) {
 const writing = new Set(['checkout', 'checks', 'close', 'comment', 'create', 'delete', 'develop', 'diff', 'edit',
   'lock', 'merge', 'pin', 'ready', 'reopen', 'revert', 'review', 'transfer', 'unlock', 'unpin', 'update-branch'])
 
+const reading = ['view', 'list', 'ls', 'status']
+// `gh` flags that can come before a command and take the next word.
+const leadingValueFlags = ['-R', '--repo', '--hostname', '--json', '--jq', '-q', '--template', '-t']
+
 function judgeGh (args) {
-  const [group] = positionals(args, ['-R', '--repo', '--hostname', '--json', '--jq', '-q', '--template', '-t'])
-  if (group === 'api') return judgeApi(args.slice(args.indexOf('api') + 1))
+  let at = 0
+  while (at < args.length && args[at].startsWith('-')) at += leadingValueFlags.includes(args[at]) ? 2 : 1
+  const group = args[at]
+  const rest = args.slice(at + 1)
+  if (group === 'api') return judgeApi(rest)
   if (group === 'search') return denial('`gh search`')
   if (group !== 'issue' && group !== 'pr') return null
-  // Which flags take a value isn't known here, so a reading subcommand counts
-  // wherever it appears, and otherwise the first word has to be a writing one.
-  const words = positionals(args.slice(args.indexOf(group) + 1), ['-R', '--repo'])
-  const read = words.find(word => ['view', 'list', 'ls', 'status'].includes(word))
-  if (read !== undefined) {
-    return read !== 'status' && readsOnlySafeFields(args) ? null : denial(`\`gh ${group} ${read}\``)
+  while (/^(-R|--repo)/.test(rest[0] ?? '')) rest.splice(0, ['-R', '--repo'].includes(rest[0]) ? 2 : 1)
+  const judge = word => {
+    if (reading.includes(word)) {
+      return word !== 'status' && readsOnlySafeFields(args) ? null : denial(`\`gh ${group} ${word}\``)
+    }
+    return word === undefined || writing.has(word) ? null : denial(`\`gh ${group} ${word}\``)
   }
-  return words.length === 0 || writing.has(words[0]) ? null : denial(`\`gh ${group} ${words[0]}\``)
+  if (rest[0] === undefined || !rest[0].startsWith('-')) return judge(rest[0])
+  // Another flag comes first, and which flags take a value isn't known here, so
+  // a reading subcommand counts wherever it appears.
+  const words = positionals(rest, ['-R', '--repo'])
+  return judge(words.find(word => reading.includes(word)) ?? words[0])
 }
 
 const githubUrl = /(^|\/\/|@)(((www|api|gist)\.)?github\.com|[\w-]+\.githubusercontent\.com)([:/?#]|$)/i
@@ -353,9 +364,10 @@ function judgeAntigravity (payload) {
   if (!isObject(args)) return unchecked('no arguments')
   if (name === 'run_command') return required(args, 'CommandLine', judgeCommand)
   // Typing into a running command.
-  if (name === 'manage_task' || name === 'send_command_input') {
-    if (name === 'manage_task' && typeof args.Action !== 'string') return unchecked('no Action')
-    if (args.Input === undefined) return /input/i.test(args.Action ?? '') ? unchecked('no Input') : null
+  if (name === 'send_command_input') return required(args, 'Input', judgeCommand)
+  if (name === 'manage_task') {
+    if (typeof args.Action !== 'string') return unchecked('no Action')
+    if (args.Input === undefined) return /input/i.test(args.Action) ? unchecked('no Input') : null
     return required(args, 'Input', judgeCommand)
   }
   if (name === 'read_url_content' || name === 'open_browser_url') return required(args, 'Url', judgeUrl)

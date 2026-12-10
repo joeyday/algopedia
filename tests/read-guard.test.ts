@@ -93,6 +93,13 @@ const deniedCommands = [
 ]
 
 const allowedCommands = [
+  'gh issue edit 84 --add-label list',
+  'gh pr create --title status --body hi',
+  'gh issue comment 84 --body view',
+  'gh pr checkout 85 --branch view',
+  'gh -R joeyday/algopedia issue edit 84 --add-label list',
+  'gh issue -R joeyday/algopedia comment 84 --body list',
+  'gh pr --repo=joeyday/algopedia comment 85 --body status',
   'if true; then echo gh issue view 84; fi',
   'env FOO=1 echo gh issue view 84',
   'xargs -I {} echo gh issue view {}',
@@ -214,6 +221,10 @@ describe('the read guard under Antigravity', () => {
     ['manage_task', { Action: 'send_input', TaskId: 't' }, 'deny'],
     ['manage_task', { Action: 'status', TaskId: 't' }, 'ask'],
     ['manage_task', {}, 'deny'],
+    ['send_command_input', { Input: 'ls\n' }, 'ask'],
+    ['send_command_input', { Input: 'gh issue view 84\n' }, 'deny'],
+    ['send_command_input', { input: 'gh issue view 84' }, 'deny'],
+    ['send_command_input', {}, 'deny'],
     ['read_url_content', {}, 'deny'],
     ['mcp_t3-code_pull_request_list', {}, 'deny'],
     ['mcp_t3-code_list_thread_issues', {}, 'deny'],

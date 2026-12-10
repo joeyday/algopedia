@@ -45,7 +45,9 @@ const shownElements = new Set(['a', 'abbr', 'b', 'bdo', 'blockquote', 'br', 'cap
   'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'picture', 'pre', 'q', 'rt', 'ruby', 's',
   'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td',
   'tfoot', 'th', 'thead', 'time', 'tr', 'tt', 'ul', 'var', 'wbr'])
-const shownAttributes = new Set(['alt', 'href', 'open', 'src'])
+// The attributes that show something, per element, as GitHub allows them.
+const shownAttributes = { a: ['href'], details: ['open'], img: ['alt', 'src'] }
+const linkSchemes = new Set(['http', 'https', 'mailto'])
 const rawTextModes = {
   script: TokenizerMode.SCRIPT_DATA,
   style: TokenizerMode.RAWTEXT,
@@ -116,6 +118,13 @@ function stripComments (text) {
   return result
 }
 
+// Whether GitHub keeps an address: relative, or a scheme it allows. Browsers
+// ignore spaces and control characters inside the scheme.
+function allowedAddress (url) {
+  const scheme = /^([a-z][a-z\d+.-]*):/i.exec(url.replace(/[\p{Cc} ]/gu, ''))?.[1]
+  return scheme === undefined || linkSchemes.has(scheme.toLowerCase())
+}
+
 const escapeText = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 const escapeAttribute = text => escapeText(text).replaceAll('"', '&quot;')
 
@@ -130,10 +139,12 @@ const betweenTokens = new Set([TokenizerMode.DATA, TokenizerMode.RCDATA, Tokeniz
 function htmlRewriter () {
   let out = ''
   const hidden = []
-  const closeImplied = tagName => {
-    // `<rp>` needs no end tag: the next ruby part closes it.
-    if (['rp', 'rt', 'ruby'].includes(tagName) && hidden.at(-1) === 'rp') hidden.pop()
+  // `<rp>` needs no end tag: the next ruby part closes it.
+  const closeImplied = parts => tagName => {
+    if (parts.includes(tagName) && hidden.at(-1) === 'rp') hidden.pop()
   }
+  const closeBeforeStart = closeImplied(['rb', 'rp', 'rt', 'rtc'])
+  const closeBeforeEnd = closeImplied(['ruby'])
   const text = chars => { if (hidden.length === 0) out += escapeText(clean(chars)) }
   const tokenizer = new Tokenizer({}, {
     onCharacter: ({ chars }) => text(chars),
@@ -143,7 +154,9 @@ function htmlRewriter () {
     onDoctype: () => count(removed, 'HTML declaration'),
     onEof: () => {},
     onStartTag: ({ tagName, attrs, selfClosing }) => {
-      closeImplied(tagName)
+      closeBeforeStart(tagName)
+      // A ruby inside a hidden one has its own end tag, which closes only it.
+      if (tagName === 'ruby' && hidden.length > 0) hidden.push(tagName)
       if (hiddenElements.has(tagName)) {
         count(removed, 'unrendered HTML element')
         const empty = tagName === 'embed' || (selfClosing && (tagName === 'svg' || tagName === 'math'))
@@ -154,13 +167,26 @@ function htmlRewriter () {
       } else if (!shownElements.has(tagName)) {
         count(removed, 'unrendered HTML tag')
       } else {
-        const kept = attrs.filter(({ name }) => shownAttributes.has(name))
-        if (kept.length < attrs.length) count(removed, 'HTML attribute', attrs.length - kept.length)
-        out += `<${tagName}${kept.map(({ name, value }) => ` ${name}="${escapeAttribute(clean(value))}"`).join('')}>`
+        const allowed = Object.hasOwn(shownAttributes, tagName) ? shownAttributes[tagName] : []
+        let written = ''
+        for (const { name, value } of attrs) {
+          if (!allowed.includes(name)) {
+            count(removed, 'HTML attribute')
+          } else if (name === 'open') {
+            // Only its presence means anything.
+            if (value !== '') count(removed, 'HTML attribute value')
+            written += ' open'
+          } else if (name !== 'alt' && !allowedAddress(strip(value))) {
+            count(removed, 'unsafe link address')
+          } else {
+            written += ` ${name}="${escapeAttribute(clean(value))}"`
+          }
+        }
+        out += `<${tagName}${written}>`
       }
     },
     onEndTag: ({ tagName }) => {
-      closeImplied(tagName)
+      closeBeforeEnd(tagName)
       const open = hidden.lastIndexOf(tagName)
       if (open !== -1) hidden.splice(open)
       else if (hidden.length === 0 && shownElements.has(tagName)) out += `</${tagName}>`
@@ -191,14 +217,10 @@ function visit (node, callback) {
 const parser = unified().use(remarkParse).use(remarkGfm)
 const writer = unified().use(remarkStringify, { bullet: '-', rule: '-' }).use(remarkGfm)
 
-const isDefinition = node => node.type === 'definition' || node.type === 'footnoteDefinition'
-const linkTypes = new Set(['definition', 'imageReference', 'linkReference'])
-const definitionKey = node => `${linkTypes.has(node.type) ? 'link' : 'footnote'}:${node.identifier}`
-
 // Clean the children of `parent`, dropping whatever the open HTML hides.
 // Definitions stay for now, since Markdown reads them even there. Footnote
-// definitions are set aside: GitHub renders them at the end of the page.
-function walk (parent, html, footnotes) {
+// definitions are left for the end: GitHub renders them after the body.
+function walk (parent, html) {
   const kept = []
   for (const node of parent.children) {
     if (node.type === 'html') {
@@ -207,17 +229,23 @@ function walk (parent, html, footnotes) {
       continue
     }
     if (node.type === 'footnoteDefinition') {
-      footnotes.push(node)
       kept.push(node)
       continue
     }
     const hiding = html.hiding()
     if (!hiding || node.type === 'definition') cleanNode(node)
     if (node.children !== undefined && node.children.length > 0) {
-      walk(node, html, footnotes)
+      walk(node, html)
       if (node.children.length === 0 && (hiding || node.type === 'paragraph')) continue
-      // Hidden, but kept for the HTML inside it: its own fields still show.
-      if (hiding && node.type !== 'definition') cleanNode(node)
+      if (hiding && node.type !== 'definition') {
+        // A link opened while hidden was never a link: keep what shows after
+        // the hiding ends, without its address.
+        if (node.type === 'link' || node.type === 'linkReference') {
+          kept.push(...node.children)
+          continue
+        }
+        cleanNode(node)
+      }
     } else if (hiding && node.type !== 'definition') {
       continue
     }
@@ -226,43 +254,57 @@ function walk (parent, html, footnotes) {
   parent.children = kept
 }
 
-// The definitions something shown refers to, following footnotes into each
-// other only once each is reached.
-function reachable (tree) {
-  const footnotes = new Map()
+// The footnotes Markdown renders, in the order it renders them: each one when
+// first referred to, from the body or from a footnote already listed. This is
+// read from the tree as written, so only exact labels match.
+function referencedFootnotes (tree) {
+  const definitions = new Map()
   visit(tree, node => {
-    if (node.type === 'footnoteDefinition' && !footnotes.has(node.identifier)) footnotes.set(node.identifier, node)
+    if (node.type === 'footnoteDefinition' && !definitions.has(node.identifier)) definitions.set(node.identifier, node)
   })
-  const reached = new Set()
+  const listed = []
   const look = node => {
-    if (['linkReference', 'imageReference', 'footnoteReference'].includes(node.type)) {
-      const key = definitionKey(node)
-      const seen = reached.has(key)
-      reached.add(key)
-      const footnote = node.type === 'footnoteReference' ? footnotes.get(node.identifier) : undefined
-      if (!seen && footnote !== undefined) footnote.children.forEach(look)
+    if (node.type === 'footnoteReference') {
+      const definition = definitions.get(node.identifier)
+      if (definition !== undefined && !listed.includes(definition)) listed.push(definition)
     }
     for (const child of node.children ?? []) {
-      if (!isDefinition(child)) look(child)
+      if (child.type !== 'footnoteDefinition') look(child)
     }
   }
   look(tree)
-  return reached
+  // The list grows as the footnotes in it are looked through.
+  for (const definition of listed) look(definition)
+  return listed
 }
 
-function prune (parent, reached, defined) {
-  if (parent.children === undefined) return
-  parent.children = parent.children.filter(node => {
-    if (!isDefinition(node)) return true
-    const key = definitionKey(node)
-    if (reached.has(key) && !defined.has(key)) {
-      defined.add(key)
-      return true
+// Drop the footnotes that aren't rendered, and the link definitions nothing
+// shown refers to.
+function prune (tree, footnotes) {
+  const used = new Set()
+  const collect = node => {
+    if (node.type === 'linkReference' || node.type === 'imageReference') used.add(node.identifier)
+    for (const child of node.children ?? []) {
+      if (child.type !== 'footnoteDefinition') collect(child)
     }
-    count(removed, 'unused reference definition')
-    return false
-  })
-  for (const node of parent.children) prune(node, reached, defined)
+  }
+  for (const root of [tree, ...footnotes]) collect(root)
+  const defined = new Set()
+  const drop = parent => {
+    if (parent.children === undefined) return
+    parent.children = parent.children.filter(node => {
+      let keep = true
+      if (node.type === 'footnoteDefinition') keep = footnotes.includes(node)
+      if (node.type === 'definition') {
+        keep = used.has(node.identifier) && !defined.has(node.identifier)
+        defined.add(node.identifier)
+      }
+      if (!keep) count(removed, 'unused reference definition')
+      return keep
+    })
+    parent.children.forEach(drop)
+  }
+  drop(tree)
 }
 
 // Flag what can't hold a marker: addresses, reference labels and the language
@@ -293,18 +335,19 @@ function annotate (parent) {
 
 function sanitizeMarkdown (markdown) {
   const tree = parser.parse(String(markdown ?? ''))
+  const footnotes = referencedFootnotes(tree)
+  // One HTML stream, as GitHub has: the body, then the footnotes after it.
   const html = htmlRewriter()
-  const footnotes = []
-  walk(tree, html, footnotes)
+  walk(tree, html)
+  for (const footnote of footnotes) walk(footnote, html)
   html.finish()
-  // A footnote found inside another is added to the list as the first is walked.
-  for (const footnote of footnotes) {
-    const own = htmlRewriter()
-    cleanNode(footnote)
-    walk(footnote, own, footnotes)
-    own.finish()
-  }
-  prune(tree, reachable(tree), new Set())
+  prune(tree, footnotes)
+  // Labels are cleaned only now, so that cleaning can't change what matches.
+  visit(tree, node => {
+    for (const key of ['label', 'identifier']) {
+      if (typeof node[key] === 'string') node[key] = strip(node[key])
+    }
+  })
   annotate(tree)
   return writer.stringify(tree).trimEnd()
 }
@@ -327,8 +370,12 @@ function cleanNode (node) {
     node.meta = null
     if (typeof node.lang === 'string') node.lang = strip(node.lang)
   }
-  for (const key of ['url', 'label', 'identifier']) {
-    if (typeof node[key] === 'string') node[key] = strip(node[key])
+  if (typeof node.url === 'string') {
+    node.url = strip(node.url)
+    if (!allowedAddress(node.url)) {
+      count(removed, 'unsafe link address')
+      node.url = ''
+    }
   }
   if (typeof node.alt === 'string') node.alt = clean(node.alt)
 }
