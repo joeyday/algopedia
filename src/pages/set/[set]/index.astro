@@ -183,7 +183,7 @@ const title = site.pageTitle(editView ? copy.titleEditing(name) : action === 'hi
 const usedBy = showPage ? methodsUsingSet(await currentMethods(sql), set.id) : []
 ---
 <Base title={title} description={setDescriptions[set.id]} canonical={pagePath(pageNumber)}>
-  <PageHeading name={shown.name} idLine={{ label: copy.idLine, id: set.id }} aliases={shown.aliases} aliasesLabel={copy.aliasesLabel}>{set.id}</PageHeading>
+  <PageHeading name={shown.name} idLine={{ label: copy.idLine, id: set.id, hideWhenSame: true }} aliases={shown.aliases} aliasesLabel={copy.aliasesLabel}>{set.id}</PageHeading>
   <p class="lede">{setDescriptions[set.id]}</p>
   <nav class="tabs" aria-label="Page">
     <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.set}</a>
@@ -246,7 +246,7 @@ const usedBy = showPage ? methodsUsingSet(await currentMethods(sql), set.id) : [
       <Preview active={editView} kind="set">
         {editView && (
           <>
-            <PageHeading level="h2" live name={content.name} idLine={{ label: copy.idLine, id: set.id }} aliases={content.aliases} aliasesLabel={copy.aliasesLabel}>{set.id}</PageHeading>
+            <PageHeading level="h2" live name={content.name} idLine={{ label: copy.idLine, id: set.id, hideWhenSame: true }} aliases={content.aliases} aliasesLabel={copy.aliasesLabel}>{set.id}</PageHeading>
             <p class="lede">{setDescriptions[set.id]}</p>
           </>
         )}

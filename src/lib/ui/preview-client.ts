@@ -46,7 +46,7 @@ export function startPreview (document: Document): void {
     write('name', name)
     show('name', named)
     show('unnamed', !named)
-    for (const el of all('id-line')) el.hidden = !named || name === el.dataset.id
+    for (const el of all('id-line')) el.hidden = !named || name === el.dataset.sameAs
     write('aliases', aliases.join(', '))
     show('aliases-line', aliases.length > 0)
     for (const el of all('crumb')) el.textContent = named ? name : el.dataset.unnamed ?? ''

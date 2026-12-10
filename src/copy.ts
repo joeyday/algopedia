@@ -166,6 +166,8 @@ export const methodsIndex = {
 }
 
 export const methodPage = {
+  /** The preview's heading while the name field is empty. */
+  unnamed: 'Unnamed method',
   titleEditing: (name: string) => `${name} (editing)`,
   titleHistory: (name: string) => `${name} (history)`,
   tabs: { method: 'Method', edit: 'Edit', history: 'History' },

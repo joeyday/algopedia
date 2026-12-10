@@ -189,7 +189,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
         <>
           {editView && <MethodForm intent="save" record={content!} baseRevisionId={draft?.base ?? method.revisionId} action={tab('action=edit')} setNames={names} />}
           <Preview active={editView} kind="method">
-            {editView && <PageHeading level="h2" live name={content!.name} aliases={content!.aliases} aliasesLabel={copy.aliasesLabel} />}
+            {editView && <PageHeading level="h2" live name={content!.name} aliases={content!.aliases} aliasesLabel={copy.aliasesLabel}>{copy.unnamed}</PageHeading>}
             <h2>{copy.setsHeading}</h2>
             {(used.length === 0 || editView) && <p class="hint" data-preview="no-sets" hidden={used.length > 0}>{copy.noSets}</p>}
             {(used.length > 0 || editView) && (
@@ -220,7 +220,6 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
 
 <style>
   h1 { overflow-wrap: anywhere; }
-  .aliases { margin: 0 0 12px; overflow-wrap: anywhere; }
   h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }
   .tabs a { padding: 6px 12px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }

@@ -1,13 +1,13 @@
 ---
-// A set, case or method page's heading: its name, the id under a name that
-// differs from it, and its other names. The slot is the heading of a page with
+// A set, case or method page's heading: its name, the id under it, and its other
+// names. The slot is the heading of a page with
 // no name. A live one (the preview's) renders every part, hidden when it has
 // nothing to say, for the preview script to fill in as the names are typed.
 interface Props {
   level?: 'h1' | 'h2'
   name: string | null
-  /** The line saying which id the named thing has; left out when the name is the id. */
-  idLine?: { label: string, id: string } | undefined
+  /** The line saying which id the named thing has. `hideWhenSame` leaves it out when the name is the id, as a set page does. */
+  idLine?: { label: string, id: string, hideWhenSame?: boolean } | undefined
   aliases: string[]
   aliasesLabel: string
   live?: boolean
@@ -15,14 +15,15 @@ interface Props {
 
 const { level: Heading = 'h1', name, idLine, aliases, aliasesLabel, live = false } = Astro.props
 const named = name !== null && name !== ''
-const showId = idLine !== undefined && named && name !== idLine.id
+const sameAs = idLine?.hideWhenSame === true ? idLine.id : undefined
+const showId = idLine !== undefined && named && name !== sameAs
 ---
 {live ? (
   <Heading class="page-title"><span data-preview="name" hidden={!named}>{name}</span><span data-preview="unnamed" hidden={named}><slot /></span></Heading>
 ) : (
   <Heading class="page-title">{named ? name : <slot />}</Heading>
 )}
-{idLine !== undefined && (showId || live) && <p class="id-line" data-preview="id-line" data-id={idLine.id} hidden={!showId}>{idLine.label} <code>{idLine.id}</code></p>}
+{idLine !== undefined && (showId || live) && <p class="id-line" data-preview="id-line" data-same-as={sameAs} hidden={!showId}>{idLine.label} <code>{idLine.id}</code></p>}
 {(aliases.length > 0 || live) && <p class="aliases" data-preview="aliases-line" hidden={aliases.length === 0}><span class="hint">{aliasesLabel}:</span> <span data-preview="aliases">{aliases.join(', ')}</span></p>}
 
 <style>

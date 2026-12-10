@@ -666,4 +666,38 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(saved).toContain('<strong>bold</strong>')
     expect(prose(preview)).toBe(saved)
   })
+
+  it('keeps the id line under a case named its own id, and drops a set\'s', async () => {
+    await saveCase(sune.caseId, sune.caseId)
+    await saveSet('OLL')
+    const idLine = (html: string): string | undefined => /<p class="id-line"[^>]*>.*?<\/p>/.exec(html)?.[0]
+    const view = idLine((await get(`/set/OLL/${sune.caseId}`)).html)
+    expect(view).toContain('<code')
+    expect(view).not.toContain('hidden')
+    const preview = idLine(previewOf((await get(`/set/OLL/${sune.caseId}?action=edit`)).html))
+    expect(preview).toContain(sune.caseId)
+    expect(preview).not.toContain('hidden')
+    expect(preview).not.toContain('data-same-as')
+    expect(idLine((await get('/set/OLL')).html)).toBeUndefined()
+    expect(idLine(previewOf((await get('/set/OLL?action=edit')).html))).toContain('data-same-as="OLL"')
+  })
+
+  it('previews a case\'s breadcrumbs as no second landmark or current page', async () => {
+    const { html } = await get(`/set/OLL/${sune.caseId}?action=edit`)
+    expect(html.match(/<nav class="crumbs"/g)).toHaveLength(1)
+    const preview = previewOf(html)
+    expect(preview).toContain('data-preview="crumb"')
+    expect(preview).not.toContain('aria-current')
+    expect(preview).not.toContain('aria-label="Breadcrumbs"')
+  })
+
+  it('gives the preview of a method refused for having no name a heading with text', async () => {
+    const form = { intent: 'create', base_revision_id: '0', name: 'Roux', body: '', summary: '' }
+    expect((await post('/?action=create', form)).status).toBe(303)
+    const [revision] = await db.sql<Array<{ id: number }>>`select max(id) as id from revisions`
+    const refused = await post('/method/Roux?action=edit', { ...form, intent: 'save', base_revision_id: String(revision?.id), name: '' })
+    expect(refused.status).toBe(400)
+    const heading = /<h2 class="page-title"[^>]*>(.*?)<\/h2>/s.exec(previewOf(refused.html))?.[1] ?? ''
+    expect(heading.replace(/<span[^>]*\shidden[^>]*>.*?<\/span>/g, '').replace(/<[^>]*>/g, '')).toBe('Unnamed method')
+  })
 })
