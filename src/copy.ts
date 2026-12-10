@@ -166,6 +166,8 @@ export const methodsIndex = {
 }
 
 export const methodPage = {
+  /** The preview's heading while the name field is empty. */
+  unnamed: 'Unnamed method',
   titleEditing: (name: string) => `${name} (editing)`,
   titleHistory: (name: string) => `${name} (history)`,
   tabs: { method: 'Method', edit: 'Edit', history: 'History' },
@@ -285,6 +287,12 @@ export const algPage = {
   whatChanged: 'What changed',
   /** Saved as the edit summary when someone restores an old version. */
   restoredSummary: (id: number) => `Restored revision ${id}`
+}
+
+/** The live preview below the fields on edit pages. */
+export const preview = {
+  label: 'Preview (not saved yet)',
+  needsJavaScript: 'The preview needs JavaScript.'
 }
 
 /** Shown above the page when a save, add or restore is refused. */

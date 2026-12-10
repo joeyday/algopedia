@@ -1,0 +1,34 @@
+---
+// Around what a page shows when it's read. While the page is being edited it is
+// the live preview, marked as one; otherwise it's just what it wraps. The
+// script (and with it markdown-it) only reaches pages that render the preview.
+// It starts hidden, so without JavaScript only the message shows.
+import { preview as copy } from '../copy'
+
+interface Props {
+  active: boolean
+  /** The kind of page, which says how its name and aliases are read. */
+  kind?: 'alg' | 'set' | 'case' | 'method'
+}
+
+const { active, kind } = Astro.props
+---
+{active ? (
+  <section class="preview" aria-labelledby="preview-label">
+    <h2 class="preview-label" id="preview-label">{copy.label}</h2>
+    <noscript><p class="hint">{copy.needsJavaScript}</p></noscript>
+    <div class="preview-page" data-kind={kind} hidden><slot /></div>
+  </section>
+  <script>
+    import { startPreview } from '../lib/ui/preview-client'
+
+    startPreview(document)
+  </script>
+) : <slot />}
+
+<style>
+  .preview { margin: 24px 0; padding: 0 12px 12px; border: 2px dashed var(--accent); border-radius: 10px; }
+  .preview-label { margin: 0 -12px 8px; padding: 4px 12px; border-bottom: 2px dashed var(--accent); font: 600 13px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+  /* A wide code block or table scrolls inside the preview rather than widening the page. */
+  .preview-page { overflow-x: auto; overflow-wrap: break-word; }
+</style>

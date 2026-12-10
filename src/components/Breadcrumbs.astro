@@ -5,17 +5,24 @@ import { site } from '../copy'
 
 interface Props {
   items: ReadonlyArray<{ label: string, href?: string }>
+  /**
+   * In an edit preview: the trail is a picture of the saved page's, so it's no
+   * second navigation landmark and claims no current page. Its last label
+   * follows the name typed, with what it is without one.
+   */
+  live?: { unnamed: string }
 }
 
-const { items } = Astro.props
+const { items, live } = Astro.props
+const Trail = live === undefined ? 'nav' : 'div'
 ---
-<nav class="crumbs" aria-label={site.breadcrumbs}>
+<Trail class="crumbs" aria-label={live === undefined ? site.breadcrumbs : undefined}>
   <ol>
     {items.map((item, i) => (
-      <li>{i > 0 && <span class="sep" aria-hidden="true">›</span>}{item.href !== undefined ? <a href={item.href}>{item.label}</a> : <span aria-current="page">{item.label}</span>}</li>
+      <li>{i > 0 && <span class="sep" aria-hidden="true">›</span>}{item.href !== undefined ? <a href={item.href}>{item.label}</a> : <span aria-current={live === undefined ? 'page' : undefined} data-preview={live !== undefined ? 'crumb' : undefined} data-unnamed={live?.unnamed}>{item.label}</span>}</li>
     ))}
   </ol>
-</nav>
+</Trail>
 
 <style>
   .crumbs { margin: 20px 0 0; font-size: 14px; overflow-wrap: anywhere; }

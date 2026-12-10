@@ -9,6 +9,10 @@ import SetDiff from '../../../components/SetDiff.astro'
 import CaseGroups from '../../../components/CaseGroups.astro'
 import CaseList from '../../../components/CaseList.astro'
 import PageLinks from '../../../components/PageLinks.astro'
+import Preview from '../../../components/Preview.astro'
+import PageHeading from '../../../components/PageHeading.astro'
+import Body from '../../../components/Body.astro'
+import SaveFields from '../../../components/SaveFields.astro'
 import { casePath, setPath } from '../../../lib/alg-url'
 import { methodPath, methodsUsingSet } from '../../../lib/method-names'
 import { currentMethods } from '../../../lib/server/methods'
@@ -27,7 +31,7 @@ import { NAME_LIMITS, cleanName, sortByName } from '../../../lib/case-names'
 import { EMPTY_SET_RECORD, parseSetAliases, setLabel, setNameProblem, type SetRecord } from '../../../lib/set-names'
 import { pageSizes, parsePage } from '../../../lib/set-pagination'
 import { at } from '../../../lib/at'
-import { disallowedLinks, renderMarkdown } from '../../../lib/server/markdown'
+import { disallowedLinks, renderMarkdown } from '../../../lib/markdown'
 import { editingDisabled, editorHashes, isProtectedSet, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
 import { algPage, changeKinds, setDescriptions, casePage, setPage as copy, site, writeErrors } from '../../../copy'
@@ -156,12 +160,15 @@ const tab = (query = '') => setPath(set.id, query)
 // Not just action === 'view', since ?action=edit without edit rights (or an unknown action) falls
 // through to it, and a failed save re-shows the form without ?action=edit.
 const showView = !editView && action !== 'history' && action !== 'diff' && action !== 'oldid'
-const { cards, skip } = showView ? caseCards({ ...set, name }, await algsInSet(sql, set.id)) : { cards: [], skip: null }
-const records = showView ? await caseRecords(sql, set.id) : new Map()
-const urlNames = showView ? await setCaseAddresses(sql, set) : new Map<string, string>()
+// An edit page shows all of that too, as its preview, with a failed save's draft.
+const showPage = showView || editView
+const content: SetRecord = editView ? draft?.record ?? current : current
+const { cards, skip } = showPage ? caseCards({ ...set, name }, await algsInSet(sql, set.id)) : { cards: [], skip: null }
+const records = showPage ? await caseRecords(sql, set.id) : new Map()
+const urlNames = showPage ? await setCaseAddresses(sql, set) : new Map<string, string>()
 const sorted = sortByName(cards, (c) => records.get(c.id)?.name)
 const groupingSetId = groupingSets(set)[0]
-const grouped = showView && groupingSetId !== undefined
+const grouped = showPage && groupingSetId !== undefined
 const groups = grouped ? groupCases(set, sorted, await groupNaming(sql, set)) : []
 
 // Only the list of cases is split; a grouped set is one page.
@@ -173,13 +180,10 @@ if (showView && q.get('page') === '1' && Astro.request.method !== 'POST') return
 const from = pageNumber === 1 ? 0 : (pageNumber - 1) * at(sizes, 0)
 const listed = sorted.slice(from, from + at(sizes, pageNumber - 1))
 const title = site.pageTitle(editView ? copy.titleEditing(name) : action === 'history' ? copy.titleHistory(name) : pageNumber > 1 ? copy.titlePage(name, pageNumber) : copy.title(name))
-const usedBy = showView ? methodsUsingSet(await currentMethods(sql), set.id) : []
-const shownName = setLabel(set.id, shown.name)
+const usedBy = showPage ? methodsUsingSet(await currentMethods(sql), set.id) : []
 ---
 <Base title={title} description={setDescriptions[set.id]} canonical={pagePath(pageNumber)}>
-  <h1>{shownName}</h1>
-  {shownName !== set.id && <p class="id-line">{copy.idLine} <code>{set.id}</code></p>}
-  {shown.aliases.length > 0 && <p class="aliases"><span class="hint">{copy.aliasesLabel}:</span> {shown.aliases.join(', ')}</p>}
+  <PageHeading name={shown.name} idLine={{ label: copy.idLine, id: set.id, hideWhenSame: true }} aliases={shown.aliases} aliasesLabel={copy.aliasesLabel}>{set.id}</PageHeading>
   <p class="lede">{setDescriptions[set.id]}</p>
   <nav class="tabs" aria-label="Page">
     <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.set}</a>
@@ -189,23 +193,7 @@ const shownName = setLabel(set.id, shown.name)
   {error && <p class="error" role="alert">{error}</p>}
   {errorHtml && <p class="error" role="alert" set:html={errorHtml}></p>}
 
-  {editView ? (
-    <form method="post" action={tab('action=edit')} class="editor">
-      <input type="hidden" name="intent" value="save" />
-      <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
-      <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(set.id)}</span></label>
-      <input id="name" name="name" maxlength={NAME_LIMITS.nameMaxChars} value={(draft?.record ?? current).name ?? ''} autocomplete="off" />
-      <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
-      <textarea id="aliases" name="aliases" rows="3">{(draft?.record ?? current).aliases.join('\n')}</textarea>
-      <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
-      <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{(draft?.record ?? current).body}</textarea>
-      <label for="summary">{algPage.summaryLabel} <span class="hint">{algPage.summaryHint}</span></label>
-      <input id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={draft?.summary ?? ''} autocomplete="off" />
-      <p class="hint" set:html={algPage.licenseNotice}></p>
-      <div class="buttons"><button type="submit">{algPage.save}</button><a href={tab()}>{algPage.cancel}</a></div>
-      {draft && conflict && (<><h2>{algPage.currentVersionHeading}</h2><SetDiff before={current} after={draft.record} /></>)}
-    </form>
-  ) : action === 'history' ? (
+  {!editView && action === 'history' ? (
     <section>
       <h2 class="visually-hidden">{algPage.historyHeading}</h2>
       {rows.length === 0 ? <p class="hint">{copy.emptyBody}</p> : (
@@ -229,7 +217,7 @@ const shownName = setLabel(set.id, shown.name)
         </ol>
       )}
     </section>
-  ) : rev ? (
+  ) : !editView && rev ? (
     <section>
       <p class="hint">
         {algPage.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
@@ -239,46 +227,66 @@ const shownName = setLabel(set.id, shown.name)
         rev.body.trim() ? <div class="prose" set:html={renderMarkdown(rev.body)}></div> : <p class="hint">{copy.emptyBody}</p>
       )}
     </section>
-  ) : action === 'diff' || action === 'oldid' ? (
+  ) : !editView && (action === 'diff' || action === 'oldid') ? (
     <p class="error">{writeErrors.revisionMissing}</p>
   ) : (
     <>
-      <p>{skip ? copy.summary(cards.length, skip) : copy.f2lSummary}</p>
-      <h2>{copy.aboutHeading}</h2>
-      {current.body.trim() ? <div class="prose" set:html={renderMarkdown(current.body)}></div> : (
-        <p class="hint">{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</p>
+      {editView && (
+        <form method="post" action={tab('action=edit')} id="editor" class="editor">
+          <input type="hidden" name="intent" value="save" />
+          <input type="hidden" name="base_revision_id" value={draft?.base ?? latest?.id ?? 0} />
+          <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint(set.id)}</span></label>
+          <input id="name" name="name" maxlength={NAME_LIMITS.nameMaxChars} value={(draft?.record ?? current).name ?? ''} autocomplete="off" />
+          <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
+          <textarea id="aliases" name="aliases" rows="3">{(draft?.record ?? current).aliases.join('\n')}</textarea>
+          <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
+          <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{(draft?.record ?? current).body}</textarea>
+        </form>
       )}
-      {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
-      <section>
-        <h2>{copy.methodsHeading}</h2>
-        {usedBy.length > 0 ? (
-          <ul class="used-by">
-            {usedBy.map((m) => <li><a href={methodPath(m.name)}>{m.name}</a></li>)}
-          </ul>
-        ) : (
-          <p class="hint">{editingDisabled() ? copy.noMethods : <Fragment set:html={copy.noMethodsInvite('/?action=create')} />}</p>
+      <Preview active={editView} kind="set">
+        {editView && (
+          <>
+            <PageHeading level="h2" live name={content.name} idLine={{ label: copy.idLine, id: set.id, hideWhenSame: true }} aliases={content.aliases} aliasesLabel={copy.aliasesLabel}>{set.id}</PageHeading>
+            <p class="lede">{setDescriptions[set.id]}</p>
+          </>
         )}
-      </section>
-      <p class="hint">{copy.howCasesWork}</p>
-
-      {grouped ? (
-        <CaseGroups setId={set.id} groups={groups} groupingSetId={groupingSetId} path={setPath(set.id)} records={records} urlNames={urlNames} />
-      ) : sorted.length > 0 && (
+        <p>{skip ? copy.summary(cards.length, skip) : copy.f2lSummary}</p>
+        <h2>{copy.aboutHeading}</h2>
+        <Body body={content.body} live={editView}>{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</Body>
+        {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
         <section>
-          <h2>{copy.casesHeading} <span class="hint">({sorted.length})</span></h2>
-          {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} />}
-          <CaseList setId={set.id} cases={listed} records={records} urlNames={urlNames} />
-          {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} />}
+          <h2>{copy.methodsHeading}</h2>
+          {usedBy.length > 0 ? (
+            <ul class="used-by">
+              {usedBy.map((m) => <li><a href={methodPath(m.name)}>{m.name}</a></li>)}
+            </ul>
+          ) : (
+            <p class="hint">{editingDisabled() ? copy.noMethods : <Fragment set:html={copy.noMethodsInvite('/?action=create')} />}</p>
+          )}
         </section>
+        <p class="hint">{copy.howCasesWork}</p>
+
+        {grouped ? (
+          <CaseGroups setId={set.id} groups={groups} groupingSetId={groupingSetId} path={setPath(set.id)} records={records} urlNames={urlNames} />
+        ) : sorted.length > 0 && (
+          <section>
+            <h2>{copy.casesHeading} <span class="hint">({sorted.length})</span></h2>
+            {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} live={editView} />}
+            <CaseList setId={set.id} cases={listed} records={records} urlNames={urlNames} />
+            {sizes.length > 1 && <PageLinks count={sizes.length} current={pageNumber} href={pagePath} live={editView} />}
+          </section>
+        )}
+      </Preview>
+      {editView && (
+        <SaveFields summary={draft?.summary ?? ''} cancelUrl={tab()}>
+          {draft && conflict && (<><h2>{algPage.currentVersionHeading}</h2><SetDiff before={current} after={draft.record} /></>)}
+        </SaveFields>
       )}
     </>
   )}
 </Base>
 
 <style>
-  h1 { overflow-wrap: anywhere; }
-  .id-line { margin: -4px 0 8px; color: var(--muted); }
-  .aliases { margin: 0 0 12px; overflow-wrap: anywhere; }
   .lede { color: var(--muted); max-width: 65ch; }
   h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }
@@ -286,7 +294,6 @@ const shownName = setLabel(set.id, shown.name)
   .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
   .editor label { display: block; font-weight: 600; margin: 16px 0 6px; }
   .editor textarea, .editor input { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
-  .buttons { display: flex; align-items: center; gap: 16px; }
   .history { list-style: none; padding: 0; margin: 0; }
   .history li { padding: 8px 0; border-bottom: 1px solid var(--border); }
   .history .size { font-variant-numeric: tabular-nums; color: var(--muted); }

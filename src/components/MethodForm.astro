@@ -1,9 +1,10 @@
 ---
-// The form for creating or editing a method: its name and aliases, the alg
+// The fields for creating or editing a method: its name and aliases, the alg
 // sets it uses and its community text. Every set is listed, the method's own first and in
 // order; a set is used when it's ticked. Without JavaScript the ticks still
 // work, and with it the list can be reordered by dragging or with the arrow
-// buttons, since the form sends the ticked sets in list order.
+// buttons, since the form sends the ticked sets in list order. SaveFields ends
+// the form.
 import { ALG_SETS } from '../lib/analyzer/sets'
 import { NAME_LIMITS } from '../lib/case-names'
 import { setLabel } from '../lib/set-names'
@@ -13,20 +14,18 @@ import { algPage, methodPage as copy } from '../copy'
 interface Props {
   intent: 'create' | 'save'
   record: MethodRecord
-  summary: string
   baseRevisionId: number
   /** Where the form posts; omitted, it posts to the page it's on. */
   action?: string | undefined
   setNames: Map<string, string>
-  cancelUrl: string
 }
-const { intent, record, summary, baseRevisionId, action, setNames, cancelUrl } = Astro.props
+const { intent, record, baseRevisionId, action, setNames } = Astro.props
 const rows = [
   ...record.setIds.filter((id) => ALG_SETS.some((s) => s.id === id)).map((id) => ({ id, used: true })),
   ...ALG_SETS.filter((s) => !record.setIds.includes(s.id)).map((s) => ({ id: s.id, used: false }))
 ].map((r) => ({ ...r, label: setLabel(r.id, setNames.get(r.id)) }))
 ---
-<form method="post" action={action} class="editor">
+<form method="post" action={action} id="editor" class="editor">
   <input type="hidden" name="intent" value={intent} />
   <input type="hidden" name="base_revision_id" value={baseRevisionId} />
   <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint}</span></label>
@@ -50,11 +49,6 @@ const rows = [
   </fieldset>
   <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
   <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{record.body}</textarea>
-  <label for="summary">{algPage.summaryLabel} <span class="hint">{algPage.summaryHint}</span></label>
-  <input id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={summary} autocomplete="off" />
-  <p class="hint" set:html={algPage.licenseNotice}></p>
-  <div class="buttons"><button type="submit">{algPage.save}</button><a href={cancelUrl}>{algPage.cancel}</a></div>
-  <slot />
 </form>
 
 <script>
@@ -121,5 +115,4 @@ const rows = [
   .move { display: flex; gap: 4px; }
   .move[hidden], .handle[hidden] { display: none; }
   .move button { text-decoration: none; padding: 2px 6px; }
-  .buttons { display: flex; align-items: center; gap: 16px; margin-top: 4px; }
 </style>
