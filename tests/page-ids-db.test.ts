@@ -197,19 +197,37 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
       const case1 = enumerateCases(SET_ID.OLL)?.cases[0]?.id ?? ''
       const method = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'abcd1234', aliases: ['Zzzz0000'], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
       expect(method.ok).toBe(true)
-      const kase = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: 'Antisune', aliases: ['Case_9999'], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      const kase = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: 'Antisune', aliases: ['CASE9999'], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
       expect(kase).toMatchObject({ ok: true })
       const set = await saveSetRevision(sql, { setId: SET_ID.OLL, baseRevisionId: 0, record: { name: 'Orient', aliases: ['SETNAME1'], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
       expect(set).toMatchObject({ ok: true })
-      const queue = ['abcd1234', 'zzzz0000', 'antisune', 'case 9999', 'setname1', 'fresh123']
+      const queue = ['abcd1234', 'zzzz0000', 'antisune', 'case9999', 'setname1', 'fresh123']
       const tried: string[] = []
       const id = await assignPageId(sql, 'alg', () => { const next = queue.shift() ?? 'zzzzzzzz'; tried.push(next); return next })
       expect(id).toBe('fresh123')
-      expect(tried).toEqual(['abcd1234', 'zzzz0000', 'antisune', 'case 9999', 'setname1', 'fresh123'])
+      expect(tried).toEqual(['abcd1234', 'zzzz0000', 'antisune', 'case9999', 'setname1', 'fresh123'])
       // Only a current name counts: one that was dropped is free.
       const [m] = await currentMethods(sql)
       await saveMethodRevision(sql, { methodId: m?.id ?? 0, baseRevisionId: m?.revisionId ?? 0, record: { name: 'Roux', aliases: [], setIds: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
       expect(await assignPageId(sql, 'alg', () => 'abcd1234')).toBe('abcd1234')
+    })
+
+    it('skips the ids that the names of a page not yet written would be, and the names the code gives sets', async () => {
+      const queue = ['antisune', 'abcd1234', 'fresh456']
+      const tried: string[] = []
+      const id = await assignPageId(sql, 'method', () => { const next = queue.shift() ?? 'zzzzzzzz'; tried.push(next); return next }, ['antisune', 'abcd1234'])
+      expect(tried).toEqual(['antisune', 'abcd1234', 'fresh456'])
+      expect(id).toBe('fresh456')
+      // A set built with a name of eight letters and digits: no page may get it as an id.
+      const set = ALG_SETS[0] as { name: string }
+      const was = set.name
+      set.name = 'Builtin1'
+      try {
+        const next = ['builtin1', 'fresh789']
+        expect(await assignPageId(sql, 'alg', () => next.shift() ?? 'zzzzzzzz')).toBe('fresh789')
+      } finally {
+        set.name = was
+      }
     })
   })
 

@@ -862,4 +862,15 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(r.status).toBe(200)
     expect(canonical(r.html)).toBe('/method/Fridrich')
   })
+
+  it('labels a set\'s checkbox on a method form by its name, with the name it was built with beside a new one, and never its id', async () => {
+    const boxes = (html: string): string[] => [...html.matchAll(/<label[^>]*><input type="checkbox" name="set"[^>]*>(.*?)<\/label>/g)].map((m) => (m[1] ?? '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim())
+    const plain = boxes((await get('/?action=create')).html)
+    expect(plain).toContain('OLL')
+    expect(plain.some((t) => (Object.values(SET_ID) as string[]).some((id) => t.includes(id)))).toBe(false)
+    await saveSet('Orient')
+    const renamed = boxes((await get('/?action=create')).html)
+    expect(renamed).toContain('Orient OLL')
+    expect(renamed.some((t) => t.includes(SET_ID.OLL))).toBe(false)
+  })
 })

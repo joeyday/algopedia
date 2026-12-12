@@ -23,7 +23,7 @@ const { intent, record, baseRevisionId, action, setNames } = Astro.props
 const rows = [
   ...record.setIds.filter((id) => ALG_SETS.some((s) => s.id === id)).map((id) => ({ id, used: true })),
   ...ALG_SETS.filter((s) => !record.setIds.includes(s.id)).map((s) => ({ id: s.id, used: false }))
-].map((r) => ({ ...r, label: setLabel(r.id, setNames.get(r.id)) }))
+].map((r) => ({ ...r, label: setLabel(r.id, setNames.get(r.id)), builtIn: ALG_SETS.find((s) => s.id === r.id)?.name }))
 ---
 <form method="post" action={action} id="editor" class="editor">
   <input type="hidden" name="intent" value={intent} />
@@ -38,7 +38,7 @@ const rows = [
       {rows.map((r) => (
         <li data-set={r.id}>
           <span class="handle" hidden>⠿</span>
-          <label><input type="checkbox" name="set" value={r.id} checked={r.used} /> {r.label}{r.label !== r.id && <> <code class="hint">{r.id}</code></>}</label>
+          <label><input type="checkbox" name="set" value={r.id} checked={r.used} /> {r.label}{r.label !== r.builtIn && <> <code class="hint">{r.builtIn}</code></>}</label>
           <span class="move" hidden>
             <button type="button" class="link" data-move="up" aria-label={copy.moveUp(r.label)}>↑</button>
             <button type="button" class="link" data-move="down" aria-label={copy.moveDown(r.label)}>↓</button>

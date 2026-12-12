@@ -4,6 +4,7 @@
 import type postgres from 'postgres'
 import { allMethodNames, methodKey, methodNameClash, sameMethodRecord, type MethodRecord } from '../method-names'
 import type { EditorHashes } from './algs'
+import { idLookalike } from '../page-ids'
 import { assignPageId, nameTakenAsId } from './page-ids'
 import { onlyRow } from './pg'
 import { revisionSize } from './case-pages'
@@ -127,7 +128,7 @@ export async function saveMethodRevision (
     // A name can't be a page's id, since an id URL would be read as the name.
     const asId = await nameTakenAsId(tx, allMethodNames(args.record))
     if (asId !== undefined) return { ok: false, reason: 'idTaken', ...asId } as const
-    const methodId = args.methodId ?? onlyRow(await tx<Array<{ id: number }>>`insert into methods (page_id) values (${await assignPageId(tx, 'method')}) returning id`).id
+    const methodId = args.methodId ?? onlyRow(await tx<Array<{ id: number }>>`insert into methods (page_id) values (${await assignPageId(tx, 'method', undefined, allMethodNames(args.record).flatMap((n) => idLookalike(n) ?? []))}) returning id`).id
     const row = onlyRow(await tx<Array<{ id: number }>>`
       insert into revisions (method_id, name, aliases, set_ids, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
       values (${methodId}, ${args.record.name}, ${args.record.aliases}, ${args.record.setIds}, ${args.record.body}, ${args.summary}, ${args.kind},

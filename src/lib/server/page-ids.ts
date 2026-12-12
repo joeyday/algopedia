@@ -16,17 +16,19 @@ const MAX_TRIES = 100
 
 /**
  * Whether a name or alias that any set, case or method has now is this id, as
- * names are compared. Sets are read from their records, the others from the
- * search index, which holds every current name folded.
+ * names are compared, or is one of `avoid`. The built-in sets' names come from
+ * the code, the sets' records from their latest revisions and the other pages'
+ * names from the search index, which holds every current name folded.
  */
-async function idIsAName (sql: Sql, id: string): Promise<boolean> {
+async function idIsAName (sql: Sql, id: string, avoid: ReadonlySet<string>): Promise<boolean> {
+  if (avoid.has(id) || ALG_SETS.some((s) => idLookalike(s.name) === id)) return true
   const [doc] = await sql`select 1 from search_docs where kind in ('case', 'method') and names @> array[search_fold(${id}::text)] limit 1`
   if (doc !== undefined) return true
   const [set] = await sql`
     select 1 from set_pages s
       join lateral (select name, aliases from revisions where set_page_id = s.id order by id desc limit 1) r on true,
       unnest(array[r.name] || r.aliases) as n
-    where n is not null and search_fold(replace(n, '_', ' ')) = search_fold(${id}::text) limit 1`
+    where n is not null and search_fold(n) = search_fold(${id}::text) limit 1`
   return set !== undefined
 }
 
@@ -35,12 +37,16 @@ async function idIsAName (sql: Sql, id: string): Promise<boolean> {
  * method is named, recorded in `pages`. The insert is what checks the first, so
  * two writers can't both take an id; on a clash, or when the id is somebody's
  * name (so that no name is ever a page's id, whichever came first), it picks
- * another. `generate` is only replaced in tests.
+
+ * another. `avoid` are ids the page's own names would be (`idLookalike`), for a
+ * page whose first revision isn't written yet, so its names can't be seen by
+ * the check. `generate` is only replaced in tests.
  */
-export async function assignPageId (sql: Sql, kind: PageKind, generate: () => string = randomPageId): Promise<string> {
+export async function assignPageId (sql: Sql, kind: PageKind, generate: () => string = randomPageId, avoid: Iterable<string> = []): Promise<string> {
+  const avoided = new Set(avoid)
   for (let i = 0; i < MAX_TRIES; i++) {
     const id = generate()
-    if (await idIsAName(sql, id)) continue
+    if (await idIsAName(sql, id, avoided)) continue
     const [row] = await sql<Array<{ id: string }>>`insert into pages (id, kind) values (${id}, ${kind}) on conflict (id) do nothing returning id`
     if (row !== undefined) return id
   }
