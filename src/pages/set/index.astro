@@ -6,8 +6,8 @@ import { setPath } from '../../lib/alg-url'
 import { sql } from '../../lib/server/db'
 import { algCountsBySet } from '../../lib/server/sets'
 import { setRecords } from '../../lib/server/set-pages'
-import { setLabel } from '../../lib/set-names'
-import { setDescriptions, setPage, setsIndex as copy, site } from '../../copy'
+import { setDescription, setLabel } from '../../lib/set-names'
+import { setPage, setsIndex as copy, site } from '../../copy'
 
 const counts = await algCountsBySet(sql)
 const records = await setRecords(sql)
@@ -18,9 +18,9 @@ const records = await setRecords(sql)
   <ul class="set-list">
     {ALG_SETS.map((s) => (
       <li>
-        <h2><a href={setPath(s.id)}>{setLabel(s.id, records.get(s.id)?.name)}</a></h2>
+        <h2><a href={setPath(setLabel(s.id, records.get(s.id)?.name))}>{setLabel(s.id, records.get(s.id)?.name)}</a></h2>
         {(records.get(s.id)?.aliases.length ?? 0) > 0 && <p class="aliases"><span class="hint">{setPage.aliasesLabel}:</span> {records.get(s.id)?.aliases.join(', ')}</p>}
-        <p>{setDescriptions[s.id]}</p>
+        <p>{setDescription(s.id)}</p>
         <p class="hint">{copy.caseCount(enumerateCases(s.id)?.cases.length ?? null)} · {copy.algCount(counts.get(s.id) ?? 0)}</p>
       </li>
     ))}

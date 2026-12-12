@@ -2,6 +2,7 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { analyze } from '../src/lib/analyzer'
 import { enumerateCases } from '../src/lib/analyzer/cases'
+import { ALG_SETS, SET_ID, type AlgSetId } from '../src/lib/analyzer/sets'
 import { parseQuery } from '../src/lib/search-query'
 import { createAlg, saveRevision } from '../src/lib/server/algs'
 import { saveCaseRevision } from '../src/lib/server/case-pages'
@@ -73,23 +74,25 @@ const url = process.env.SEARCH_TEST_DATABASE_URL
 const NOBODY = { ipHash: null, prefixHash: null }
 
 /** The ids of the cases the engine lists for a set, most likely first. */
-const caseIds = (setId: 'PLL' | 'OLL' | 'COLL' | 'ZBLL'): string[] => (enumerateCases(setId)?.cases ?? []).map((c) => c.id)
+const caseIds = (setId: AlgSetId): string[] => (enumerateCases(setId)?.cases ?? []).map((c) => c.id)
 
 describe.skipIf(url === undefined)('search', () => {
   let db: TestDb
   let schema: string
-  const [P1 = '', P2 = '', P3 = '', , , P6 = ''] = caseIds('PLL')
-  const [O1 = ''] = caseIds('OLL')
-  const [C1 = '', C2 = ''] = caseIds('COLL')
-  const [Z1 = '', Z2 = ''] = caseIds('ZBLL')
+  const [P1 = '', P2 = '', P3 = '', , , P6 = ''] = caseIds(SET_ID.PLL)
+  const [O1 = ''] = caseIds(SET_ID.OLL)
+  const [C1 = '', C2 = ''] = caseIds(SET_ID.COLL)
+  const [Z1 = '', Z2 = ''] = caseIds(SET_ID.ZBLL)
   let admin: postgres.Sql<{ bigint: number }>
   let sql: postgres.Sql<{ bigint: number }>
 
+  /** A set as the tests spell it: by the name it was built with. */
+  const nameOf = (setId: string): string => ALG_SETS.find((s) => s.id === setId)?.name ?? setId
   const found = async (q: string): Promise<{ cases: string[], methods: string[], algs: string[], sets: string[] }> => {
     const r = await search(sql, q)
     return {
-      sets: r.sets.hits.map((s) => s.id),
-      cases: r.cases.hits.map((c) => `${c.setId}/${c.caseId}`),
+      sets: r.sets.hits.map((s) => nameOf(s.id)),
+      cases: r.cases.hits.map((c) => `${nameOf(c.setId)}/${c.caseId}`),
       methods: r.methods.hits.map((m) => m.name),
       algs: r.algs.hits.map((a) => a.canonical)
     }
@@ -130,22 +133,22 @@ describe.skipIf(url === undefined)('search', () => {
   })
 
   it('finds a case by name, alias and description, ignoring case, accents and stop words', async () => {
-    expect(await saveCase('PLL', P1, 0, 'T-perm', ['Tperm', 'Café turn'], 'The most common PLL, a swap of two corners and two edges.')).toBeGreaterThan(0)
+    expect(await saveCase(SET_ID.PLL, P1, 0, 'T-perm', ['Tperm', 'Café turn'], 'The most common PLL, a swap of two corners and two edges.')).toBeGreaterThan(0)
     for (const q of ['T-perm', 't perm', 'T PERM', 'Tperm', 'cafe', 'CAFÉ turn', 'the', 'a of', 'swap corners']) {
       expect((await found(q)).cases, q).toEqual([`PLL/${P1}`])
     }
     expect((await found('swap blah')).cases).toEqual([])
-    expect((await found(`PLL ${P1}`)).cases).toEqual([`PLL/${P1}`]) // by set and case id
+    expect((await found(`PLL ${P1}`)).cases).toEqual([`PLL/${P1}`]) // a word of its text and its case id
     expect((await found('OLL')).cases).toEqual([])
   })
 
   it('splits and folds the query with the same SQL as the index, whatever the characters', async () => {
-    await saveCase('PLL', P2, 0, 'Sigma ΟΣ', [], 'A snowman a☃b and Ørsted’s Ǻngström.')
+    await saveCase(SET_ID.PLL, P2, 0, 'Sigma ΟΣ', [], 'A snowman a☃b and Ørsted’s Ǻngström.')
     for (const q of ['ΟΣ', 'a☃b', "ORSTED'S", 'angstrom', 'snowman']) expect((await found(q)).cases, q).toEqual([`PLL/${P2}`])
   })
 
   it('puts name hits before description hits', async () => {
-    await saveCase('PLL', P3, 0, 'Y-perm', [], 'Looks like a T-perm with a twist.')
+    await saveCase(SET_ID.PLL, P3, 0, 'Y-perm', [], 'Looks like a T-perm with a twist.')
     expect((await found('T-perm')).cases).toEqual([`PLL/${P1}`, `PLL/${P3}`])
     expect((await found('Y-perm')).cases).toEqual([`PLL/${P3}`])
   })
@@ -204,21 +207,22 @@ describe.skipIf(url === undefined)('search', () => {
   })
 
   it('keeps the index current as pages are edited', async () => {
-    const id1 = await saveCase('OLL', O1, 0, 'Sune', ['OLL 27'], 'Zamboni-less.')
+    const id1 = await saveCase(SET_ID.OLL, O1, 0, 'Sune', ['OLL 27'], 'Zamboni-less.')
     expect((await found('sune')).cases).toEqual([`OLL/${O1}`])
-    const id2 = await saveCase('OLL', O1, id1, 'Anti-Sune', [], 'Now with a new description.')
+    const id2 = await saveCase(SET_ID.OLL, O1, id1, 'Anti-Sune', [], 'Now with a new description.')
     expect((await found('sune')).cases).toEqual([`OLL/${O1}`])
     expect((await found('27')).cases).toEqual([]) // the old alias is gone
     expect((await found('zamboni')).cases).toEqual([])
     expect((await found('description')).cases).toEqual([`OLL/${O1}`])
-    await saveCase('OLL', O1, id2, null, [], '')
+    await saveCase(SET_ID.OLL, O1, id2, null, [], '')
     expect((await found('anti')).cases).toEqual([])
-    expect((await found(`OLL ${O1}`)).cases).toEqual([`OLL/${O1}`]) // still there by its ids
+    expect((await found(O1)).cases).toEqual([`OLL/${O1}`]) // still there by its id
+    expect((await found(`OLL ${O1}`)).cases).toEqual([]) // but a set's id is no word of it, and its name is no longer one
   })
 
   it('indexes text with an unbroken token too long for an index entry, and finds it', async () => {
     const long = 'x'.repeat(6400)
-    await saveCase('COLL', C1, 0, 'Longword', [], `${long} tail`)
+    await saveCase(SET_ID.COLL, C1, 0, 'Longword', [], `${long} tail`)
     expect((await found('tail')).cases).toEqual([`COLL/${C1}`])
     expect((await found(long)).cases).toEqual([`COLL/${C1}`])
     expect((await found('x'.repeat(100))).cases).toEqual([`COLL/${C1}`]) // a word is its first 100 characters
@@ -229,8 +233,8 @@ describe.skipIf(url === undefined)('search', () => {
   })
 
   it('never lets an older revision overwrite a newer one in the index', async () => {
-    const a = await saveCase('ZBLL', Z1, 0, 'Older', [], 'older text')
-    await saveCase('ZBLL', Z1, a, 'Newer', [], 'newer text')
+    const a = await saveCase(SET_ID.ZBLL, Z1, 0, 'Older', [], 'older text')
+    await saveCase(SET_ID.ZBLL, Z1, a, 'Newer', [], 'newer text')
     // A writer that waited on a lock runs its trigger after the newer revision has committed.
     await sql`select search_index_revision(r) from revisions r where r.id = ${a}`
     expect((await found('older')).cases).toEqual([])
@@ -238,18 +242,18 @@ describe.skipIf(url === undefined)('search', () => {
   })
 
   it('handles deleted revisions and pages: no stale text, no orphan documents', async () => {
-    const first = await saveCase('PLL', P6, 0, 'Version one', [], 'first words')
-    const second = await saveCase('PLL', P6, first, 'Version two', [], 'second words')
+    const first = await saveCase(SET_ID.PLL, P6, 0, 'Version one', [], 'first words')
+    const second = await saveCase(SET_ID.PLL, P6, first, 'Version two', [], 'second words')
     expect((await found('second')).cases).toEqual([`PLL/${P6}`])
     await sql`delete from revisions where id = ${second}`
     expect((await found('second')).cases).toEqual([])
     expect((await found('first')).cases).toEqual([`PLL/${P6}`])
-    expect(await directTarget(sql, parseQuery('version one'))).toEqual({ kind: 'case', setId: 'PLL', caseId: P6, name: 'Version one' })
-    await sql`delete from revisions where case_page_id = (select id from case_pages where set_id = 'PLL' and case_id = ${P6})`
+    expect(await directTarget(sql, parseQuery('version one'))).toEqual({ kind: 'case', setId: SET_ID.PLL, caseId: P6, name: 'Version one' })
+    await sql`delete from revisions where case_page_id = (select id from case_pages where set_id = ${SET_ID.PLL} and case_id = ${P6})`
     expect((await found('first')).cases).toEqual([])
     expect(await directTarget(sql, parseQuery('version one'))).toBeUndefined()
     expect((await sql`select 1 from search_docs d where d.kind = 'case' and not exists (select 1 from case_pages c where c.id = d.page_id)`).length).toBe(0)
-    await sql`delete from case_pages where set_id = 'PLL' and case_id = ${P6}`
+    await sql`delete from case_pages where set_id = ${SET_ID.PLL} and case_id = ${P6}`
 
     // A page deleted outright takes its document with it.
     const before = await docCount()
@@ -272,30 +276,30 @@ describe.skipIf(url === undefined)('search', () => {
     // F2L cases are listed only while an alg solves them.
     await addAlg("R U R' U'")
     const analysis = await analyze("R U R' U'")
-    const caseId = analysis.ok ? analysis.analysis.sets.find((s) => s.id === 'F2L')?.caseId : undefined
+    const caseId = analysis.ok ? analysis.analysis.sets.find((s) => s.id === SET_ID.F2L)?.caseId : undefined
     expect(caseId).toBeDefined()
-    await saveCase('F2L', caseId ?? '', 0, 'Lonely pair', ['Solo'], '')
+    await saveCase(SET_ID.F2L, caseId ?? '', 0, 'Lonely pair', ['Solo'], '')
     expect((await found('lonely')).cases).toEqual([`F2L/${caseId}`])
-    expect(await directTarget(sql, parseQuery('solo'))).toEqual({ kind: 'case', setId: 'F2L', caseId, name: 'Lonely pair' })
+    expect(await directTarget(sql, parseQuery('solo'))).toEqual({ kind: 'case', setId: SET_ID.F2L, caseId, name: 'Lonely pair' })
     // The algs solving it leave the case: the reanalysis path updates only analysis.
     await sql`
       update algs set analysis = jsonb_set(analysis, '{sets}', coalesce((
-        select jsonb_agg(s) from jsonb_array_elements(analysis->'sets') s where not (s->>'id' = 'F2L' and s->>'caseId' = ${caseId ?? ''})), '[]'))`
-    expect((await existingCases(sql, [{ setId: 'F2L', caseId: caseId ?? '' }])).size).toBe(0)
+        select jsonb_agg(s) from jsonb_array_elements(analysis->'sets') s where not (s->>'id' = ${SET_ID.F2L} and s->>'caseId' = ${caseId ?? ''})), '[]'))`
+    expect((await existingCases(sql, [{ setId: SET_ID.F2L, caseId: caseId ?? '' }])).size).toBe(0)
     expect((await found('lonely')).cases).toEqual([])
     expect(await directTarget(sql, parseQuery('solo'))).toBeUndefined()
     // A case the engine lists has its page, with or without algs; an unknown one or set has none.
-    expect([...await existingCases(sql, [{ setId: 'PLL', caseId: P1 }, { setId: 'PLL', caseId: 'nope' }, { setId: 'NOPE', caseId: '1' }])]).toEqual([`PLL/${P1}`])
+    expect([...await existingCases(sql, [{ setId: SET_ID.PLL, caseId: P1 }, { setId: SET_ID.PLL, caseId: 'nope' }, { setId: 'NOPE', caseId: '1' }])]).toEqual([`${SET_ID.PLL}/${P1}`])
   })
 
   it('finds methods and sets by name, alias and description', async () => {
-    const m = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'Fridrichish', aliases: ['Jessica Fridrich’s method'], setIds: ['F2L', 'OLL'], body: 'The most popular speedsolving method.' }, summary: '', kind: 'create', editor: NOBODY })
+    const m = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'Fridrichish', aliases: ['Jessica Fridrich’s method'], setIds: [SET_ID.F2L, SET_ID.OLL], body: 'The most popular speedsolving method.' }, summary: '', kind: 'create', editor: NOBODY })
     expect(m.ok).toBe(true)
     expect((await found('fridrichish')).methods).toEqual(['Fridrichish'])
     expect((await found('jessica')).methods).toEqual(['Fridrichish'])
     expect((await found('popular speedsolving')).methods).toEqual(['Fridrichish'])
     if (m.ok) {
-      const edited = await saveMethodRevision(sql, { methodId: m.methodId, baseRevisionId: m.id, record: { name: 'Renamed', aliases: [], setIds: ['F2L'], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      const edited = await saveMethodRevision(sql, { methodId: m.methodId, baseRevisionId: m.id, record: { name: 'Renamed', aliases: [], setIds: [SET_ID.F2L], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
       expect(edited.ok).toBe(true)
     }
     expect((await found('fridrichish')).methods).toEqual([])
@@ -304,7 +308,7 @@ describe.skipIf(url === undefined)('search', () => {
     // Sets are matched even with no record, by id, name and the site's own description.
     expect((await found('OLL')).sets).toEqual(['OLL', 'EOLL', 'OCLL']) // its own name first, then sets whose descriptions say OLL
     expect((await found('last layer')).sets).toContain('PLL')
-    const s = await saveSetRevision(sql, { setId: 'PLL', baseRevisionId: 0, record: { name: 'Permutation of the Last Layer', aliases: ['Perms'], body: 'Twenty-one cases.' }, summary: '', kind: 'edit', editor: NOBODY })
+    const s = await saveSetRevision(sql, { setId: SET_ID.PLL, baseRevisionId: 0, record: { name: 'Permutation of the Last Layer', aliases: ['Perms'], body: 'Twenty-one cases.' }, summary: '', kind: 'edit', editor: NOBODY })
     expect(s.ok).toBe(true)
     expect((await found('perms')).sets).toEqual(['PLL'])
     expect((await found('twenty one')).sets).toEqual(['PLL'])
@@ -312,21 +316,21 @@ describe.skipIf(url === undefined)('search', () => {
 
   it('goes straight to a page only when a name or alias is exactly one page', async () => {
     const target = async (q: string): Promise<unknown> => await directTarget(sql, parseQuery(q))
-    expect(await target('t-perm')).toEqual({ kind: 'case', setId: 'PLL', caseId: P1, name: 'T-perm' })
-    expect(await target('T-PERM')).toEqual({ kind: 'case', setId: 'PLL', caseId: P1, name: 'T-perm' })
+    expect(await target('t-perm')).toEqual({ kind: 'case', setId: SET_ID.PLL, caseId: P1, name: 'T-perm' })
+    expect(await target('T-PERM')).toEqual({ kind: 'case', setId: SET_ID.PLL, caseId: P1, name: 'T-perm' })
     expect(await target('T PERM')).toBeUndefined() // a different name, though keyword search finds it
-    expect(await target('café   TURN')).toEqual({ kind: 'case', setId: 'PLL', caseId: P1, name: 'T-perm' })
+    expect(await target('café   TURN')).toEqual({ kind: 'case', setId: SET_ID.PLL, caseId: P1, name: 'T-perm' })
     expect(await target('Renamed')).toEqual({ kind: 'method', name: 'Renamed' })
-    expect(await target('perms')).toEqual({ kind: 'set', id: 'PLL' })
-    expect(await target('Permutation of the Last Layer')).toEqual({ kind: 'set', id: 'PLL' })
+    expect(await target('perms')).toEqual({ kind: 'set', id: SET_ID.PLL })
+    expect(await target('Permutation of the Last Layer')).toEqual({ kind: 'set', id: SET_ID.PLL })
     expect(await target('perm')).toBeUndefined() // a word of a name isn't the name
     expect(await target('T-perm "R U"')).toBeUndefined()
     expect(await target('"T-perm"')).toBeUndefined()
     expect(await target('')).toBeUndefined()
     // Two pages with the one name: no redirect.
-    await saveCase('COLL', C2, 0, 'Shared', [], '')
-    expect(await target('Shared')).toEqual({ kind: 'case', setId: 'COLL', caseId: C2, name: 'Shared' })
-    await saveCase('ZBLL', Z2, 0, 'Shared', [], '')
+    await saveCase(SET_ID.COLL, C2, 0, 'Shared', [], '')
+    expect(await target('Shared')).toEqual({ kind: 'case', setId: SET_ID.COLL, caseId: C2, name: 'Shared' })
+    await saveCase(SET_ID.ZBLL, Z2, 0, 'Shared', [], '')
     expect(await target('Shared')).toBeUndefined()
     expect((await found('shared')).cases.sort()).toEqual([`COLL/${C2}`, `ZBLL/${Z2}`].sort())
   })

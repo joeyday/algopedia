@@ -4,7 +4,7 @@
 // rule that pre- and post-AUF don't change the case. Two case states are the
 // same case of a set when some pre- and post-AUF makes their masked diagrams
 // identical. Nothing here names a case; names are community aliases.
-import { ALG_SETS, type AlgSetDefinition, type AlgSetId, type Mask, isUPiece } from './sets'
+import { ALG_SETS, SET_ID, type AlgSetDefinition, type AlgSetId, type AlgSetName, type Mask, isUPiece } from './sets'
 import type { CubeState, OrbitState } from './types'
 import { at } from '../at'
 
@@ -96,9 +96,20 @@ export function caseKeyFromVariants (variants: readonly CubeState[], mask: Mask)
   return best
 }
 
-/** Short, stable id derived from the set and key (cyrb53, base 36). Same rules, same id. */
+const SEED = new Map<string, AlgSetName>((Object.entries(SET_ID) as Array<[AlgSetName, AlgSetId]>).map(([name, id]) => [id, name]))
+
+/**
+ * A case's id: cyrb53 in base 36 of its set's seed and its key. The seed is the
+ * name the set had when it was its own id (the key of `SET_ID`), so it never
+ * follows the set's id or name, and the ids that exist stay exactly as they were
+ * assigned. This formula is frozen: changing it, the seeds or the masks would
+ * change ids that pages are already known by. The cases of a set the engine
+ * lists are registered as pages by a migration, and an unlisted set's (F2L) when
+ * the first alg solving one is added; ids for cases of user-defined sets, once
+ * they exist (#7, #8), will be assigned at random when each case is created.
+ */
 export function caseIdOf (setId: AlgSetId, key: string): string {
-  const s = `${setId}:${key}`
+  const s = `${SEED.get(setId) ?? setId}:${key}`
   let h1 = 0xdeadbeef; let h2 = 0x41c6ce57
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i)

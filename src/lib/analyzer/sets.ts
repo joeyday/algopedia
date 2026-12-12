@@ -3,7 +3,32 @@
 // it orients or permutes, never which case it solves.
 import type { CubeState, OrbitState } from './types'
 
-export type AlgSetId = 'F2L' | 'ZBLS' | 'OLL' | 'EOLL' | 'OCLL' | 'PLL' | 'CPLL' | 'EPLL' | 'ZBLL' | 'COLL' | 'CMLL'
+/**
+ * The built-in sets' page ids, assigned once at random and never changed (see
+ * "Page ids" in docs/design-spec.md). The keys are what each set was called
+ * when it was its own id, which is why the migration that moved stored data to
+ * these ids reads them, and why tests and code that must name one write
+ * `SET_ID.PLL`. A set's name is a name like any other and may change; its id
+ * may not. Until sets are user-defined (#7) a new set is added by writing a
+ * random id here (`randomPageId`, or `npm run` any node REPL) and a migration
+ * that registers its id and its cases' ids.
+ */
+export const SET_ID = {
+  F2L: 'r1nqe66q',
+  ZBLS: '3rgzn09c',
+  OLL: 'w2thnrc2',
+  EOLL: '5cb0rj0f',
+  OCLL: 'j2uwg4s8',
+  PLL: 'ae2csdvv',
+  CPLL: 'j8672c8v',
+  EPLL: '6n2biqey',
+  ZBLL: '44d6q5c0',
+  COLL: 'kw6bzai9',
+  CMLL: 'b0e4zf12'
+} as const
+
+export type AlgSetName = keyof typeof SET_ID
+export type AlgSetId = (typeof SET_ID)[AlgSetName]
 
 /** How a diagram treats a piece, chosen by the piece's identity (home slot). */
 export type PieceMask = 'regular' | 'dim' | 'top-only'
@@ -11,6 +36,7 @@ export type Mask = (orbit: 'EDGES' | 'CORNERS', piece: number) => PieceMask
 
 export interface AlgSetDefinition {
   id: AlgSetId
+  /** What the set is called until a community name is given to it. It stays an address of the set either way. */
   name: string
   /** True when the net effect (centers already home) belongs to this set. */
   matches: (net: CubeState) => boolean
@@ -62,7 +88,7 @@ export const isUPiece = (orbit: 'EDGES' | 'CORNERS', piece: number): boolean =>
 
 export const ALG_SETS: readonly AlgSetDefinition[] = [
   {
-    id: 'F2L',
+    id: SET_ID.F2L,
     name: 'F2L',
     matches: (n) =>
       allPreserved(n.EDGES, CROSS_EDGES) &&
@@ -75,7 +101,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     // Insert the FR pair while orienting the U-layer edges. Preserves the cross
     // and the other three slots; the U layer is unrestricted. Every last-slot
     // F2L alg for FR is a ZBLS, of the case whose edges it happens to orient.
-    id: 'ZBLS',
+    id: SET_ID.ZBLS,
     name: 'ZBLS',
     matches: (n) =>
       allPreserved(n.EDGES, [...CROSS_EDGES, ...E_EDGES.filter((e) => e !== FR_EDGE)]) &&
@@ -87,9 +113,9 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     mask: (orbit, piece) => (!isUPiece(orbit, piece) ? 'regular' : orbit === 'EDGES' ? 'top-only' : 'dim')
   },
   {
-    id: 'OLL',
+    id: SET_ID.OLL,
     name: 'OLL',
-    grouping: ['EOLL'],
+    grouping: [SET_ID.EOLL],
     matches: (n) => outsideUPreserved(n) && uOrientationChanged(n),
     view: 'last-layer',
     space: 'last-layer',
@@ -97,7 +123,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
   },
   {
     // First look of 2-look OLL; corners are ignored.
-    id: 'EOLL',
+    id: SET_ID.EOLL,
     name: 'EOLL',
     matches: (n) => outsideUPreserved(n) && eoChanged(n),
     view: 'last-layer',
@@ -106,7 +132,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
   },
   {
     // Second look of 2-look OLL; permutation is ignored.
-    id: 'OCLL',
+    id: SET_ID.OCLL,
     name: 'OCLL',
     matches: (n) => outsideUPreserved(n) && !eoChanged(n) && coChanged(n),
     view: 'last-layer',
@@ -114,9 +140,9 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     mask: () => 'top-only'
   },
   {
-    id: 'PLL',
+    id: SET_ID.PLL,
     name: 'PLL',
-    grouping: ['CPLL'],
+    grouping: [SET_ID.CPLL],
     matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && uPermutationChanged(n),
     view: 'last-layer',
     space: 'last-layer',
@@ -124,7 +150,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
   },
   {
     // First look of 2-look PLL; edge permutation is ignored.
-    id: 'CPLL',
+    id: SET_ID.CPLL,
     name: 'CPLL',
     matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && cpChanged(n),
     view: 'last-layer',
@@ -133,7 +159,7 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
   },
   {
     // Second look of 2-look PLL.
-    id: 'EPLL',
+    id: SET_ID.EPLL,
     name: 'EPLL',
     matches: (n) => outsideUPreserved(n) && !uOrientationChanged(n) && !cpChanged(n) && epChanged(n),
     view: 'last-layer',
@@ -142,9 +168,9 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
   },
   {
     // Corner orientation is ignored; every PLL is a ZBLL.
-    id: 'ZBLL',
+    id: SET_ID.ZBLL,
     name: 'ZBLL',
-    grouping: ['OCLL', 'COLL'],
+    grouping: [SET_ID.OCLL, SET_ID.COLL],
     matches: (n) => outsideUPreserved(n) && !eoChanged(n) && uPermutationChanged(n),
     view: 'last-layer',
     space: 'last-layer',
@@ -152,9 +178,9 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
   },
   {
     // Edge permutation is ignored; corners may orient, permute, or both.
-    id: 'COLL',
+    id: SET_ID.COLL,
     name: 'COLL',
-    grouping: ['OCLL'],
+    grouping: [SET_ID.OCLL],
     matches: (n) => outsideUPreserved(n) && !eoChanged(n) && (coChanged(n) || cpChanged(n)),
     view: 'last-layer',
     space: 'last-layer',
@@ -162,9 +188,9 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
   },
   {
     // Preserve both Roux blocks; the six remaining edges are unrestricted.
-    id: 'CMLL',
+    id: SET_ID.CMLL,
     name: 'CMLL',
-    grouping: ['OCLL'],
+    grouping: [SET_ID.OCLL],
     matches: (n) =>
       allPreserved(n.EDGES, BLOCK_EDGES) &&
       allPreserved(n.CORNERS, D_CORNERS) &&

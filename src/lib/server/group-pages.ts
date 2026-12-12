@@ -10,6 +10,7 @@ import { setPath } from '../alg-url'
 import { at } from '../at'
 import { groupLabel, groupNaming, groupingSets, type GroupNaming } from './case-groups'
 import { pagedLevels, resolveGroups } from './case-addresses'
+import { setLabels } from './set-pages'
 import type postgres from 'postgres'
 
 /** A group page on the way to a page, as breadcrumbs show it. */
@@ -31,11 +32,12 @@ export interface FoundGroup {
 /** The crumbs for a chain of groups, given by their grouping cases, outermost first. */
 export function groupCrumbs (
   set: AlgSetDefinition,
+  setName: string,
   caseIds: ReadonlyArray<string | null>,
   naming: ReadonlyMap<AlgSetId, GroupNaming>
 ): GroupCrumb[] {
   const sets = groupingSets(set)
-  let path = setPath(set.id)
+  let path = setPath(setName)
   return caseIds.map((caseId, depth) => {
     const { name, segment } = groupLabel(naming, at(sets, depth), caseId)
     path = `${path}/${segment}`
@@ -50,7 +52,7 @@ export async function caseGroupCrumbs (sql: postgres.Sql, set: AlgSetDefinition,
     if (group === undefined) throw new Error(`${set.id} case ${caseId} has no ${groupSet} group.`)
     return group
   })
-  return caseIds.length > 0 ? groupCrumbs(set, caseIds, await groupNaming(sql, set)) : []
+  return caseIds.length > 0 ? groupCrumbs(set, (await setLabels(sql)).get(set.id) ?? set.name, caseIds, await groupNaming(sql, set)) : []
 }
 
 /**
@@ -78,5 +80,5 @@ export async function findGroup (sql: postgres.Sql, set: AlgSetDefinition, segme
     if (members.length === 0) return undefined
   }
   const redirect = steps.some((s) => s.how === 'former') ? 302 : steps.some((s) => s.how === 'respelled') ? 301 : undefined
-  return { caseIds, crumbs: groupCrumbs(set, caseIds, await groupNaming(sql, set)), redirect }
+  return { caseIds, crumbs: groupCrumbs(set, (await setLabels(sql)).get(set.id) ?? set.name, caseIds, await groupNaming(sql, set)), redirect }
 }

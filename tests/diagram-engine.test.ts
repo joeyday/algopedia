@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { analyze } from '../src/lib/analyzer'
 import { NO_MASK, renderDiagram, stickerKeys } from '../src/lib/analyzer/diagram'
-import { ALG_SETS, type AlgSetDefinition } from '../src/lib/analyzer/sets'
+import { ALG_SETS, SET_ID, type AlgSetDefinition } from '../src/lib/analyzer/sets'
 import type { CubeState } from '../src/lib/analyzer/types'
 import { mul3, toGam, toLin, type Vec3 } from '../src/lib/diagram-engine/color'
 import { machadoMatrix, simulateSrgb } from '../src/lib/diagram-engine/cvd'
-import { FORMAT_VERSION, PALETTES, PRESETS, parseConfiguration, presetOptions, todayOptions, type DiagramOptions, type PaletteId } from '../src/lib/diagram-engine/options'
+import { FORMAT_VERSION, PALETTES, PRESETS, parseConfiguration, presetOptions, todayOptions, type DiagramOptions, type PaletteId, type SetId } from '../src/lib/diagram-engine/options'
 import { render } from '../src/lib/diagram-engine/render'
 import { computeStats, weakestOnPlate } from '../src/lib/diagram-engine/stats'
 import { MIXED, curatedSample, setCases } from '../src/lib/server/diagram-lab'
@@ -72,7 +72,7 @@ describe('diagram engine: Today preset', () => {
   const today = todayOptions()
   const check = (set: AlgSetDefinition | null, state: CubeState, view: 'full' | 'last-layer'): void => {
     const mask = set?.mask ?? NO_MASK
-    const engine = render({ stickers: stickerKeys(state, mask), view, set: set?.id ?? null, label: 'x' }, today).svg
+    const engine = render({ stickers: stickerKeys(state, mask), view, set: (set?.name as SetId | undefined) ?? null, label: 'x' }, today).svg
     expectSameDrawing(engine, renderDiagram(state, mask, view, 'x'))
   }
 
@@ -82,7 +82,7 @@ describe('diagram engine: Today preset', () => {
   })
 
   it('draws the F2L cases as renderDiagram() does', async () => {
-    const set = setOf('F2L')
+    const set = setOf(SET_ID.F2L)
     const raws = setCases(set, await Promise.all(F2L_ALGS.map(stateOf)))
     expect(raws.length).toBeGreaterThan(9)
     for (const c of raws) check(set, c.rep, 'full')
@@ -90,7 +90,7 @@ describe('diagram engine: Today preset', () => {
 
   it('draws the Mixed sample as renderDiagram() does', async () => {
     for (const m of MIXED) {
-      const set = m.set !== null ? setOf(m.set) : null
+      const set = m.set !== null ? setOf(SET_ID[m.set]) : null
       check(set, await stateOf(m.alg), set?.view ?? 'full')
     }
   })
@@ -106,10 +106,10 @@ describe('diagram engine: samples', () => {
   })
 
   it('pairs F2L cases with their left-right mirrors', async () => {
-    const set = setOf('F2L')
+    const set = setOf(SET_ID.F2L)
     const raws = setCases(set, await Promise.all(F2L_ALGS.map(stateOf)))
     const { ids } = await curatedSample(set, raws)
-    const caseOf = async (alg: string): Promise<string | undefined> => (await analyze(alg).then((r) => (r.ok ? r.analysis.sets.find((s) => s.id === 'F2L')?.caseId : undefined)))
+    const caseOf = async (alg: string): Promise<string | undefined> => (await analyze(alg).then((r) => (r.ok ? r.analysis.sets.find((s) => s.id === SET_ID.F2L)?.caseId : undefined)))
     // R U R′ inserts a pair from the right; F′ U′ F is its mirror, from the front.
     const pair = [await caseOf('R U R′'), await caseOf('F′ U′ F')]
     const at = ids.indexOf(pair[0] ?? '')

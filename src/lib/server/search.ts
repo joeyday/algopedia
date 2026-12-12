@@ -6,7 +6,7 @@
 import type postgres from 'postgres'
 import { ALG_SETS } from '../analyzer/sets'
 import type { CubeState } from '../analyzer'
-import { setDescriptions } from '../../copy'
+import { setDescription } from '../set-names'
 import { parseQuery, type ParsedQuery } from '../search-query'
 import { existingCases } from './cases'
 
@@ -44,8 +44,8 @@ async function setDocs (sql: Sql): Promise<Array<{ id: string, name: string | nu
   const records = new Map(rows.map((r) => [r.set_id, r]))
   return ALG_SETS.map((s) => {
     const r = records.get(s.id)
-    const names = [...new Set([s.id, s.name, ...(r?.name != null ? [r.name] : []), ...(r?.aliases ?? [])])]
-    return { id: s.id, name: r?.name ?? null, aliases: r?.aliases ?? [], names, text: [...names, r?.body ?? '', setDescriptions[s.id] ?? ''].join('\n') }
+    const names = [...new Set([s.name, ...(r?.name != null ? [r.name] : []), ...(r?.aliases ?? [])])]
+    return { id: s.id, name: r?.name ?? null, aliases: r?.aliases ?? [], names, text: [...names, r?.body ?? '', setDescription(s.id) ?? ''].join('\n') }
   })
 }
 

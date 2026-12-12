@@ -9,6 +9,7 @@
 import { parseArgs } from 'node:util'
 import { analyze } from '../src/lib/analyzer'
 import { enumerateCases } from '../src/lib/analyzer/cases'
+import { SET_ID } from '../src/lib/analyzer/sets'
 import { connect } from '../src/lib/server/pg'
 import { caseRecords, findCasePage, latestCaseRevision, saveCaseRevision } from '../src/lib/server/case-pages'
 import { CASE_NAMES, type CaseNameEntry } from './data/case-names'
@@ -21,7 +22,7 @@ const seen = new Map<string, string>()
 for (const e of CASE_NAMES) {
   const result = await analyze(e.alg)
   if (!result.ok) throw new Error(`${e.name}: ${result.error}`)
-  const caseId = result.analysis.sets.find((s) => s.id === e.set)?.caseId
+  const caseId = result.analysis.sets.find((s) => s.id === SET_ID[e.set])?.caseId
   if (caseId === undefined) throw new Error(`${e.name}: ${e.alg} doesn't solve a ${e.set} case.`)
   const key = `${e.set}/${caseId}`
   const other = seen.get(key)
@@ -30,7 +31,7 @@ for (const e of CASE_NAMES) {
   resolved.push({ ...e, caseId })
 }
 for (const set of new Set(CASE_NAMES.map((e) => e.set))) {
-  const missing = (enumerateCases(set)?.cases ?? []).filter((c) => !seen.has(`${set}/${c.id}`))
+  const missing = (enumerateCases(SET_ID[set])?.cases ?? []).filter((c) => !seen.has(`${set}/${c.id}`))
   if (missing.length > 0) console.warn(`${set}: ${missing.length} case(s) have no entry: ${missing.map((c) => c.id).join(', ')}`)
 }
 
@@ -40,7 +41,7 @@ const sql = connect(url, { max: 1 })
 const editor = { ipHash: null, prefixHash: null }
 let written = 0
 for (const set of new Set(resolved.map((e) => e.set))) {
-  const records = await caseRecords(sql, set)
+  const records = await caseRecords(sql, SET_ID[set])
   for (const e of resolved.filter((r) => r.set === set)) {
     const current = records.get(e.caseId)
     const label = `${set} ${e.caseId} ${e.name}${e.aliases.length > 0 ? ` (${e.aliases.join(', ')})` : ''}`
@@ -53,10 +54,10 @@ for (const set of new Set(resolved.map((e) => e.set))) {
       console.log(`name  ${label}`)
       continue
     }
-    const page = await findCasePage(sql, set, e.caseId)
+    const page = await findCasePage(sql, SET_ID[set], e.caseId)
     const latest = page !== undefined ? await latestCaseRevision(sql, page.id) : undefined
     const result = await saveCaseRevision(sql, {
-      setId: set,
+      setId: SET_ID[set],
       caseId: e.caseId,
       baseRevisionId: latest?.id ?? 0,
       record: { name: e.name, aliases: e.aliases, body: latest?.body ?? '' },

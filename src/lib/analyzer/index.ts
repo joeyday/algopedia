@@ -12,8 +12,11 @@ import { parseErrors } from '../../copy'
 export { AlgSyntaxError, PRIME }
 export type { AlgSetId, CubeState }
 
-/** Bump whenever a change could alter any alg's analysis; cached results are recomputed. */
-export const ANALYZER_VERSION = 8
+/**
+ * Bump whenever a change could alter any alg's analysis; cached results are recomputed.
+ * 9: a set is identified by its page id, not its name (#37; migration 010 rewrote the stored ids too).
+ */
+export const ANALYZER_VERSION = 9
 
 export interface SetMembership {
   id: AlgSetId

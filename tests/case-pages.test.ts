@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { enumerateCases } from '../src/lib/analyzer/cases'
 import { latestCaseRevision, findCasePage, saveCaseRevision, type SaveCaseResult } from '../src/lib/server/case-pages'
 import { findCase, replayAddresses, setCaseAddresses } from '../src/lib/server/case-addresses'
+import { SET_ID } from '../src/lib/analyzer/sets'
 import { findSet } from '../src/lib/server/cases'
 import { findSetPage, latestSetRevision, saveSetRevision, type SaveSetResult } from '../src/lib/server/set-pages'
 import { connect } from '../src/lib/server/pg'
@@ -13,8 +14,8 @@ import { createTestDb, type TestDb } from './test-db'
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
 const NOBODY = { ipHash: null, prefixHash: null }
-const [A = '', B = '', C = ''] = (enumerateCases('OLL')?.cases ?? []).map((c) => c.id)
-const OLL = findSet('OLL')
+const [A = '', B = '', C = ''] = (enumerateCases(SET_ID.OLL)?.cases ?? []).map((c) => c.id)
+const OLL = findSet(SET_ID.OLL)
 if (OLL === undefined) throw new Error('No OLL set.')
 
 describe.skipIf(url === undefined)('case addresses in the database', () => {
@@ -37,14 +38,14 @@ describe.skipIf(url === undefined)('case addresses in the database', () => {
   }, 60_000)
 
   const trySet = async (name: string | null, aliases: string[] = [], body = ''): Promise<SaveSetResult> => {
-    const page = await findSetPage(sql, 'OLL')
+    const page = await findSetPage(sql, SET_ID.OLL)
     const base = page !== undefined ? (await latestSetRevision(sql, page.id))?.id ?? 0 : 0
-    return await saveSetRevision(sql, { setId: 'OLL', baseRevisionId: base, record: { name, aliases, body }, summary: '', kind: 'edit', editor: NOBODY })
+    return await saveSetRevision(sql, { setId: SET_ID.OLL, baseRevisionId: base, record: { name, aliases, body }, summary: '', kind: 'edit', editor: NOBODY })
   }
   const tryCase = async (caseId: string, name: string | null, aliases: string[] = [], body = ''): Promise<SaveCaseResult> => {
-    const page = await findCasePage(sql, 'OLL', caseId)
+    const page = await findCasePage(sql, SET_ID.OLL, caseId)
     const base = page !== undefined ? (await latestCaseRevision(sql, page.id))?.id ?? 0 : 0
-    return await saveCaseRevision(sql, { setId: 'OLL', caseId, baseRevisionId: base, record: { name, aliases, body }, summary: '', kind: 'edit', editor: NOBODY })
+    return await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId, baseRevisionId: base, record: { name, aliases, body }, summary: '', kind: 'edit', editor: NOBODY })
   }
   const saveSet = async (...args: Parameters<typeof trySet>): Promise<void> => { expect(await trySet(...args)).toMatchObject({ ok: true }) }
   const saveCase = async (...args: Parameters<typeof tryCase>): Promise<void> => { expect(await tryCase(...args)).toMatchObject({ ok: true }) }
@@ -56,7 +57,7 @@ describe.skipIf(url === undefined)('case addresses in the database', () => {
   const label = (caseId: string): string => ['A', 'B', 'C'][[A, B, C].indexOf(caseId)] ?? caseId
   /** The table as `key case state` lines, for a quick look. */
   const table = async (): Promise<string[]> => (await sql<Array<{ key: string, case_id: string, is_current: boolean, is_canonical: boolean }>>`
-    select key, case_id, is_current, is_canonical from case_addresses where set_id = 'OLL' order by key`)
+    select key, case_id, is_current, is_canonical from case_addresses where set_id = ${SET_ID.OLL} order by key`)
     .map((r) => `${r.key} ${label(r.case_id)} ${r.is_current ? (r.is_canonical ? 'canonical' : 'alias') : 'former'}`)
 
   it('has addresses from the set\'s name and aliases, not its id', async () => {
@@ -166,7 +167,7 @@ describe.skipIf(url === undefined)('case addresses in the database', () => {
     await saveCase(A, 'OLL 1')
     await saveCase(B, 'Orient 1')
     await saveSet('OLL')
-    expect(await trySet('OLL', ['Orient'])).toEqual({ ok: false, reason: 'addressClash', clash: { kind: 'taken', address: '1', caseId: B, otherId: A, setId: 'OLL' } })
+    expect(await trySet('OLL', ['Orient'])).toEqual({ ok: false, reason: 'addressClash', clash: { kind: 'taken', address: '1', caseId: B, otherId: A, setId: SET_ID.OLL } })
     expect(await trySet('Orient', ['OLL'])).toMatchObject({ ok: false, reason: 'addressClash' })
     await saveSet('Orient') // swapping one for the other is fine: each keeps one case
     expect(await table()).toEqual(['1 B canonical', 'oll 1 A canonical', 'orient 1 B former'])
@@ -267,8 +268,8 @@ describe.skipIf(url === undefined)('case addresses in the database', () => {
         (await sql<Array<{ n: number }>>`select count(*)::int as n from pg_stat_activity where pid = any(${pids}::int[]) and wait_event_type = 'Lock'`)[0]?.n ?? 0
       const common = { baseRevisionId: 0, summary: '', kind: 'edit' as const, editor: NOBODY }
       const saves = {
-        case: async () => await saveCaseRevision(writers[0], { ...common, setId: 'OLL', caseId: A, record: { name: 'Old 8', aliases: [], body: '' } }),
-        set: async () => await saveSetRevision(writers[1], { ...common, setId: 'OLL', record: { name: 'Old', aliases: [], body: '' } })
+        case: async () => await saveCaseRevision(writers[0], { ...common, setId: SET_ID.OLL, caseId: A, record: { name: 'Old 8', aliases: [], body: '' } }),
+        set: async () => await saveSetRevision(writers[1], { ...common, setId: SET_ID.OLL, record: { name: 'Old', aliases: [], body: '' } })
       }
       const running: Array<Promise<SaveCaseResult | SaveSetResult>> = []
       await db.admin.begin(async (barrier) => {

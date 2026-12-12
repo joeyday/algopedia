@@ -20,11 +20,11 @@ const rows = changes.map((r) => {
   if (r.canonical !== null) return { ...r, path: (q = '') => algPath(r.canonical!, q), isAlg: true, label: r.canonical }
   // A method is shown by the name it had in this revision, and linked by its name now.
   if (r.method_id !== null) return { ...r, path: (q = '') => methodPath(methodNames.get(r.method_id!) ?? r.name!, q), isAlg: false, label: r.name! }
-  // A set is shown by the name it had in this revision, or by its id.
-  if (r.case_id === null) return { ...r, path: (q = '') => setPath(r.set_id!, q), isAlg: false, label: setLabel(r.set_id!, r.name) }
+  // A set is shown by the name it had in this revision, or by the name it was built with, and linked by its name now.
+  if (r.case_id === null) return { ...r, path: (q = '') => setPath(setLabel(r.set_id!, names.get(r.set_id!)), q), isAlg: false, label: setLabel(r.set_id!, r.name) }
   const setName = setLabel(r.set_id!, names.get(r.set_id!))
   // A case is shown by the name it had in this revision, or by its id.
-  return { ...r, path: (q = '') => casePath(r.set_id!, r.case_id!, q, caseUrlNames.get(`${r.set_id!}/${r.case_id!}`)), isAlg: false, label: r.name ?? casePage.title(setName, r.case_id!) }
+  return { ...r, path: (q = '') => casePath(setName, r.case_id!, q, caseUrlNames.get(`${r.set_id!}/${r.case_id!}`)), isAlg: false, label: r.name ?? casePage.title(setName, r.case_id!) }
 })
 ---
 <Base title={site.pageTitle(copy.heading)}>

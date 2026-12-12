@@ -3,6 +3,7 @@
 // search tests, these run only when SEARCH_TEST_DATABASE_URL names a database.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { caseGroupIds, enumerateCases } from '../src/lib/analyzer/cases'
+import { SET_ID } from '../src/lib/analyzer/sets'
 import { findSet } from '../src/lib/server/cases'
 import { findCasePage, latestCaseRevision, saveCaseRevision } from '../src/lib/server/case-pages'
 import { groupAt, groupCases, groupNaming } from '../src/lib/server/case-groups'
@@ -11,9 +12,9 @@ import { createTestDb, type TestDb } from './test-db'
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
 const NOBODY = { ipHash: null, prefixHash: null }
-const base = findSet('ZBLL')
+const base = findSet(SET_ID.ZBLL)
 if (base === undefined) throw new Error('No ZBLL set.')
-const zbll = { ...base, grouping: ['OCLL', 'COLL', 'ZBLL'] as const }
+const zbll = { ...base, grouping: [SET_ID.OCLL, SET_ID.COLL, SET_ID.ZBLL] as const }
 
 describe.skipIf(url === undefined)('group pages through several levels', () => {
   let db: TestDb
@@ -36,18 +37,18 @@ describe.skipIf(url === undefined)('group pages through several levels', () => {
   beforeAll(async () => {
     if (url === undefined) return
     db = await createTestDb(url, 'groups')
-    const byOcll = caseGroupIds('ZBLL', 'OCLL')
-    const byColl = caseGroupIds('ZBLL', 'COLL')
+    const byOcll = caseGroupIds(SET_ID.ZBLL, SET_ID.OCLL)
+    const byColl = caseGroupIds(SET_ID.ZBLL, SET_ID.COLL)
     const ocll = [...new Set([...byOcll.values()].filter((g): g is string => g !== null))]
     ;[ocllS = '', ocllT = ''] = ocll
     const collUnder = (o: string): string => [...byColl].find(([id, c]) => c !== null && byOcll.get(id) === o)?.[1] ?? ''
     collS = collUnder(ocllS)
     collT = collUnder(ocllT)
-    deepCase = (enumerateCases('ZBLL')?.cases ?? []).find((c) => byOcll.get(c.id) === ocllS && byColl.get(c.id) === collS)?.id ?? ''
-    await rename('OCLL', ocllS, 'S')
-    await rename('OCLL', ocllT, 'T')
-    await rename('COLL', collS, 'C1')
-    await rename('COLL', collT, 'C2')
+    deepCase = (enumerateCases(SET_ID.ZBLL)?.cases ?? []).find((c) => byOcll.get(c.id) === ocllS && byColl.get(c.id) === collS)?.id ?? ''
+    await rename(SET_ID.OCLL, ocllS, 'S')
+    await rename(SET_ID.OCLL, ocllT, 'T')
+    await rename(SET_ID.COLL, collS, 'C1')
+    await rename(SET_ID.COLL, collT, 'C2')
   }, 120_000)
 
   afterAll(async () => {
@@ -74,7 +75,7 @@ describe.skipIf(url === undefined)('group pages through several levels', () => {
   })
 
   it('refuses a path with more groups than the set has levels with pages, or an unknown one', async () => {
-    const third = [...caseGroupIds('ZBLL', 'ZBLL')].find(([id]) => id === deepCase)?.[1] ?? ''
+    const third = [...caseGroupIds(SET_ID.ZBLL, SET_ID.ZBLL)].find(([id]) => id === deepCase)?.[1] ?? ''
     expect(third).not.toBe('')
     expect(await findGroup(db.sql, zbll, ['S', 'C1', third])).toBeUndefined()
     expect(await findGroup(db.sql, zbll, ['S', 'C1', 'skip'])).toBeUndefined()
@@ -87,7 +88,7 @@ describe.skipIf(url === undefined)('group pages through several levels', () => {
   it('redirects a path with 301 for a respelling in any segment and 302 once a segment is a former name', async () => {
     expect(await findGroup(db.sql, zbll, ['s', 'C1'])).toMatchObject({ redirect: 301 })
     expect(await findGroup(db.sql, zbll, ['S', 'c1'])).toMatchObject({ redirect: 301, crumbs: [{}, { path: '/set/ZBLL/S/C1' }] })
-    await rename('COLL', collS, 'C1b')
+    await rename(SET_ID.COLL, collS, 'C1b')
     expect(await findGroup(db.sql, zbll, ['s', 'C1'])).toMatchObject({ redirect: 302, crumbs: [{}, { path: '/set/ZBLL/S/C1b' }] })
     expect(await findGroup(db.sql, zbll, ['S', 'C1b'])).toMatchObject({ redirect: undefined })
   })
@@ -100,7 +101,7 @@ describe.skipIf(url === undefined)('group pages through several levels', () => {
   })
 
   it('walks a tree of groups by the same chain a group page is found by', async () => {
-    const cards = (enumerateCases('ZBLL')?.cases ?? []).map((c) => ({ id: c.id }))
+    const cards = (enumerateCases(SET_ID.ZBLL)?.cases ?? []).map((c) => ({ id: c.id }))
     const groups = groupCases(zbll, cards, await groupNaming(db.sql, zbll))
     const found = groupAt(groups, [ocllS, collS])
     expect(found).toMatchObject({ caseId: collS, name: 'C1b' })

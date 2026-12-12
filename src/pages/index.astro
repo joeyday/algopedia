@@ -63,7 +63,7 @@ const record: MethodRecord = draft?.record ?? { name: cleanName(Astro.url.search
               <h2><a href={methodPath(m.name)}>{m.name}</a></h2>
               {m.aliases.length > 0 && <p class="aliases">{copy.aliases(m.aliases.join(', '))}</p>}
               <p class="hint">
-                {m.setIds.length === 0 ? copy.noSets : m.setIds.map((id, i) => <>{i > 0 && ' → '}<a href={setPath(id)}>{label(id)}</a></>)}
+                {m.setIds.length === 0 ? copy.noSets : m.setIds.map((id, i) => <>{i > 0 && ' → '}<a href={setPath(label(id))}>{label(id)}</a></>)}
               </p>
             </li>
           ))}
