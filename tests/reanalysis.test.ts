@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type postgres from 'postgres'
 import { ANALYZER_VERSION, analyze } from '../src/lib/analyzer'
-import { createAlg, findAlg } from '../src/lib/server/algs'
+import { createAlg, findAlg, reanalyze } from '../src/lib/server/algs'
 import { AnalysisPending, RETRY_AFTER_SECONDS, awaitCurrentAnalysis, reanalyzeStale } from '../src/lib/server/reanalysis'
 import { updatingResponse } from '../src/lib/server/updating'
 import { updating } from '../src/copy'
@@ -84,7 +84,7 @@ describe.skipIf(url === undefined)('reanalyzing stale algs', () => {
       await createAlg(sql, r.analysis, { ipHash: null, prefixHash: null })
     }
   })
-  afterAll(async () => { await reader.end(); await db.drop() })
+  afterAll(async () => { await reader?.end(); await db?.drop() })
 
   const setsOf = async (): Promise<string[]> => (await sql<Array<{ s: string }>>`select (analysis->'sets')::text as s from algs order by id`).map((r) => r.s)
 
@@ -121,24 +121,67 @@ describe.skipIf(url === undefined)('reanalyzing stale algs', () => {
     await makeStale()
     let added = false
     let extra = 0
-    const { count } = await reanalyzeStale(sql, {
-      batchSize: 2,
-      // As a draining old revision would: save an alg with the old version after the first read.
-      afterBatch: async () => {
-        if (added) return
-        added = true
-        const r = await analyze("R' U' F' U F R")
-        if (!r.ok) throw new Error(r.error)
-        const a = await createAlg(reader, r.analysis, { ipHash: null, prefixHash: null })
-        extra = a.alg.id
-        await reader`update algs set analyzer_version = ${ANALYZER_VERSION - 1} where id = ${a.alg.id}`
+    try {
+      const { count } = await reanalyzeStale(sql, {
+        batchSize: 2,
+        // As a draining old revision would: save an alg with the old version after the first read.
+        afterBatch: async () => {
+          if (added) return
+          added = true
+          const r = await analyze("R' U' F' U F R")
+          if (!r.ok) throw new Error(r.error)
+          const a = await createAlg(reader, r.analysis, { ipHash: null, prefixHash: null })
+          extra = a.alg.id
+          await reader`update algs set analyzer_version = ${ANALYZER_VERSION - 1} where id = ${a.alg.id}`
+        }
+      })
+      expect(count).toBe(TEXTS.length + 1)
+      expect(await versions()).toEqual(Array.from({ length: TEXTS.length + 1 }, () => ANALYZER_VERSION))
+      await awaitCurrentAnalysis(reader, { limitMs: 100, pollMs: 20 })
+    } finally {
+      if (extra !== 0) {
+        await sql`delete from revisions where alg_id = ${extra}`
+        await sql`delete from algs where id = ${extra}`
       }
-    })
-    expect(count).toBe(TEXTS.length + 1)
-    expect(await versions()).toEqual(Array.from({ length: TEXTS.length + 1 }, () => ANALYZER_VERSION))
-    await awaitCurrentAnalysis(reader, { limitMs: 100, pollMs: 20 })
-    await sql`delete from revisions where alg_id = ${extra}`
-    await sql`delete from algs where id = ${extra}`
+      await reanalyzeStale(sql)
+    }
+  })
+
+  it('gives up with an error, and frees the lock, when something keeps making rows stale', async () => {
+    await makeStale()
+    try {
+      await expect(reanalyzeStale(sql, {
+        maxPasses: 3,
+        afterBatch: async () => { await reader`update algs set analyzer_version = ${ANALYZER_VERSION - 1} where id = (select min(id) from algs)` }
+      })).rejects.toThrow(/still on another analyzer version after 3 passes/)
+      // The lock is free: a try-lock from another connection takes it.
+      const [row] = await reader<Array<{ got: boolean }>>`select pg_try_advisory_lock(hashtextextended('algopedia-reanalysis', 0)) as got`
+      expect(row?.got).toBe(true)
+      await reader`select pg_advisory_unlock(hashtextextended('algopedia-reanalysis', 0))`
+      expect((await reanalyzeStale(sql)).count).toBeGreaterThan(0)
+    } finally {
+      await reanalyzeStale(sql)
+    }
+  })
+
+  it('refuses a batch size that is not a whole number of at least 1', async () => {
+    for (const batchSize of [0, -1, 1.5, Number.NaN]) await expect(reanalyzeStale(sql, { batchSize })).rejects.toThrow(/batch size/)
+  })
+
+  it('does not write an older analysis over a newer one', async () => {
+    const [row] = await sql<Array<{ id: number, canonical: string }>>`select id, canonical from algs order by id limit 1`
+    const canonical = row?.canonical ?? ''
+    await sql`update algs set analyzer_version = ${ANALYZER_VERSION} where canonical = ${canonical}`
+    // A stale copy of the row, read before the reanalysis, as a slower older request would hold it.
+    const [current] = await sql<Array<{ id: number, canonical: string, created_at: Date, analysis: never, analyzer_version: number }>>`select id, canonical, created_at, analysis, analyzer_version from algs where canonical = ${canonical}`
+    if (current === undefined) throw new Error('no row')
+    await sql`update algs set analysis = jsonb_set(analysis, '{stm}', '777'), analyzer_version = ${ANALYZER_VERSION} where id = ${current.id}`
+    const result = await reanalyze(sql, { ...current, analyzer_version: ANALYZER_VERSION - 1 })
+    expect(result.analyzer_version).toBe(ANALYZER_VERSION)
+    expect(result.analysis.stm).not.toBe(777) // the fresh analysis it computed
+    const [stored] = await sql<Array<{ stm: number }>>`select (analysis->>'stm')::int as stm from algs where id = ${current.id}`
+    expect(stored?.stm).toBe(777) // but the row, already current, was left alone
+    await reanalyzeStale(sql, { all: true })
   })
 
   it('lets only one reanalysis run at a time, and readers wait for it', async () => {

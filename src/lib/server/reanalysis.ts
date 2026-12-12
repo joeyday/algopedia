@@ -18,6 +18,8 @@ const waitLimit = (): number => {
 }
 /** How many algs one update writes. */
 export const BATCH_SIZE = 500
+/** Most passes over the stale algs before giving up, so a writer that keeps undoing the work can't hold the lock forever. */
+export const MAX_PASSES = 10
 /** Seconds a waiting visitor is told to wait before retrying. */
 export const RETRY_AFTER_SECONDS = 15
 
@@ -40,20 +42,26 @@ interface Stale { id: number, canonical: string }
  * `afterBatch` is called after each batch is written, for tests.
  */
 export async function reanalyzeStale (
-  sql: Sql, options: { all?: boolean, batchSize?: number, afterBatch?: () => Promise<void> } = {}
+  sql: Sql, options: { all?: boolean, batchSize?: number, maxPasses?: number, afterBatch?: () => Promise<void> } = {}
 ): Promise<{ count: number, ms: number }> {
   const started = performance.now()
   let everything = options.all === true
   const size = options.batchSize ?? BATCH_SIZE
+  const maxPasses = options.maxPasses ?? MAX_PASSES
+  if (!Number.isInteger(size) || size < 1) throw new Error(`The batch size must be a whole number of at least 1, not ${size}.`)
+  if (!Number.isInteger(maxPasses) || maxPasses < 1) throw new Error(`The pass limit must be a whole number of at least 1, not ${maxPasses}.`)
   let count = 0
   const conn = await sql.reserve() // advisory locks belong to a connection, so hold one
   try {
     await conn`select pg_advisory_lock(hashtextextended(${REANALYSIS_LOCK}, 0))`
     try {
-      for (;;) {
+      for (let pass = 1; ; pass++) {
         // Read after taking the lock, so a reanalysis that just finished leaves nothing to do.
         const rows = await conn<Stale[]>`select id, canonical from algs where ${everything} or analyzer_version <> ${ANALYZER_VERSION} order by id`
         if (rows.length === 0) break
+        if (pass > maxPasses) {
+          throw new Error(`${rows.length} alg(s) are still on another analyzer version after ${maxPasses} passes. Something else keeps writing analysis from a different version, such as an instance of another release still serving.`)
+        }
         everything = false
         for (let i = 0; i < rows.length; i += size) {
           const batch = rows.slice(i, i + size)

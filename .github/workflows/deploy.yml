@@ -82,6 +82,7 @@ jobs:
       # newer analyzer, and the new code waits for this rather than showing
       # stale analysis. Logs how many algs it reanalyzed and how long it took.
       - name: Reanalyze algs
+        timeout-minutes: 10
         run: |
           DATABASE_URL_DIRECT="$(gcloud secrets versions access latest --secret=database-url-direct --project="$PROJECT")"
           echo "::add-mask::$DATABASE_URL_DIRECT"

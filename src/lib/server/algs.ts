@@ -49,10 +49,10 @@ export async function findAlg (sql: Sql, canonical: string): Promise<AlgRow | un
   return { ...row, analysis: await freshAnalysis(row), analyzer_version: ANALYZER_VERSION }
 }
 
-/** Recompute a cached analysis with the current analyzer. Deterministic, so always safe. */
+/** Recompute a cached analysis with the current analyzer. Deterministic, so always safe; the write only moves a row forward, never back over a newer reanalysis. */
 export async function reanalyze (sql: Sql, row: AlgRow): Promise<AlgRow> {
   const analysis = await freshAnalysis(row)
-  await sql`update algs set analysis = ${sql.json(analysis)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id}`
+  await sql`update algs set analysis = ${sql.json(analysis)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id} and analyzer_version < ${ANALYZER_VERSION}`
   return { ...row, analysis, analyzer_version: ANALYZER_VERSION }
 }
 
