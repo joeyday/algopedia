@@ -6,7 +6,7 @@
 // a name or alias a page has now is the id of a page, or if two pages would
 // share an id; fix those by hand and migrate again.
 import type postgres from 'postgres'
-import { analyze } from '../../src/lib/analyzer'
+import { ANALYZER_VERSION, analyze, type Analysis } from '../../src/lib/analyzer'
 import { enumerateCases } from '../../src/lib/analyzer/cases'
 import { ALG_SETS, SET_ID } from '../../src/lib/analyzer/sets'
 import { idLookalike } from '../../src/lib/page-ids'
@@ -71,16 +71,29 @@ export default async function after (tx: postgres.TransactionSql): Promise<void>
   for (const set of ALG_SETS) for (const c of enumerateCases(set.id)?.cases ?? []) add(set.id, c.key, legacyCaseId(set.name, c.key))
   // The cases of a set the engine doesn't list (F2L) are the ones algs solve. An alg's stored analysis has the id,
   // and analyzing the alg again gives the key.
-  const algRows = await tx<Array<{ canonical: string, analysis: { sets: Array<{ id: string, caseId: string }> } }>>`select canonical, analysis from algs`
+  const algRows = await tx<Array<{ canonical: string, analysis: { sets: Array<{ id: string, caseId: string }> }, analyzer_version: number }>>`select canonical, analysis, analyzer_version from algs`
+  const refresh: Array<{ canonical: string, analysis: Analysis }> = []
   for (const row of algRows) {
     const r = await analyze(row.canonical)
     if (!r.ok) throw new Error(`Stored alg no longer parses: ${row.canonical}: ${r.error}`)
+    // A row from an older analyzer is brought fully up to date below, so that nothing is left for the release that
+    // is still serving between this migration and the deploy to reanalyze (it would write the old set names back).
+    if (row.analyzer_version < ANALYZER_VERSION) refresh.push({ canonical: row.canonical, analysis: r.analysis })
     for (const m of r.analysis.sets) {
       if (enumerateCases(m.id) !== null) continue
       // (An analysis made by an older analyzer may not have it yet: the rule gives the id it would have had, and reanalysis stores it.)
       const stored = row.analysis.sets.find((s) => s.id === m.id)?.caseId ?? legacyCaseId(ALG_SETS.find((x) => x.id === m.id)?.name ?? m.id, m.caseKey)
       add(m.id, m.caseKey, stored)
     }
+  }
+  // Rows from an older analyzer than the running one get the current analysis, with the new set ids and stored case ids.
+  for (const { canonical, analysis } of refresh) {
+    const sets = analysis.sets.map(({ caseKey, ...m }) => {
+      const found = cases.get(`${m.id}\n${caseKey}`)
+      if (found === undefined) throw new Error(`${canonical} is in the ${m.name} case ${caseKey}, which has no id.`)
+      return { ...m, caseId: found.id }
+    })
+    await tx`update algs set analysis = ${tx.json({ ...analysis, sets })}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where canonical = ${canonical}`
   }
   const all = [...cases.values()]
   await registerPageIds(tx, 'case', all.map((c) => c.id))

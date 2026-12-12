@@ -3,11 +3,11 @@
 // names a database to build a throwaway schema in, which is dropped afterwards.
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { analyze } from '../src/lib/analyzer'
+import { ANALYZER_VERSION, analyze } from '../src/lib/analyzer'
 import { enumerateCases } from '../src/lib/analyzer/cases'
 import { ALG_SETS, SET_ID } from '../src/lib/analyzer/sets'
 import { isPageId } from '../src/lib/page-ids'
-import { createAlg, findAlgByPageId } from '../src/lib/server/algs'
+import { createAlg, findAlgByPageId, reanalyze } from '../src/lib/server/algs'
 import { caseIdFor, caseIdsOf, createCase, ensureBuiltInPages, findCaseId, listedCases, resolveCase, setCaseIds } from '../src/lib/server/case-ids'
 import { findCasePage, latestCaseRevision, saveCaseRevision } from '../src/lib/server/case-pages'
 import { currentMethods, saveMethodRevision } from '../src/lib/server/methods'
@@ -305,6 +305,42 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
       expect(again?.analysis.sets.find((s) => s.id === SET_ID.F2L)?.caseId).toBe(stored)
     })
 
+    it('makes no case when it only reads: an alg from a newer analyzer, and a reanalysis that lost the race', async () => {
+      const { alg } = await addAlg("R U R'")
+      const f2l = alg.analysis.sets.find((x) => x.id === SET_ID.F2L)?.caseId ?? ''
+      const cases = async (): Promise<number> => (await sql<Array<{ n: number }>>`select count(*)::int as n from case_pages`)[0]?.n ?? -1
+      const forgetCase = async (): Promise<void> => {
+        await sql`delete from case_pages where case_id = ${f2l}`
+        await sql`delete from pages where id = ${f2l}`
+        setCaseIds(testCases())
+      }
+      // Written by a newer analyzer: shown by fresh analysis, in memory, with the case it has the stored id of, and nothing made.
+      await forgetCase()
+      const rowsBefore = await cases()
+      const pagesBefore = await rawCount()
+      await sql`update algs set analyzer_version = ${ANALYZER_VERSION + 1} where id = ${alg.id}`
+      const shown = await findAlgByPageId(sql, alg.page_id)
+      expect(shown?.analyzer_version).toBe(ANALYZER_VERSION)
+      expect(shown?.analysis.sets.find((x) => x.id === SET_ID.F2L)?.caseId).toBe(f2l)
+      expect(await cases()).toBe(rowsBefore)
+      expect(await rawCount()).toBe(pagesBefore)
+      expect((await sql<Array<{ analyzer_version: number }>>`select analyzer_version from algs where id = ${alg.id}`)[0]?.analyzer_version).toBe(ANALYZER_VERSION + 1) // and not written back
+      // A reanalysis that lost the race: another writer already moved the row on, so this one writes nothing, cases included.
+      await sql`update algs set analyzer_version = ${ANALYZER_VERSION} where id = ${alg.id}`
+      const stale = { ...alg, analyzer_version: ANALYZER_VERSION - 1 }
+      const result = await reanalyze(sql, stale)
+      expect(result.analyzer_version).toBe(ANALYZER_VERSION)
+      expect(await cases()).toBe(rowsBefore)
+      expect(await rawCount()).toBe(pagesBefore)
+      // A reanalysis that wins does make it, in the one transaction that writes the analysis.
+      await sql`update algs set analyzer_version = ${ANALYZER_VERSION - 1} where id = ${alg.id}`
+      const won = await reanalyze(sql, stale)
+      const made = won.analysis.sets.find((x) => x.id === SET_ID.F2L)?.caseId ?? ''
+      expect(await cases()).toBe(rowsBefore + 1)
+      expect(await sql`select 1 from case_pages where case_id = ${made}`).toHaveLength(1)
+      expect((await sql<Array<{ analysis: { sets: Array<{ caseId: string }> } }>>`select analysis from algs where id = ${alg.id}`)[0]?.analysis.sets.map((x) => x.caseId)).toContain(made)
+    })
+
     it('are created by reanalysis too, when it finds one the site has no row for', async () => {
       const { alg } = await addAlg("R U R'")
       const f2l = alg.analysis.sets.find((s) => s.id === SET_ID.F2L)?.caseId ?? ''
@@ -376,7 +412,7 @@ describe.skipIf(url === undefined)('the migration that gives pages their ids', (
     const [p1] = [pll[0]?.id ?? '']
     const f2lCase = 'f2lcase1' // an unlisted set's case, known only from an alg that solves it
     // The site as it was: sets by name, algs with analyses that name them, a method that lists them.
-    await sql`insert into algs (canonical, analysis, analyzer_version) values ('R U R′', ${sql.json(analysisOf([['F2L', f2lCase], ['OLL', c1]]))}, 8), ('R U2 R′', ${sql.json(analysisOf([['PLL', p1]]))}, 8), ('R2', ${sql.json(analysisOf([]))}, 7), ('R U2', ${sql.json(analysisOf([['LSE', 'zzzzzzzz']]))}, 8)`
+    await sql`insert into algs (canonical, analysis, analyzer_version) values ('R U R′', ${sql.json(analysisOf([['F2L', f2lCase], ['OLL', c1]]))}, 8), ('R U2 R′', ${sql.json(analysisOf([['PLL', p1]]))}, 7), ('R2', ${sql.json(analysisOf([]))}, 7), ('R U2', ${sql.json(analysisOf([['LSE', 'zzzzzzzz']]))}, 8)`
     await sql`insert into revisions (alg_id, body, summary, kind) select id, '', 'Added this alg', 'create' from algs`
     await sql`insert into set_pages (set_id) values ('PLL'), ('OLL')`
     await sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) select id, null, '{}', 'about', '', 'edit' from set_pages`
@@ -418,15 +454,28 @@ describe.skipIf(url === undefined)('the migration that gives pages their ids', (
     expect((await sql<Array<{ set_id: string }>>`select set_id from case_addresses`).map((r) => r.set_id)).toEqual([SET_ID.OLL])
     expect((await sql<Array<{ set_ids: string[] }>>`select set_ids from revisions where method_id is not null`).map((r) => r.set_ids))
       .toEqual([[SET_ID.F2L, SET_ID.OLL, SET_ID.PLL, 'LSE'], [SET_ID.F2L, SET_ID.OLL, SET_ID.PLL, 'LSE']]) // in order; a set the engine doesn't have is left as it was
-    // Alg analyses name the sets by id, in the order they were, and the version is as it was.
-    const rows = await sql<Array<{ canonical: string, analyzer_version: number, ids: string[], case_ids: string[] }>>`
-      select canonical, analyzer_version,
+    // Alg analyses name the sets by id, in the order they were. A row at the current version keeps its analysis (with
+    // the ids moved); a row from an older analyzer is brought fully up to date, so that nothing is left for the
+    // release still serving before the deploy to reanalyze, which would write the old set names back.
+    const rows = await sql<Array<{ canonical: string, analyzer_version: number, analyzer: number, ids: string[], case_ids: string[] }>>`
+      select canonical, analyzer_version, (analysis->>'analyzerVersion')::int as analyzer,
              array(select s->>'id' from jsonb_array_elements(analysis->'sets') s) as ids,
              array(select s->>'caseId' from jsonb_array_elements(analysis->'sets') s) as case_ids
       from algs order by id`
-    expect(rows.map((r) => r.ids)).toEqual([[SET_ID.F2L, SET_ID.OLL], [SET_ID.PLL], [], ['LSE']]) // a set the code doesn't have is left as it was
-    expect(rows.map((r) => r.case_ids)).toEqual([[f2lCase, c1], [p1], [], ['zzzzzzzz']])
-    expect(rows.map((r) => r.analyzer_version)).toEqual([8, 8, 7, 8])
+    const fresh = await analyze('R U2 R′')
+    if (!fresh.ok) throw new Error(fresh.error)
+    const freshIds = fresh.analysis.sets.map((m) => m.id)
+    const freshCases = fresh.analysis.sets.map((m) => byKey.get(`${m.id}\n${m.caseKey}`))
+    expect(freshIds).not.toContain('PLL')
+    expect(rows.map((r) => r.canonical)).toEqual(['R U R′', 'R U2 R′', 'R2', 'R U2'])
+    expect(rows.map((r) => r.ids)).toEqual([[SET_ID.F2L, SET_ID.OLL], freshIds, [], ['LSE']]) // a set the code doesn't have is left as it was
+    expect(rows.map((r) => r.case_ids)).toEqual([[f2lCase, c1], freshCases, [], ['zzzzzzzz']])
+    expect(freshCases.every((id) => id !== undefined)).toBe(true)
+    expect(rows.map((r) => r.analyzer_version)).toEqual([8, 8, 8, 8]) // the two that were below it are current now
+    expect(rows.map((r) => r.analyzer)).toEqual([8, 8, 8, 8]) // and say so
+    expect(await sql`
+      select 1 from algs a, jsonb_array_elements(a.analysis->'sets') s
+      where a.canonical in ('R U2 R′', 'R2') and not exists (select 1 from case_pages c where c.set_id = s->>'id' and c.case_id = s->>'caseId')`).toHaveLength(0)
     // Every alg and method has an id of its own, and the pages table has every id there is, of every kind.
     const algIds = (await sql<Array<{ page_id: string }>>`select page_id from algs`).map((r) => r.page_id)
     const methodIds = (await sql<Array<{ page_id: string }>>`select page_id from methods`).map((r) => r.page_id)
