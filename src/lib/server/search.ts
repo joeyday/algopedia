@@ -9,6 +9,7 @@ import type { CubeState } from '../analyzer'
 import { setDescriptions } from '../../copy'
 import { parseQuery, type ParsedQuery } from '../search-query'
 import { existingCases } from './cases'
+import { awaitCurrentAnalysis } from './reanalysis'
 
 type Sql = postgres.Sql
 
@@ -158,6 +159,7 @@ async function findMethods (sql: Sql, words: string): Promise<Hits<MethodHit>> {
 
 /** Algs have every term of `needles` in their sequence or description, and each of `sequences` as an exact run of their moves, case included. */
 async function findAlgs (sql: Sql, needles: string, sequences: string[]): Promise<Hits<AlgHit>> {
+  await awaitCurrentAnalysis(sql)
   const rows = await sql<Array<{ canonical: string, stm: number, diagram: string | null, net_effect: CubeState | null, set_id: string | null, total: number }>>`
     with q as (select search_terms(${needles}::text) as t)
     select a.canonical, (a.analysis->>'stm')::int as stm,

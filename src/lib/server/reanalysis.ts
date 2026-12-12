@@ -1,0 +1,87 @@
+// Bringing every alg's cached analysis up to the running analyzer's version.
+// The deploy runs reanalyzeStale once the new code is live (scripts/reanalyze.ts).
+// Requests that read many algs' analysis call awaitCurrentAnalysis, which waits
+// for that to finish rather than reanalyzing or showing analysis of another version.
+import type postgres from 'postgres'
+import { ANALYZER_VERSION, analyze } from '../analyzer'
+
+type Sql = postgres.Sql
+type Queryable = postgres.Sql | postgres.TransactionSql
+
+/** The Postgres advisory lock a reanalysis holds, so only one runs at a time. */
+export const REANALYSIS_LOCK = 'algopedia-reanalysis'
+/** How long a request waits for a reanalysis before giving up with a 503. */
+export const WAIT_LIMIT_MS = 10_000
+/** How many algs one update writes. */
+export const BATCH_SIZE = 500
+/** Seconds a waiting visitor is told to wait before retrying. */
+export const RETRY_AFTER_SECONDS = 15
+
+/** Thrown when analysis is still out of date after the wait limit; the middleware turns it into a 503. */
+export class AnalysisPending extends Error {
+  constructor () {
+    super('Analysis is being updated for a new analyzer version.')
+    this.name = 'AnalysisPending'
+  }
+}
+
+interface Stale { id: number, canonical: string }
+
+/** Recompute analysis older than this code's analyzer, holding the lock, in batched writes. With `all`, every alg. */
+export async function reanalyzeStale (sql: Sql, options: { all?: boolean } = {}): Promise<{ count: number, ms: number }> {
+  const started = performance.now()
+  const all = options.all === true
+  const conn = await sql.reserve() // advisory locks belong to a connection, so hold one
+  try {
+    await conn`select pg_advisory_lock(hashtextextended(${REANALYSIS_LOCK}, 0))`
+    try {
+      // Read after taking the lock, so a reanalysis that just finished leaves nothing to do.
+      const rows = await conn<Stale[]>`select id, canonical from algs where ${all} or analyzer_version <> ${ANALYZER_VERSION} order by id`
+      for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+        const batch = rows.slice(i, i + BATCH_SIZE)
+        const ids: number[] = []
+        const analyses: string[] = []
+        for (const row of batch) {
+          const r = await analyze(row.canonical)
+          if (!r.ok) throw new Error(`Stored alg no longer parses: ${row.canonical}: ${r.error}`)
+          if (r.analysis.canonical !== row.canonical) {
+            // A change to canonical notation would change page identity; that needs a deliberate migration.
+            throw new Error(`Canonical form changed: ${row.canonical} → ${r.analysis.canonical}`)
+          }
+          ids.push(row.id)
+          analyses.push(JSON.stringify(r.analysis))
+        }
+        await conn`
+          update algs set analysis = v.analysis::jsonb, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now()
+          from unnest(${ids}::bigint[], ${analyses}::text[]) as v(id, analysis)
+          where algs.id = v.id`
+      }
+      return { count: rows.length, ms: Math.round(performance.now() - started) }
+    } finally {
+      await conn`select pg_advisory_unlock(hashtextextended(${REANALYSIS_LOCK}, 0))`
+    }
+  } finally {
+    conn.release()
+  }
+}
+
+/** Whether any alg's analysis is from another analyzer version than this code's. */
+export async function hasStaleAnalysis (sql: Queryable): Promise<boolean> {
+  const [row] = await sql<Array<{ stale: boolean }>>`select exists (select 1 from algs where analyzer_version <> ${ANALYZER_VERSION}) as stale`
+  return row?.stale ?? false
+}
+
+/**
+ * Resolves once every alg's analysis is current, polling while a reanalysis (which
+ * holds the lock) works. Throws AnalysisPending if that takes longer than the limit.
+ * It never reanalyzes the algs itself.
+ */
+export async function awaitCurrentAnalysis (sql: Queryable, options: { limitMs?: number, pollMs?: number } = {}): Promise<void> {
+  const limit = options.limitMs ?? WAIT_LIMIT_MS
+  const poll = options.pollMs ?? 200
+  const deadline = Date.now() + limit
+  while (await hasStaleAnalysis(sql)) {
+    if (Date.now() + poll > deadline) throw new AnalysisPending()
+    await new Promise((resolve) => setTimeout(resolve, poll))
+  }
+}

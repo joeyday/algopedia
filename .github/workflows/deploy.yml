@@ -77,3 +77,13 @@ jobs:
 
       - name: Deploy to Cloud Run
         run: scripts/deploy.sh "$ENV" "$IMAGE"
+
+      # After the deploy, not before: old code can't read analysis written by a
+      # newer analyzer, and the new code waits for this rather than showing
+      # stale analysis. Logs how many algs it reanalyzed and how long it took.
+      - name: Reanalyze algs
+        run: |
+          DATABASE_URL_DIRECT="$(gcloud secrets versions access latest --secret=database-url-direct --project="$PROJECT")"
+          echo "::add-mask::$DATABASE_URL_DIRECT"
+          export DATABASE_URL_DIRECT
+          npx tsx scripts/reanalyze.ts

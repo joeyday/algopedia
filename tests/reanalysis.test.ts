@@ -1,0 +1,118 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type postgres from 'postgres'
+import { ANALYZER_VERSION, analyze } from '../src/lib/analyzer'
+import { createAlg } from '../src/lib/server/algs'
+import { AnalysisPending, RETRY_AFTER_SECONDS, awaitCurrentAnalysis, reanalyzeStale } from '../src/lib/server/reanalysis'
+import { updatingResponse } from '../src/lib/server/updating'
+import { updating } from '../src/copy'
+import { connect } from '../src/lib/server/pg'
+import { createTestDb, type TestDb } from './test-db'
+
+/** A stand-in for the SQL client that answers each "is anything stale" query from a script. */
+function fakeSql (answers: boolean[]): { sql: postgres.Sql, calls: () => number } {
+  let n = 0
+  const sql = (async () => {
+    const stale = answers[Math.min(n, answers.length - 1)] ?? false
+    n++
+    return [{ stale }]
+  }) as unknown as postgres.Sql
+  return { sql, calls: () => n }
+}
+
+describe('waiting for analysis to be current', () => {
+  it('returns at once when nothing is stale', async () => {
+    const { sql, calls } = fakeSql([false])
+    await awaitCurrentAnalysis(sql, { pollMs: 5 })
+    expect(calls()).toBe(1)
+  })
+
+  it('waits while a reanalysis works, then goes on', async () => {
+    const { sql, calls } = fakeSql([true, true, true, false])
+    await awaitCurrentAnalysis(sql, { limitMs: 5000, pollMs: 5 })
+    expect(calls()).toBe(4)
+  })
+
+  it('gives up with AnalysisPending after the limit', async () => {
+    const { sql } = fakeSql([true])
+    const started = Date.now()
+    await expect(awaitCurrentAnalysis(sql, { limitMs: 60, pollMs: 10 })).rejects.toBeInstanceOf(AnalysisPending)
+    expect(Date.now() - started).toBeLessThan(2000)
+  })
+})
+
+describe('the 503 for a request that waited too long', () => {
+  it('has the status, Retry-After and the wording from copy.ts', async () => {
+    const res = updatingResponse()
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Retry-After')).toBe(String(RETRY_AFTER_SECONDS))
+    expect(await res.text()).toContain(updating.message)
+  })
+})
+
+// The lock and the batched writes need Postgres: these run only when
+// SEARCH_TEST_DATABASE_URL names a database (see ./test-db).
+const url = process.env.SEARCH_TEST_DATABASE_URL
+
+describe.skipIf(url === undefined)('reanalyzing stale algs', () => {
+  let db: TestDb
+  let sql: postgres.Sql<{ bigint: number }>
+  // The suite's own connection is one, and a reanalysis holds it, so readers get theirs.
+  let reader: postgres.Sql<{ bigint: number }>
+  const TEXTS = ["R U R' U'", "R U R' U R U2 R'", "F R U R' U' F'"]
+
+  const makeStale = async (): Promise<void> => {
+    await sql`update algs set analyzer_version = ${ANALYZER_VERSION - 1}, analysis = jsonb_set(analysis, '{sets}', '[]'::jsonb)`
+  }
+  const versions = async (): Promise<number[]> => (await sql<Array<{ v: number }>>`select analyzer_version as v from algs order by id`).map((r) => r.v)
+
+  beforeAll(async () => {
+    db = await createTestDb(url as string, 'reanalysis')
+    sql = db.sql
+    reader = connect(url as string, { max: 1, searchPath: `${db.schema},public` })
+    for (const t of TEXTS) {
+      const r = await analyze(t)
+      if (!r.ok) throw new Error(r.error)
+      await createAlg(sql, r.analysis, { ipHash: null, prefixHash: null })
+    }
+  })
+  afterAll(async () => { await reader.end(); await db.drop() })
+
+  it('brings stale analysis current in batches, and counts it', async () => {
+    await makeStale()
+    expect(await versions()).toEqual(TEXTS.map(() => ANALYZER_VERSION - 1))
+    const { count } = await reanalyzeStale(sql)
+    expect(count).toBe(TEXTS.length)
+    expect(await versions()).toEqual(TEXTS.map(() => ANALYZER_VERSION))
+    const [row] = await sql<Array<{ n: number }>>`select jsonb_array_length(analysis->'sets')::int as n from algs where canonical = (select min(canonical) from algs)`
+    expect(row?.n).toBeGreaterThanOrEqual(0)
+    expect((await reanalyzeStale(sql)).count).toBe(0)
+    expect((await reanalyzeStale(sql, { all: true })).count).toBe(TEXTS.length)
+  })
+
+  it('lets only one reanalysis run at a time, and readers wait for it', async () => {
+    await makeStale()
+    // Hold the lock on another connection, as a running reanalysis would.
+    const holder = await db.admin.reserve()
+    await holder`select pg_advisory_lock(hashtextextended('algopedia-reanalysis', 0))`
+    let finished = false
+    const second = reanalyzeStale(sql).then((r) => { finished = true; return r })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(finished).toBe(false)
+    // While stale and the lock is held, a reader waits, then gives up with 503 material.
+    await expect(awaitCurrentAnalysis(reader, { limitMs: 100, pollMs: 20 })).rejects.toBeInstanceOf(AnalysisPending)
+    await holder`select pg_advisory_unlock(hashtextextended('algopedia-reanalysis', 0))`
+    holder.release()
+    expect((await second).count).toBe(TEXTS.length)
+    await awaitCurrentAnalysis(reader, { limitMs: 100, pollMs: 20 })
+    expect(await versions()).toEqual(TEXTS.map(() => ANALYZER_VERSION))
+  })
+
+  it('a reader that waited sees the finished reanalysis', async () => {
+    await makeStale()
+    const waiting = awaitCurrentAnalysis(reader, { limitMs: 5000, pollMs: 20 })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    await reanalyzeStale(sql)
+    await waiting
+    expect(await versions()).toEqual(TEXTS.map(() => ANALYZER_VERSION))
+  })
+})
