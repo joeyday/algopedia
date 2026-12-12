@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type postgres from 'postgres'
 import { ANALYZER_VERSION, analyze } from '../src/lib/analyzer'
-import { createAlg } from '../src/lib/server/algs'
+import { createAlg, findAlg } from '../src/lib/server/algs'
 import { AnalysisPending, RETRY_AFTER_SECONDS, awaitCurrentAnalysis, reanalyzeStale } from '../src/lib/server/reanalysis'
 import { updatingResponse } from '../src/lib/server/updating'
 import { updating } from '../src/copy'
@@ -77,16 +77,35 @@ describe.skipIf(url === undefined)('reanalyzing stale algs', () => {
   })
   afterAll(async () => { await reader.end(); await db.drop() })
 
-  it('brings stale analysis current in batches, and counts it', async () => {
+  const setsOf = async (): Promise<string[]> => (await sql<Array<{ s: string }>>`select (analysis->'sets')::text as s from algs order by id`).map((r) => r.s)
+
+  it('brings stale analysis current, rewriting it, in more than one batch', async () => {
+    const before = await setsOf()
+    expect(before.some((s) => s !== '[]')).toBe(true)
     await makeStale()
     expect(await versions()).toEqual(TEXTS.map(() => ANALYZER_VERSION - 1))
-    const { count } = await reanalyzeStale(sql)
+    expect(await setsOf()).toEqual(TEXTS.map(() => '[]'))
+    const { count } = await reanalyzeStale(sql, { batchSize: 2 }) // 3 algs: a batch of 2, then 1
     expect(count).toBe(TEXTS.length)
     expect(await versions()).toEqual(TEXTS.map(() => ANALYZER_VERSION))
-    const [row] = await sql<Array<{ n: number }>>`select jsonb_array_length(analysis->'sets')::int as n from algs where canonical = (select min(canonical) from algs)`
-    expect(row?.n).toBeGreaterThanOrEqual(0)
+    expect(await setsOf()).toEqual(before)
     expect((await reanalyzeStale(sql)).count).toBe(0)
-    expect((await reanalyzeStale(sql, { all: true })).count).toBe(TEXTS.length)
+    expect((await reanalyzeStale(sql, { all: true, batchSize: 1 })).count).toBe(TEXTS.length)
+  })
+
+  it('shows an alg newer than the code by fresh analysis, without writing it back', async () => {
+    const [row] = await sql<Array<{ canonical: string }>>`select canonical from algs order by id limit 1`
+    const canonical = row?.canonical ?? ''
+    await sql`update algs set analyzer_version = ${ANALYZER_VERSION + 1}, analysis = jsonb_set(analysis, '{stm}', '999') where canonical = ${canonical}`
+    const found = await findAlg(sql, canonical)
+    expect(found?.analysis.stm).not.toBe(999)
+    expect(found?.analyzer_version).toBe(ANALYZER_VERSION)
+    const [stored] = await sql<Array<{ v: number, stm: number }>>`select analyzer_version as v, (analysis->>'stm')::int as stm from algs where canonical = ${canonical}`
+    expect(stored).toEqual({ v: ANALYZER_VERSION + 1, stm: 999 })
+    // Readers of many algs treat it as stale too, and a reanalysis brings it back.
+    await expect(awaitCurrentAnalysis(reader, { limitMs: 60, pollMs: 10 })).rejects.toBeInstanceOf(AnalysisPending)
+    await reanalyzeStale(sql)
+    expect(await versions()).toEqual(TEXTS.map(() => ANALYZER_VERSION))
   })
 
   it('lets only one reanalysis run at a time, and readers wait for it', async () => {

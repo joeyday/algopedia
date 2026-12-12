@@ -10,8 +10,12 @@ type Queryable = postgres.Sql | postgres.TransactionSql
 
 /** The Postgres advisory lock a reanalysis holds, so only one runs at a time. */
 export const REANALYSIS_LOCK = 'algopedia-reanalysis'
-/** How long a request waits for a reanalysis before giving up with a 503. */
+/** How long a request waits for a reanalysis before giving up with a 503. ANALYSIS_WAIT_LIMIT_MS overrides it (the HTTP tests use a short one). */
 export const WAIT_LIMIT_MS = 10_000
+const waitLimit = (): number => {
+  const set = Number(process.env['ANALYSIS_WAIT_LIMIT_MS'])
+  return Number.isFinite(set) && set > 0 ? set : WAIT_LIMIT_MS
+}
 /** How many algs one update writes. */
 export const BATCH_SIZE = 500
 /** Seconds a waiting visitor is told to wait before retrying. */
@@ -28,17 +32,18 @@ export class AnalysisPending extends Error {
 interface Stale { id: number, canonical: string }
 
 /** Recompute analysis older than this code's analyzer, holding the lock, in batched writes. With `all`, every alg. */
-export async function reanalyzeStale (sql: Sql, options: { all?: boolean } = {}): Promise<{ count: number, ms: number }> {
+export async function reanalyzeStale (sql: Sql, options: { all?: boolean, batchSize?: number } = {}): Promise<{ count: number, ms: number }> {
   const started = performance.now()
   const all = options.all === true
+  const size = options.batchSize ?? BATCH_SIZE
   const conn = await sql.reserve() // advisory locks belong to a connection, so hold one
   try {
     await conn`select pg_advisory_lock(hashtextextended(${REANALYSIS_LOCK}, 0))`
     try {
       // Read after taking the lock, so a reanalysis that just finished leaves nothing to do.
       const rows = await conn<Stale[]>`select id, canonical from algs where ${all} or analyzer_version <> ${ANALYZER_VERSION} order by id`
-      for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-        const batch = rows.slice(i, i + BATCH_SIZE)
+      for (let i = 0; i < rows.length; i += size) {
+        const batch = rows.slice(i, i + size)
         const ids: number[] = []
         const analyses: string[] = []
         for (const row of batch) {
@@ -77,7 +82,7 @@ export async function hasStaleAnalysis (sql: Queryable): Promise<boolean> {
  * It never reanalyzes the algs itself.
  */
 export async function awaitCurrentAnalysis (sql: Queryable, options: { limitMs?: number, pollMs?: number } = {}): Promise<void> {
-  const limit = options.limitMs ?? WAIT_LIMIT_MS
+  const limit = options.limitMs ?? waitLimit()
   const poll = options.pollMs ?? 200
   const deadline = Date.now() + limit
   while (await hasStaleAnalysis(sql)) {
