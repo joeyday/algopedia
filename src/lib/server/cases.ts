@@ -6,7 +6,8 @@ import { renderDiagram } from '../analyzer/diagram'
 import type { CubeState } from '../analyzer/types'
 import { fraction } from '../ui/format'
 import { at } from '../at'
-import { algsInSet, refreshStale, type SetMember } from './sets'
+import { algsInSet, type SetMember } from './sets'
+import { awaitCurrentAnalysis } from './reanalysis'
 import type postgres from 'postgres'
 
 export interface CaseCard {
@@ -83,7 +84,7 @@ export async function existingCases (sql: postgres.Sql, cases: Array<{ setId: st
     else if (ids.has(c.caseId)) found.add(`${c.setId}/${c.caseId}`)
   }
   if (unlisted.length > 0) {
-    await refreshStale(sql)
+    await awaitCurrentAnalysis(sql)
     const rows = await sql<Array<{ set_id: string, case_id: string }>>`
       select distinct s->>'id' as set_id, s->>'caseId' as case_id
       from algs, jsonb_array_elements(analysis->'sets') s
