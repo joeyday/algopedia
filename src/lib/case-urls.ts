@@ -62,7 +62,8 @@ export function decodeSegment (segment: string): string | undefined {
  * What's wrong with a case record's names, which are addresses too. `otherIds`
  * are the ids of the set's other cases: a case's id beats another case's name
  * in a URL, so no name or alias may match one (compared as the URL lookup does).
- * A case taking its own id is harmless, so leave it out of `otherIds`.
+ * Saves also refuse a name that is any page's id, a case's own included (see
+ * `nameTakenAsId`), so `otherIds` only gives the set's own message for the others.
  */
 export function caseNameProblem (r: Names, otherIds: Iterable<string> = []): CaseNameProblem | undefined {
   const problem = nameProblem(r)

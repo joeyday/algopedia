@@ -4,7 +4,7 @@
 // history. Every function takes the SQL client, so admin scripts and the
 // migration can reuse them outside Astro.
 import type postgres from 'postgres'
-import { caseGroupIds, enumerateCases } from '../analyzer/cases'
+import { caseGroupIds, listedCases } from './case-ids'
 import { ALG_SETS, type AlgSetDefinition, type AlgSetId } from '../analyzer/sets'
 import {
   SKIP_GROUP, SKIP_SEGMENT, addressChanges, addressClashes, applyChanges, caseAddresses, groupOnPath,
@@ -63,7 +63,7 @@ async function groupStep (sql: Sql, groupSet: AlgSetId, segment: string): Promis
   const name = methodNameFromSlug(segment)
   if (name === undefined || name === '') return undefined
   if (caseKey(name) === SKIP_SEGMENT) return { caseId: null, how: decodeSegment(segment) === SKIP_SEGMENT ? 'canonical' : 'respelled' }
-  const ids = enumerateCases(groupSet)?.cases.map((c) => c.id) ?? []
+  const ids = listedCases(groupSet)?.map((c) => c.id) ?? []
   // An id, in any capitalization, is the grouping case's canonical segment when it has no address of its own to go by (no name, or one that reads as the skip group); otherwise it's another way in.
   const id = ids.find((i) => caseKey(i) === caseKey(name))
   if (id !== undefined) {
@@ -145,7 +145,7 @@ export async function findCase (sql: Sql, set: AlgSetDefinition, segments: reado
     return { caseId: r.caseId, redirect: segments.every((s, i) => isCanonicalSlug(s, spelled[i] ?? '')) ? undefined : 301 }
   }
   // An id beats a row of the table: a case that was once named its own id has a row there, which must not send its id's path anywhere else, and nor may a row left from before ids were checked.
-  const idWins = row !== undefined && (caseKey(row.caseId) === lastKey || (enumerateCases(set.id)?.cases ?? []).some((c) => caseKey(c.id) === lastKey))
+  const idWins = row !== undefined && (caseKey(row.caseId) === lastKey || (listedCases(set.id) ?? []).some((c) => caseKey(c.id) === lastKey))
   if (row !== undefined && !idWins) return fromRow(row)
   const groups = groupSegments > 0 ? await resolveGroups(sql, set, segments.slice(0, -1)) : []
   if (groups === undefined) return undefined
@@ -201,7 +201,7 @@ export async function setCaseAddresses (sql: Sql, set: AlgSetDefinition): Promis
   const spellings = await canonicalSpellings(sql, [set.id, ...levels])
   const out = new Map(spellings.get(set.id))
   if (levels.length > 0) {
-    for (const c of enumerateCases(set.id)?.cases ?? []) {
+    for (const c of listedCases(set.id) ?? []) {
       if (out.has(c.id)) continue
       const groups = levels.map((groupSet) => groupSegment(spellings.get(groupSet), caseGroupIds(set.id, groupSet).get(c.id) ?? null))
       out.set(c.id, [...groups, c.id].join('/'))
@@ -375,7 +375,7 @@ export async function replayAddresses (sql: Sql): Promise<Rebuilt> {
   for (const set of ALG_SETS) {
     const wanted = wantedAddresses(set, state)
     // The ids of an unlisted set's cases come from algs, which a rebuild leaves be.
-    const ids = enumerateCases(set.id)?.cases.map((c) => c.id) ?? []
+    const ids = listedCases(set.id)?.map((c) => c.id) ?? []
     for (const clash of addressClashes(wanted, new Map(), ids)) clashes.push({ ...clash, setId: set.id })
   }
   return { rows, clashes }

@@ -4,6 +4,7 @@
 // for that to finish rather than reanalyzing or showing analysis of another version.
 import type postgres from 'postgres'
 import { ANALYZER_VERSION, analyze } from '../analyzer'
+import { storedAnalysis } from './case-ids'
 
 type Sql = postgres.Sql
 type Queryable = postgres.Sql | postgres.TransactionSql
@@ -74,8 +75,9 @@ export async function reanalyzeStale (
               // A change to canonical notation would change page identity; that needs a deliberate migration.
               throw new Error(`Canonical form changed: ${row.canonical} → ${r.analysis.canonical}`)
             }
+            // The cases it finds are known by their stored ids, which an unlisted set's new case gets here, under the lock.
             ids.push(row.id)
-            analyses.push(JSON.stringify(r.analysis))
+            analyses.push(JSON.stringify(await storedAnalysis(conn, r.analysis)))
           }
           await conn`
             update algs set analysis = v.analysis::jsonb, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now()

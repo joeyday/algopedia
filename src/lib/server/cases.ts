@@ -2,6 +2,7 @@
 // enumerate, or, for F2L, the cases that algs on the site solve.
 import { ALG_SETS, type AlgSetDefinition } from '../analyzer/sets'
 import { aufVariants, caseKeyFromVariants, enumerateCases, skipState } from '../analyzer/cases'
+import { caseIdFor, listedCases } from './case-ids'
 import { renderDiagram } from '../analyzer/diagram'
 import type { CubeState } from '../analyzer/types'
 import { fraction } from '../ui/format'
@@ -34,7 +35,7 @@ export function caseCards (set: AlgSetDefinition, members: SetMember[]): { cards
   const all = enumerateCases(set.id)
   if (all != null) {
     return {
-      cards: all.cases.map((c) => card(set, c.id, c.representative, fraction(c.states, all.total), byCase.get(c.id) ?? [])),
+      cards: all.cases.map((c) => card(set, caseIdFor(set.id, c.key), c.representative, fraction(c.states, all.total), byCase.get(caseIdFor(set.id, c.key)) ?? [])),
       skip: fraction(Math.round(all.skipProbability * all.total), all.total)
     }
   }
@@ -49,9 +50,9 @@ export function caseCards (set: AlgSetDefinition, members: SetMember[]): { cards
  * alg. Null when the case isn't known.
  */
 export async function caseDiagram (sql: postgres.Sql, set: AlgSetDefinition, caseId: string, label: string): Promise<string | null> {
-  const all = enumerateCases(set.id)
+  const all = listedCases(set.id)
   if (all != null) {
-    const found = all.cases.find((c) => c.id === caseId)
+    const found = all.find((c) => c.id === caseId)
     return found != null ? renderDiagram(found.representative, set.mask, set.view, label) : null
   }
   const [first] = await algsInSet(sql, set.id, caseId)
@@ -60,7 +61,7 @@ export async function caseDiagram (sql: postgres.Sql, set: AlgSetDefinition, cas
 
 /** A case group's diagram: its grouping set's case, or for the skip group (null) that set solved. */
 export function groupDiagram (groupingSet: AlgSetDefinition, caseId: string | null, label: string): string {
-  const state = caseId === null ? skipState(groupingSet) : enumerateCases(groupingSet.id)?.cases.find((c) => c.id === caseId)?.representative
+  const state = caseId === null ? skipState(groupingSet) : listedCases(groupingSet.id)?.find((c) => c.id === caseId)?.representative
   if (state === undefined) throw new Error(`${groupingSet.id} has no case ${String(caseId)}.`)
   return renderDiagram(state, groupingSet.mask, groupingSet.view, label)
 }
@@ -78,7 +79,7 @@ export async function existingCases (sql: postgres.Sql, cases: Array<{ setId: st
   for (const c of cases) {
     const set = findSet(c.setId)
     if (set === undefined) continue
-    if (!listed.has(set.id)) listed.set(set.id, enumerateCases(set.id)?.cases.reduce((ids, k) => ids.add(k.id), new Set<string>()) ?? null)
+    if (!listed.has(set.id)) listed.set(set.id, listedCases(set.id)?.reduce((ids, k) => ids.add(k.id), new Set<string>()) ?? null)
     const ids = listed.get(set.id)
     if (ids == null) unlisted.push(c)
     else if (ids.has(c.caseId)) found.add(`${c.setId}/${c.caseId}`)
@@ -96,7 +97,7 @@ export async function existingCases (sql: postgres.Sql, cases: Array<{ setId: st
 
 /** The ids of every case the engine knows for a set, including those with no record yet. For F2L, only cases with algs. */
 export async function knownCaseIds (sql: postgres.Sql | postgres.TransactionSql, set: AlgSetDefinition): Promise<string[]> {
-  const all = enumerateCases(set.id)
-  if (all != null) return all.cases.map((c) => c.id)
+  const all = listedCases(set.id)
+  if (all != null) return all.map((c) => c.id)
   return caseCards(set, await algsInSet(sql, set.id)).cards.map((c) => c.id)
 }

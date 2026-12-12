@@ -2,8 +2,10 @@
 // community text, revised together as one record. Every function takes the SQL
 // client, so admin scripts can reuse them outside Astro.
 import type postgres from 'postgres'
-import { methodKey, methodNameClash, sameMethodRecord, type MethodRecord } from '../method-names'
+import { allMethodNames, methodKey, methodNameClash, sameMethodRecord, type MethodRecord } from '../method-names'
 import type { EditorHashes } from './algs'
+import { idLookalike } from '../page-ids'
+import { assignPageId, nameTakenAsId } from './page-ids'
 import { onlyRow } from './pg'
 import { revisionSize } from './case-pages'
 
@@ -19,17 +21,27 @@ export interface MethodRevisionRow extends MethodRecord {
 }
 
 /** A method as it is now. */
-export interface CurrentMethod extends MethodRecord { id: number, revisionId: number }
+export interface CurrentMethod extends MethodRecord {
+  id: number
+  /** The method's page id, which it keeps whatever its name becomes. */
+  pageId: string
+  revisionId: number
+}
 
 const COLUMNS = 'id, method_id, created_at, name, aliases, set_ids as "setIds", body, summary, kind, restores_revision_id'
 
 /** Every method's current record, sorted by name. There are only a handful of methods. */
 export async function currentMethods (sql: Sql): Promise<CurrentMethod[]> {
   const rows = await sql<CurrentMethod[]>`
-    select distinct on (r.method_id) r.method_id as id, r.id as "revisionId", r.name, r.aliases, r.set_ids as "setIds", r.body
-    from revisions r where r.method_id is not null
+    select distinct on (r.method_id) r.method_id as id, m.page_id as "pageId", r.id as "revisionId", r.name, r.aliases, r.set_ids as "setIds", r.body
+    from revisions r join methods m on m.id = r.method_id
     order by r.method_id, r.id desc` // qualified, since the output column "id" is the method's
   return rows.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** The method with this page id, as it is now. */
+export async function findMethodByPageId (sql: Sql, pageId: string): Promise<CurrentMethod | undefined> {
+  return (await currentMethods(sql)).find((m) => m.pageId === pageId)
 }
 
 export type FoundMethod =
@@ -79,6 +91,7 @@ export type SaveMethodResult =
   | { ok: true, id: number, methodId: number }
   | { ok: false, reason: 'conflict' | 'unchanged' }
   | { ok: false, reason: 'nameTaken', name: string, otherName: string }
+  | { ok: false, reason: 'idTaken', name: string, id: string }
 
 /**
  * Write a new revision of a method's whole record. With no `methodId` it
@@ -112,7 +125,10 @@ export async function saveMethodRevision (
       const otherName = methods.find((m) => m.id === clash.id)?.name ?? clash.name
       return { ok: false, reason: 'nameTaken', name: clash.name, otherName } as const
     }
-    const methodId = args.methodId ?? onlyRow(await tx<Array<{ id: number }>>`insert into methods default values returning id`).id
+    // A name can't be a page's id, since an id URL would be read as the name.
+    const asId = await nameTakenAsId(tx, allMethodNames(args.record))
+    if (asId !== undefined) return { ok: false, reason: 'idTaken', ...asId } as const
+    const methodId = args.methodId ?? onlyRow(await tx<Array<{ id: number }>>`insert into methods (page_id) values (${await assignPageId(tx, 'method', undefined, allMethodNames(args.record).flatMap((n) => idLookalike(n) ?? []))}) returning id`).id
     const row = onlyRow(await tx<Array<{ id: number }>>`
       insert into revisions (method_id, name, aliases, set_ids, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)
       values (${methodId}, ${args.record.name}, ${args.record.aliases}, ${args.record.setIds}, ${args.record.body}, ${args.summary}, ${args.kind},

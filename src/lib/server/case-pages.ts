@@ -2,11 +2,12 @@
 // community text, revised together as one record. Every function takes the SQL
 // client, so admin scripts can reuse them outside Astro.
 import type postgres from 'postgres'
-import { EMPTY_CASE_RECORD, nameClash, sameRecord, type CaseRecord } from '../case-names'
+import { EMPTY_CASE_RECORD, allNames, nameClash, sameRecord, type CaseRecord } from '../case-names'
 import { caseKey, caseNameProblem, type CaseNameProblem } from '../case-urls'
 import { findSet, knownCaseIds } from './cases'
 import { affectedSetIds, applyAddresses, casesAddresses, lockSetNames, type SetAddressClash } from './case-addresses'
 import type { EditorHashes } from './algs'
+import { nameTakenAsId } from './page-ids'
 import { onlyRow } from './pg'
 
 type Sql = postgres.Sql | postgres.TransactionSql
@@ -101,6 +102,7 @@ export type SaveCaseResult =
   | { ok: false, reason: 'nameTaken', name: string, caseId: string }
   | { ok: false, reason: 'addressClash', clash: SetAddressClash }
   | { ok: false, reason: 'badName', problem: CaseNameProblem }
+  | { ok: false, reason: 'idTaken', name: string, id: string }
 
 /**
  * Write a new revision of a case's whole record, creating the case's page on
@@ -126,8 +128,10 @@ export async function saveCaseRevision (
 ): Promise<SaveCaseResult> {
   return await sql.begin(async (tx) => {
     await lockSetNames(tx, affectedSetIds(args.setId))
-    let page = await findCasePage(tx, args.setId, args.caseId)
-    const latest = (page != null) ? await latestCaseRevision(tx, page.id) : undefined
+    // Every case has its row from the moment it exists (see ./case-ids), so the page is there to be revised.
+    const page = await findCasePage(tx, args.setId, args.caseId)
+    if (page === undefined) throw new Error(`There is no case ${args.caseId} in set ${args.setId}.`)
+    const latest = await latestCaseRevision(tx, page.id)
     if ((latest?.id ?? 0) !== args.baseRevisionId) return { ok: false, reason: 'conflict' } as const
     if (sameRecord(latest ?? EMPTY_CASE_RECORD, args.record)) return { ok: false, reason: 'unchanged' } as const
     // Names are addresses, so every save and restore checks them, not just the edit form.
@@ -135,6 +139,9 @@ export async function saveCaseRevision (
     const otherIds = set !== undefined ? (await knownCaseIds(tx, set)).filter((id) => id !== args.caseId) : []
     const problem = caseNameProblem(args.record, otherIds)
     if (problem !== undefined) return { ok: false, reason: 'badName', problem } as const
+    // And no name can be the id of any page on the site, not only of another case here.
+    const asId = await nameTakenAsId(tx, allNames(args.record))
+    if (asId !== undefined) return { ok: false, reason: 'idTaken', ...asId } as const
     const others = [...(await caseRecords(tx, args.setId))].filter(([id]) => id !== args.caseId)
     const taken = nameClash(args.record, others, caseKey)
     if (taken != null) return { ok: false, reason: 'nameTaken', ...taken } as const
@@ -143,7 +150,6 @@ export async function saveCaseRevision (
       const clash = await applyAddresses(tx, { kind: 'case', setId: args.setId, caseId: args.caseId, record: args.record })
       if (clash !== undefined) return { ok: false, reason: 'addressClash', clash } as const
     }
-    page ??= onlyRow(await tx<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values (${args.setId}, ${args.caseId}) returning id`)
     const { name, aliases, body } = args.record
     const row = onlyRow(await tx<Array<{ id: number }>>`
       insert into revisions (case_page_id, name, aliases, body, summary, kind, restores_revision_id, ip_hash, ip_prefix_hash)

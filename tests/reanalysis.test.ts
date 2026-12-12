@@ -6,7 +6,13 @@ import { AnalysisPending, RETRY_AFTER_SECONDS, awaitCurrentAnalysis, reanalyzeSt
 import { updatingResponse } from '../src/lib/server/updating'
 import { updating } from '../src/copy'
 import { connect } from '../src/lib/server/pg'
+import { SET_ID } from '../src/lib/analyzer/sets'
+import { isPageId } from '../src/lib/page-ids'
+import { setCaseIds } from '../src/lib/server/case-ids'
+import { seedListedCases, testCases, useTestCaseIds } from './case-registry'
 import { createTestDb, type TestDb } from './test-db'
+
+useTestCaseIds()
 
 /** A stand-in for the SQL client that answers each "is anything stale" query from a script. */
 function fakeSql (answers: boolean[]): { sql: postgres.Sql, calls: () => number } {
@@ -76,6 +82,7 @@ describe.skipIf(url === undefined)('reanalyzing stale algs', () => {
 
   beforeAll(async () => {
     db = await createTestDb(url as string, 'reanalysis')
+    await seedListedCases(db.sql)
     sql = db.sql
     reader = connect(url as string, { max: 1, searchPath: `${db.schema},public` })
     for (const t of TEXTS) {
@@ -164,6 +171,27 @@ describe.skipIf(url === undefined)('reanalyzing stale algs', () => {
     }
   })
 
+  it('gives the case ids it stores as it reanalyzes, and creates the row of an F2L case it is the first to find', async () => {
+    await reanalyzeStale(sql, { all: true }) // whatever an earlier test left
+    const f2l = await sql<Array<{ case_id: string }>>`select s->>'caseId' as case_id from algs a, jsonb_array_elements(a.analysis->'sets') s where s->>'id' = ${SET_ID.F2L} order by a.id limit 1`
+    const [before] = f2l
+    expect(before?.case_id).toBeDefined()
+    // The case is new to the site again: no row, and the alg's analysis stale and without it.
+    await sql`delete from case_pages where case_id = ${before?.case_id ?? ''}`
+    await sql`delete from pages where id = ${before?.case_id ?? ''}`
+    setCaseIds(testCases())
+    await makeStale()
+    await reanalyzeStale(sql)
+    const [after] = await sql<Array<{ case_id: string }>>`select s->>'caseId' as case_id from algs a, jsonb_array_elements(a.analysis->'sets') s where s->>'id' = ${SET_ID.F2L} order by a.id limit 1`
+    expect(isPageId(after?.case_id ?? '')).toBe(true)
+    // The row is there, under the id the analysis stores, and every id the analyses store is a case of its set.
+    expect(await sql`select 1 from case_pages where set_id = ${SET_ID.F2L} and case_id = ${after?.case_id ?? ''}`).toHaveLength(1)
+    expect(await sql`
+      select 1 from algs a, jsonb_array_elements(a.analysis->'sets') s
+      where not exists (select 1 from case_pages c where c.set_id = s->>'id' and c.case_id = s->>'caseId')`).toHaveLength(0)
+    expect(await versions()).toEqual(TEXTS.map(() => ANALYZER_VERSION))
+  })
+
   it('refuses a batch size that is not a whole number of at least 1', async () => {
     for (const batchSize of [0, -1, 1.5, Number.NaN]) await expect(reanalyzeStale(sql, { batchSize })).rejects.toThrow(/batch size/)
   })
@@ -173,7 +201,7 @@ describe.skipIf(url === undefined)('reanalyzing stale algs', () => {
     const canonical = row?.canonical ?? ''
     await sql`update algs set analyzer_version = ${ANALYZER_VERSION} where canonical = ${canonical}`
     // A stale copy of the row, read before the reanalysis, as a slower older request would hold it.
-    const [current] = await sql<Array<{ id: number, canonical: string, created_at: Date, analysis: never, analyzer_version: number }>>`select id, canonical, created_at, analysis, analyzer_version from algs where canonical = ${canonical}`
+    const [current] = await sql<Array<{ id: number, page_id: string, canonical: string, created_at: Date, analysis: never, analyzer_version: number }>>`select id, page_id, canonical, created_at, analysis, analyzer_version from algs where canonical = ${canonical}`
     if (current === undefined) throw new Error('no row')
     await sql`update algs set analysis = jsonb_set(analysis, '{stm}', '777'), analyzer_version = ${ANALYZER_VERSION} where id = ${current.id}`
     const result = await reanalyze(sql, { ...current, analyzer_version: ANALYZER_VERSION - 1 })

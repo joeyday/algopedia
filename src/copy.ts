@@ -112,7 +112,7 @@ export const setPage = {
   /** e.g. "57 cases. The step is already done 1 time in 216." */
   summary: (cases: number, skip: string) => `${cases} cases. The step is already done (a skip) ${skip} of the time.`,
   f2lSummary: 'F2L has too many states to list every case, so its cases appear here as algs for them are added.',
-  howCasesWork: 'Two states are the same case when a U turn before and after makes their diagrams match. Mirrors are different cases. Case ids are worked out from the set’s definition, so they stay the same as long as it does. Anyone can give a case a name.',
+  howCasesWork: 'Two states are the same case when a U turn before and after makes their diagrams match. Mirrors are different cases. Each case gets a permanent id when it first exists, and it keeps it. Anyone can give a case a name.',
   /** Over the list of cases of a set that has no case groups. */
   casesHeading: 'Cases',
   /** The heading of the group of cases that are no case of the grouping set, such as "CPLL skip". */
@@ -193,6 +193,7 @@ export const methodPage = {
 
   // Editing
   nameLabel: 'Name',
+  idLine: 'Method id',
   nameHint: '(also its address; no other method may use it)',
   aliasesLabel: 'Also known as',
   aliasesHint: '(other names for it, one per line; each also leads to this page)',
@@ -258,6 +259,7 @@ export const algPage = {
   metaDescription: (alg: string, sets: string) => `${alg}: ${sets !== '' ? sets : '3×3×3 alg'} on ${SITE_NAME}.`,
   titleEditing: (alg: string) => `${alg} (editing)`,
   titleHistory: (alg: string) => `${alg} (history)`,
+  idLine: 'Alg id',
   tabs: { alg: 'Alg', edit: 'Edit', history: 'History' },
 
   // An unsubmitted alg (valid, but nobody has submitted it yet)
@@ -328,6 +330,7 @@ export const writeErrors = {
   /** HTML. A change of names that would give a case an address that is another case's id. */
   addressIsId: (address: string, caseLabel: string, caseUrl: string, otherId: string) =>
     `that would give <a href="${caseUrl}">${caseLabel}</a> the address “${address}”, which is the id of another case (${otherId}), and an id always opens its own case.`,
+  nameIsId: (name: string, id: string) => `“${name}” can’t be a name: it is the id of a page (${id}), and an id always opens its own page.`,
   setNameBadPath: (name: string) => `“${name}” can’t be a set name: every name of a set is also an address, so it can’t contain a slash or be only dots.`,
   nameTooLong: (name: string, limit: number) => `“${name}” is too long for a name (the limit is ${limit} characters).`,
   tooManyAliases: (limit: number) => `That’s too many other names (the limit is ${limit}).`,
@@ -336,7 +339,7 @@ export const writeErrors = {
     `Another case in this set is already called “${name}”: <a href="${caseUrl}">${caseLabel}</a>. Names must be unique within a set.`,
   /** HTML. `setUrl` links to the set that already goes by the name. */
   setNameTaken: (name: string, setLabel: string, setUrl: string) =>
-    `Another set already goes by “${name}”: <a href="${setUrl}">${setLabel}</a>. No two sets may share a name, and a set can’t take another set’s id.`,
+    `Another set already goes by “${name}”: <a href="${setUrl}">${setLabel}</a>. No two sets may share a name.`,
   methodNameMissing: 'A method needs a name.',
   methodNameBadPath: (name: string) => `“${name}” can’t be a method name: every name of a method is also an address, so it can’t contain a slash or be only dots.`,
   /** HTML. `methodUrl` links to the method that already goes by the name. */
