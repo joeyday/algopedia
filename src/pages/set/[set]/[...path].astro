@@ -55,6 +55,8 @@ const set = foundSet.set
 const setName = setLabel(set.id, (await setNames(sql)).get(set.id))
 const group = await findGroup(sql, set, segments)
 if (group?.redirect !== undefined && Astro.request.method !== 'POST') return Astro.redirect(`${group.crumbs.at(-1)!.path}${Astro.url.search}`, group.redirect)
+// A group page reads the whole set. Do it here, before anything streams, so a wait that runs out can still be a 503.
+const groupMembers = group ? await algsInSet(sql, set.id) : []
 const lookUp = async (id: string) => {
   const members = await algsInSet(sql, set.id, id)
   return { id, algs: members, card: caseCards({ ...set, name: setName }, members).cards.find((c) => c.id === id) }
@@ -206,7 +208,7 @@ const crumbs = [
     : []
 ]
 ---
-{group ? <GroupView set={set} setName={setName} found={group} /> : (
+{group ? <GroupView set={set} setName={setName} found={group} members={groupMembers} /> : (
   <Base title={title} canonical={card ? tab() : undefined}>
     <Breadcrumbs items={crumbs} />
     {!card ? (

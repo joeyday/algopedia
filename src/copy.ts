@@ -29,6 +29,12 @@ export const site = {
   footerLicense: `Community text is <a href="/terms">CC BY-SA 4.0</a>, by ${SITE_NAME} contributors.`
 }
 
+/** Shown, with a 503, when analysis is still being brought up to date after an update. */
+export const updating = {
+  title: 'Updating',
+  message: 'Algopedia is updating its analysis of every alg. Please try again in a minute.'
+}
+
 /** The search results page. Search is described in docs/design-spec.md. */
 export const searchPage = {
   title: (query: string) => (query === '' ? 'Search' : `Search for ${query}`),

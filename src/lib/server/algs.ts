@@ -41,20 +41,30 @@ export async function algExists (sql: Sql, canonical: string): Promise<boolean> 
 
 export async function findAlg (sql: Sql, canonical: string): Promise<AlgRow | undefined> {
   const [row] = await sql<AlgRow[]>`select id, canonical, created_at, analysis, analyzer_version from algs where canonical = ${canonical}`
-  if ((row != null) && row.analyzer_version < ANALYZER_VERSION) return await reanalyze(sql, row)
-  return row
+  if (row == null || row.analyzer_version === ANALYZER_VERSION) return row
+  if (row.analyzer_version < ANALYZER_VERSION) return await reanalyze(sql, row)
+  // Written by a newer analyzer than this code (after a rollback, or while a deploy drains).
+  // Use fresh analysis without writing it back, so an instance on the old code can't
+  // overwrite what the new code's reanalysis wrote.
+  return { ...row, analysis: await freshAnalysis(row), analyzer_version: ANALYZER_VERSION }
 }
 
-/** Recompute a cached analysis with the current analyzer. Deterministic, so always safe. */
+/** Recompute a cached analysis with the current analyzer. Deterministic, so always safe; the write only moves a row forward, never back over a newer reanalysis. */
 export async function reanalyze (sql: Sql, row: AlgRow): Promise<AlgRow> {
+  const analysis = await freshAnalysis(row)
+  await sql`update algs set analysis = ${sql.json(analysis)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id} and analyzer_version < ${ANALYZER_VERSION}`
+  return { ...row, analysis, analyzer_version: ANALYZER_VERSION }
+}
+
+/** An alg's analysis by the current analyzer, in memory only. */
+async function freshAnalysis (row: AlgRow): Promise<Analysis> {
   const r = await analyze(row.canonical)
   if (!r.ok) throw new Error(`Stored alg no longer parses: ${row.canonical}: ${r.error}`)
   if (r.analysis.canonical !== row.canonical) {
     // A change to canonical notation would change page identity; that needs a deliberate migration.
     throw new Error(`Canonical form changed: ${row.canonical} → ${r.analysis.canonical}`)
   }
-  await sql`update algs set analysis = ${sql.json(r.analysis)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id}`
-  return { ...row, analysis: r.analysis, analyzer_version: ANALYZER_VERSION }
+  return r.analysis
 }
 
 /** Add an alg (the server's analysis is the official one). Returns the existing alg if it's already here. */

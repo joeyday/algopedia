@@ -10,7 +10,7 @@ import type { AlgSetDefinition } from '../lib/analyzer/sets'
 import { at } from '../lib/at'
 import { sortByName } from '../lib/case-names'
 import { sql } from '../lib/server/db'
-import { algsInSet } from '../lib/server/sets'
+import type { SetMember } from '../lib/server/sets'
 import { caseCards } from '../lib/server/cases'
 import { groupAt, groupCases, groupNaming, groupingSets } from '../lib/server/case-groups'
 import { caseRecords } from '../lib/server/case-pages'
@@ -22,10 +22,12 @@ interface Props {
   set: AlgSetDefinition
   setName: string
   found: FoundGroup
+  /** Every alg in the set, read by the route before the page starts streaming, so waiting on a reanalysis can still become a 503. */
+  members: SetMember[]
 }
 
-const { set, setName, found } = Astro.props
-const { cards } = caseCards({ ...set, name: setName }, await algsInSet(sql, set.id))
+const { set, setName, found, members } = Astro.props
+const { cards } = caseCards({ ...set, name: setName }, members)
 const records = await caseRecords(sql, set.id)
 const urlNames = await setCaseAddresses(sql, set)
 const group = groupAt(groupCases(set, sortByName(cards, (c) => records.get(c.id)?.name), await groupNaming(sql, set)), found.caseIds)!
