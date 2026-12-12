@@ -156,7 +156,7 @@ export async function saveSetRevision (
     const clash = setNameClash(args.record, args.setId, setNameRecords(records))
     if (clash !== undefined) return { ok: false, reason: 'nameTaken', name: clash.name, setId: clash.setId } as const
     // A name can't be a page's id, since an id URL would be read as the name. Checked on every save and restore.
-    const asId = await nameTakenAsId(tx, allNames(args.record), args.setId)
+    const asId = await nameTakenAsId(tx, allNames(args.record))
     if (asId !== undefined) return { ok: false, reason: 'idTaken', ...asId } as const
     await lockSetNames(tx, affectedSetIds(args.setId))
     const was = latest ?? EMPTY_SET_RECORD

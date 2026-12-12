@@ -125,8 +125,7 @@ export async function saveMethodRevision (
       return { ok: false, reason: 'nameTaken', name: clash.name, otherName } as const
     }
     // A name can't be a page's id, since an id URL would be read as the name.
-    const own = methods.find((m) => m.id === args.methodId)?.pageId
-    const asId = await nameTakenAsId(tx, allMethodNames(args.record), own)
+    const asId = await nameTakenAsId(tx, allMethodNames(args.record))
     if (asId !== undefined) return { ok: false, reason: 'idTaken', ...asId } as const
     const methodId = args.methodId ?? onlyRow(await tx<Array<{ id: number }>>`insert into methods (page_id) values (${await assignPageId(tx, 'method')}) returning id`).id
     const row = onlyRow(await tx<Array<{ id: number }>>`

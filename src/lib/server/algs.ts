@@ -61,6 +61,8 @@ export async function reanalyze<R extends Pick<AlgRow, 'id' | 'canonical'>> (sql
     // A change to canonical notation would change page identity; that needs a deliberate migration.
     throw new Error(`Canonical form changed: ${row.canonical} → ${r.analysis.canonical}`)
   }
+  // A case that only reanalysis finds (an unlisted set's) is a page from now on, as one found by createAlg is.
+  await registerPageIds(sql, 'case', r.analysis.sets.map((x) => x.caseId))
   await sql`update algs set analysis = ${sql.json(r.analysis)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id}`
   return { ...row, analysis: r.analysis, analyzer_version: ANALYZER_VERSION }
 }

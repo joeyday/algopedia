@@ -138,7 +138,7 @@ export async function saveCaseRevision (
     const problem = caseNameProblem(args.record, otherIds)
     if (problem !== undefined) return { ok: false, reason: 'badName', problem } as const
     // And no name can be the id of any page on the site, not only of another case here.
-    const asId = await nameTakenAsId(tx, allNames(args.record), args.caseId)
+    const asId = await nameTakenAsId(tx, allNames(args.record))
     if (asId !== undefined) return { ok: false, reason: 'idTaken', ...asId } as const
     const others = [...(await caseRecords(tx, args.setId))].filter(([id]) => id !== args.caseId)
     const taken = nameClash(args.record, others, caseKey)

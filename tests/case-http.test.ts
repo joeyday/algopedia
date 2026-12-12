@@ -101,6 +101,13 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(r.status, r.html).toBe(303)
     return r.location
   }
+  /** A case named as saves refuse now (its own id), written straight to the database as data from before would be, with the addresses rebuilt from it. */
+  const saveLegacyName = async (caseId: string, name: string): Promise<void> => {
+    await registerPageIds(db.sql, 'case', [caseId])
+    const [page] = await db.sql<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values (${SET_ID.OLL}, ${caseId}) on conflict (case_id) do update set set_id = excluded.set_id returning id`
+    await db.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, ${name}, '{}', '', '', 'edit')`
+    await db.sql.begin(async (tx) => await rebuildAddresses(tx))
+  }
   const restore = async (path: string, key: string, revision: number): ReturnType<typeof post> =>
     await post(path, { intent: 'restore', revision_id: String(revision), base_revision_id: String((await revisions(key)).at(-1) ?? 0) })
   const canonical = (html: string): string | undefined => /<link rel="canonical" href="([^"]*)"/.exec(html)?.[1]
@@ -582,7 +589,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
 
   it('opens a case by its own id after it was named that and the name cleared, with no redirect (F3)', async () => {
     await saveSet('OLL')
-    await saveCase(other, other)
+    await saveLegacyName(other, other)
     expect((await get(`/set/OLL/${other}`)).status).toBe(200)
     await saveCase(other, '')
     for (const spelling of [other, other.toUpperCase()]) {
@@ -674,7 +681,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   })
 
   it('keeps the id line under a case named its own id, and a set\'s always', async () => {
-    await saveCase(sune.caseId, sune.caseId)
+    await saveLegacyName(sune.caseId, sune.caseId)
     await saveSet('OLL')
     const idLine = (html: string): string | undefined => /<p class="id-line"[^>]*>.*?<\/p>/.exec(html)?.[0]
     const view = idLine((await get(`/set/OLL/${sune.caseId}`)).html)
@@ -812,5 +819,47 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     await createAlgFor(SUNE)
     expect((await get(algPagePath())).html).toMatch(new RegExp(`<p class="id-line"[^>]*>Alg id <code[^>]*>${await algPageId()}</code></p>`))
     expect((await get('/set/OLL')).html).toContain(SET_ID.OLL)
+  })
+
+  it('posts the edit and restore forms of a page loaded at /page/<id> to its own id URL, and they work', async () => {
+    await createAlgFor(SUNE)
+    const alg = await algPageId()
+    // Alg: edit, then restore.
+    const edit1 = await get(`/page/${alg}?action=edit`)
+    expect(edit1.status).toBe(200)
+    expect(edit1.html).toContain(`action="/alg/${alg}?action=edit"`)
+    const base = (await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where alg_id = (select id from algs where page_id = ${alg})`)[0]?.id ?? 0
+    const saved = await post(`/alg/${alg}?action=edit`, { intent: 'save', base_revision_id: String(base), body: 'First words.', summary: '' })
+    expect(saved.status, saved.html).toBe(303)
+    const again = await post(`/alg/${alg}?action=edit`, { intent: 'save', base_revision_id: String((await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where alg_id = (select id from algs where page_id = ${alg})`)[0]?.id ?? 0), body: 'Second words.', summary: '' })
+    expect(again.status).toBe(303)
+    const history = await get(`/page/${alg}?action=history`)
+    expect(history.html).toContain(`action="/alg/${alg}?action=history"`)
+    // Method: both forms.
+    expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
+    const id = await methodPageId('CFOP')
+    const form = await get(`/page/${id}?action=edit`)
+    expect(form.html).toContain(`action="/method/${id}?action=edit"`)
+    const rev = async (): Promise<string> => String((await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where method_id = (select id from methods where page_id = ${id})`)[0]?.id ?? 0)
+    expect((await post(`/method/${id}?action=edit`, { intent: 'save', base_revision_id: await rev(), name: 'CFOP', aliases: '', set: SET_ID.OLL, body: 'x', summary: '' })).status).toBe(303)
+    expect((await get(`/page/${id}?action=history`)).html).toContain(`action="/method/${id}?action=history"`)
+  })
+
+  it('keeps a method\'s forms on the method however it is renamed, and reads a percent-encoded id', async () => {
+    expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
+    const id = await methodPageId('CFOP')
+    const stale = await get('/method/CFOP?action=edit')
+    expect(stale.html).toContain(`action="/method/${id}?action=edit"`)
+    // Renamed, and another method takes the old name: the stale form still reaches the first.
+    const rev = async (): Promise<string> => String((await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where method_id = (select id from methods where page_id = ${id})`)[0]?.id ?? 0)
+    expect((await post(`/method/${id}?action=edit`, { intent: 'save', base_revision_id: await rev(), name: 'Fridrich', aliases: '', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
+    expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.PLL, body: '', summary: '' })).status).toBe(303)
+    expect((await post(`/method/${id}?action=edit`, { intent: 'save', base_revision_id: await rev(), name: 'Fridrich', aliases: '', set: SET_ID.OLL, body: 'more', summary: '' })).status).toBe(303)
+    expect((await db.sql<Array<{ body: string }>>`select body from revisions where method_id = (select id from methods where page_id = ${id}) order by id desc limit 1`)[0]?.body).toBe('more')
+    // The id with a character percent-encoded is still the id.
+    const encoded = `%${id.charCodeAt(0).toString(16).padStart(2, '0')}${id.slice(1)}`
+    const r = await get(`/method/${encoded}`)
+    expect(r.status).toBe(200)
+    expect(canonical(r.html)).toBe('/method/Fridrich')
   })
 })

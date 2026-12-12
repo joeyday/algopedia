@@ -15,13 +15,32 @@ type Sql = postgres.Sql | postgres.TransactionSql
 const MAX_TRIES = 100
 
 /**
- * Assign a page a new id: a random one that no page has, recorded in `pages`.
- * The insert is what checks it, so two writers can't both take an id; on a
- * clash it picks another. `generate` is only replaced in tests.
+ * Whether a name or alias that any set, case or method has now is this id, as
+ * names are compared. Sets are read from their records, the others from the
+ * search index, which holds every current name folded.
+ */
+async function idIsAName (sql: Sql, id: string): Promise<boolean> {
+  const [doc] = await sql`select 1 from search_docs where kind in ('case', 'method') and names @> array[search_fold(${id}::text)] limit 1`
+  if (doc !== undefined) return true
+  const [set] = await sql`
+    select 1 from set_pages s
+      join lateral (select name, aliases from revisions where set_page_id = s.id order by id desc limit 1) r on true,
+      unnest(array[r.name] || r.aliases) as n
+    where n is not null and search_fold(replace(n, '_', ' ')) = search_fold(${id}::text) limit 1`
+  return set !== undefined
+}
+
+/**
+ * Assign a page a new id: a random one that no page has and no set, case or
+ * method is named, recorded in `pages`. The insert is what checks the first, so
+ * two writers can't both take an id; on a clash, or when the id is somebody's
+ * name (so that no name is ever a page's id, whichever came first), it picks
+ * another. `generate` is only replaced in tests.
  */
 export async function assignPageId (sql: Sql, kind: PageKind, generate: () => string = randomPageId): Promise<string> {
   for (let i = 0; i < MAX_TRIES; i++) {
     const id = generate()
+    if (await idIsAName(sql, id)) continue
     const [row] = await sql<Array<{ id: string }>>`insert into pages (id, kind) values (${id}, ${kind}) on conflict (id) do nothing returning id`
     if (row !== undefined) return id
   }
@@ -83,13 +102,13 @@ export async function findPageById (sql: Sql, id: string): Promise<FoundPage | u
 /**
  * The first of these names (or aliases) that is the id of a page, with that id.
  * No name can be one: an id URL must never be read as a name. Compared the way
- * names are, so "ABCD1234" and an underscore for a space are caught. `except` is
- * the page's own id, which it may take as a name.
+ * names are, so "ABCD1234" is "abcd1234". There is no exception: a page's own
+ * id can't be its name either.
  */
-export async function nameTakenAsId (sql: Sql, names: readonly string[], except?: string): Promise<{ name: string, id: string } | undefined> {
+export async function nameTakenAsId (sql: Sql, names: readonly string[]): Promise<{ name: string, id: string } | undefined> {
   const looks = names.flatMap((name) => {
     const id = idLookalike(name)
-    return id !== undefined && id !== except ? [{ name, id }] : []
+    return id !== undefined ? [{ name, id }] : []
   })
   if (looks.length === 0) return undefined
   const taken = await pageKinds(sql, looks.map((l) => l.id))

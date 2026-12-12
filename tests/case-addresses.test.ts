@@ -8,6 +8,7 @@ import { SET_ID } from '../src/lib/analyzer/sets'
 import { findSet } from '../src/lib/server/cases'
 import { findCasePage, latestCaseRevision, saveCaseRevision, type SaveCaseResult } from '../src/lib/server/case-pages'
 import { findSetPage, latestSetRevision, saveSetRevision } from '../src/lib/server/set-pages'
+import { registerPageIds } from '../src/lib/server/page-ids'
 import { findCase, rebuildAddresses, replayAddresses, setCaseAddresses } from '../src/lib/server/case-addresses'
 import { findGroup } from '../src/lib/server/group-pages'
 import { connect } from '../src/lib/server/pg'
@@ -60,6 +61,14 @@ describe.skipIf(url === undefined)('case addresses through group pages', () => {
     const base = page !== undefined ? (await latestSetRevision(sql, page.id))?.id ?? 0 : 0
     const r = await saveSetRevision(sql, { setId, baseRevisionId: base, record: { name, aliases, body: '' }, summary: '', kind: 'edit', editor: NOBODY })
     expect(r.ok, JSON.stringify(r)).toBe(true)
+  }
+  /** A case named as saves refuse now (its own id, however it's spelled), written straight to the database as data from before would be, with the addresses rebuilt from it. */
+  const saveLegacy = async (setId: string, caseId: string, name: string): Promise<void> => {
+    await registerPageIds(sql, 'case', [caseId])
+    const [page] = await sql<Array<{ id: number }>>`
+      insert into case_pages (set_id, case_id) values (${setId}, ${caseId}) on conflict (case_id) do update set set_id = excluded.set_id returning id`
+    await sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, ${name}, '{}', '', '', 'edit')`
+    await sql.begin(async (tx) => await rebuildAddresses(tx))
   }
   const find = async (path: string): ReturnType<typeof findCase> => await findCase(sql, ZBLL, path.split('/'))
   const addressOf = async (caseId: string): Promise<string | undefined> => (await setCaseAddresses(sql, ZBLL)).get(caseId)
@@ -184,7 +193,7 @@ describe.skipIf(url === undefined)('case addresses through group pages', () => {
   it('lets a case\'s id win over a row of the table, so naming a case its own id and clearing it loops nowhere (F3)', async () => {
     await saveSet(SET_ID.ZBLL, 'ZBLL')
     await save(SET_ID.OCLL, ocllS, 'S')
-    await save(SET_ID.ZBLL, s3, s3)
+    await saveLegacy(SET_ID.ZBLL, s3, s3)
     expect(await addressOf(s3)).toBe(`S/${s3}`)
     expect(await find(`S/${s3}`)).toEqual({ caseId: s3, redirect: undefined })
     await save(SET_ID.ZBLL, s3, null)
@@ -199,7 +208,7 @@ describe.skipIf(url === undefined)('case addresses through group pages', () => {
   it('serves a group named its own id in another spelling at that spelling, without redirecting it to itself', async () => {
     await saveSet(SET_ID.ZBLL, 'ZBLL')
     for (const name of [ocllS.toUpperCase(), `${ocllS}_`]) {
-      await save(SET_ID.OCLL, ocllS, name)
+      await saveLegacy(SET_ID.OCLL, ocllS, name)
       await tryCase(SET_ID.ZBLL, s1, `ZBLL ${name}x`)
       const segment = name.replaceAll(' ', '_')
       expect(await findGroup(sql, ZBLL, [segment]), name).toMatchObject({ caseIds: [ocllS], redirect: undefined })

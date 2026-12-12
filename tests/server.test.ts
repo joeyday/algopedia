@@ -3,6 +3,7 @@ import { clientIp, hashIp, networkPrefix } from '../src/lib/server/ip'
 import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/markdown'
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
 import { SET_ID } from '../src/lib/analyzer/sets'
+import { methodDiffFields } from '../src/lib/ui/method-diff'
 import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash, setNameProblem } from '../src/lib/set-names'
 import {
   allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodRoute, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
@@ -448,5 +449,17 @@ describe('methods using a set', () => {
   it('is empty for a set no method uses', () => {
     expect(methodsUsingSet(methods, 'COLL')).toEqual([])
     expect(methodsUsingSet([], 'PLL')).toEqual([])
+  })
+})
+
+describe('method diffs', () => {
+  const before = { name: 'CFOP', aliases: [], setIds: [SET_ID.F2L, SET_ID.OLL], body: '' }
+  it('show a method\'s sets by name, not by id', () => {
+    const after = { ...before, setIds: [SET_ID.F2L, SET_ID.PLL] }
+    const [field] = methodDiffFields(before, after, new Map([[SET_ID.PLL, 'Permutation']]))
+    expect(field).toMatchObject({ before: 'F2L\nOLL', after: 'F2L\nPermutation' })
+    expect(JSON.stringify(field)).not.toContain(SET_ID.OLL)
+    expect(methodDiffFields(undefined, after, new Map())[1]?.after).toBe('F2L\nPLL')
+    expect(methodDiffFields(before, { ...before }, new Map())).toEqual([])
   })
 })

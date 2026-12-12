@@ -157,7 +157,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
                 {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                 {r.summary && <> · <span class="summary">{r.summary}</span></>}
                 {i > 0 && canEdit && (
-                  <form method="post" class="inline">
+                  <form method="post" action={`/alg/${alg.page_id}?action=history`} class="inline">
                     <input type="hidden" name="intent" value="restore" />
                     <input type="hidden" name="revision_id" value={r.id} />
                     <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
@@ -181,7 +181,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
       ) : (
         <>
           {editView && (
-            <form method="post" id="editor" class="editor">
+            <form method="post" action={`/alg/${alg.page_id}?action=edit`} id="editor" class="editor">
               <input type="hidden" name="intent" value="save" />
               <input type="hidden" name="base_revision_id" value={draft?.base ?? latest!.id} />
               <label for="body">{copy.bodyLabel} <span class="hint">{copy.bodyHint}</span></label>

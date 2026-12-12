@@ -138,7 +138,7 @@ describe.skipIf(url === undefined)('search', () => {
       expect((await found(q)).cases, q).toEqual([`PLL/${P1}`])
     }
     expect((await found('swap blah')).cases).toEqual([])
-    expect((await found(`PLL ${P1}`)).cases).toEqual([`PLL/${P1}`]) // a word of its text and its case id
+    expect((await found(`PLL ${P1}`)).cases).toEqual([`PLL/${P1}`]) // by set and case id
     expect((await found('OLL')).cases).toEqual([])
   })
 
@@ -216,8 +216,7 @@ describe.skipIf(url === undefined)('search', () => {
     expect((await found('description')).cases).toEqual([`OLL/${O1}`])
     await saveCase(SET_ID.OLL, O1, id2, null, [], '')
     expect((await found('anti')).cases).toEqual([])
-    expect((await found(O1)).cases).toEqual([`OLL/${O1}`]) // still there by its id
-    expect((await found(`OLL ${O1}`)).cases).toEqual([]) // but a set's id is no word of it, and its name is no longer one
+    expect((await found(`OLL ${O1}`)).cases).toEqual([`OLL/${O1}`]) // still there by its ids
   })
 
   it('indexes text with an unbroken token too long for an index entry, and finds it', async () => {

@@ -8,7 +8,7 @@ import { enumerateCases } from '../src/lib/analyzer/cases'
 import { ALG_SETS, SET_ID } from '../src/lib/analyzer/sets'
 import { isPageId } from '../src/lib/page-ids'
 import { createAlg, findAlgByPageId } from '../src/lib/server/algs'
-import { findCasePage, saveCaseRevision } from '../src/lib/server/case-pages'
+import { findCasePage, latestCaseRevision, saveCaseRevision } from '../src/lib/server/case-pages'
 import { currentMethods, saveMethodRevision } from '../src/lib/server/methods'
 import { assignPageId, findPageById, nameTakenAsId, pageKinds, registerBuiltInPages, registerPageIds } from '../src/lib/server/page-ids'
 import { findSetPage, latestSetRevision, saveSetRevision } from '../src/lib/server/set-pages'
@@ -33,7 +33,7 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
   }, 120_000)
 
   beforeEach(async () => {
-    await sql`truncate revisions, case_pages, set_pages, algs, methods, case_addresses, pages restart identity cascade`
+    await sql`truncate revisions, case_pages, set_pages, algs, methods, case_addresses, search_docs, pages restart identity cascade`
   })
 
   afterAll(async () => {
@@ -179,10 +179,53 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
         const method = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'Roux', aliases: [name], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
         expect(method, name).toMatchObject({ ok: false, reason: 'idTaken' })
       }
-      // A page may take its own id, which is harmless, and an ordinary name is fine.
-      expect(await nameTakenAsId(sql, [case1], case1)).toBeUndefined()
+      // No page may take its own id either, in any capitalization; an ordinary name is fine.
+      for (const own of [SET_ID.OLL, SET_ID.OLL.toUpperCase()]) {
+        const set = await saveSetRevision(sql, { setId: SET_ID.OLL, baseRevisionId: 0, record: { name: own, aliases: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+        expect(set, own).toMatchObject({ ok: false, reason: 'idTaken' })
+      }
+      const ownCase = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: case1.toUpperCase(), aliases: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(ownCase).toMatchObject({ ok: false })
+      expect(await nameTakenAsId(sql, [case1])).toEqual({ name: case1, id: case1 })
       expect(await nameTakenAsId(sql, ['T-perm', 'Antisune'])).toBeUndefined()
       expect(await nameTakenAsId(sql, ['T-perm', case2.toUpperCase()])).toEqual({ name: case2.toUpperCase(), id: case2 })
+    })
+  })
+
+  describe('ids and names that are alike', () => {
+    it('never assigns an id that a set, case or method is named, whichever came first', async () => {
+      const case1 = enumerateCases(SET_ID.OLL)?.cases[0]?.id ?? ''
+      const method = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'abcd1234', aliases: ['Zzzz0000'], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+      expect(method.ok).toBe(true)
+      const kase = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: 'Antisune', aliases: ['Case_9999'], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(kase).toMatchObject({ ok: true })
+      const set = await saveSetRevision(sql, { setId: SET_ID.OLL, baseRevisionId: 0, record: { name: 'Orient', aliases: ['SETNAME1'], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(set).toMatchObject({ ok: true })
+      const queue = ['abcd1234', 'zzzz0000', 'antisune', 'case 9999', 'setname1', 'fresh123']
+      const tried: string[] = []
+      const id = await assignPageId(sql, 'alg', () => { const next = queue.shift() ?? 'zzzzzzzz'; tried.push(next); return next })
+      expect(id).toBe('fresh123')
+      expect(tried).toEqual(['abcd1234', 'zzzz0000', 'antisune', 'case 9999', 'setname1', 'fresh123'])
+      // Only a current name counts: one that was dropped is free.
+      const [m] = await currentMethods(sql)
+      await saveMethodRevision(sql, { methodId: m?.id ?? 0, baseRevisionId: m?.revisionId ?? 0, record: { name: 'Roux', aliases: [], setIds: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(await assignPageId(sql, 'alg', () => 'abcd1234')).toBe('abcd1234')
+    })
+  })
+
+  describe('reanalysis', () => {
+    it('records the case ids it finds, as adding the alg does', async () => {
+      const { alg } = await addAlg("R U R'")
+      const f2l = alg.analysis.sets.find((s) => s.id === SET_ID.F2L)?.caseId ?? ''
+      expect(f2l).not.toBe('')
+      // As if the analysis had come from an older analyzer, before this case was known to the site.
+      await sql`delete from pages where id = ${f2l}`
+      await sql`update algs set analyzer_version = 1 where id = ${alg.id}`
+      expect(await findPageById(sql, f2l)).toBeUndefined()
+      const again = await findAlgByPageId(sql, alg.page_id) // reanalyzes the stale row
+      expect(again?.analyzer_version).toBeGreaterThan(1)
+      expect(await findPageById(sql, f2l)).toEqual({ kind: 'case', id: f2l, setId: SET_ID.F2L })
+      expect(await nameTakenAsId(sql, [f2l])).toEqual({ name: f2l, id: f2l })
     })
   })
 
@@ -307,6 +350,32 @@ describe.skipIf(url === undefined)('the migration that gives pages their ids', (
       // It was one transaction, so nothing of it stays.
       expect((await other.sql<Array<{ n: number }>>`select count(*)::int as n from information_schema.tables where table_schema = ${other.schema} and table_name = 'pages'`)[0]?.n).toBe(0)
       expect((await other.sql<Array<{ set_id: string }>>`select set_id from case_pages`)[0]?.set_id).toBe('OLL')
+    } finally {
+      await other.drop()
+    }
+  })
+
+  it('migrates over a name that a page has since dropped, and still refuses to restore it', async () => {
+    const other = await createTestDb(url ?? '', 'pageidsmig', '010')
+    try {
+      const [c1 = '', c2 = ''] = oll.map((c) => c.id)
+      await other.sql`insert into case_pages (set_id, case_id) values ('OLL', ${c1})`
+      // Named, as an id, and then renamed: the old revision is history now.
+      await other.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) select id, ${c2}, '{}', '', '', 'edit' from case_pages`
+      await other.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) select id, 'Sune', '{}', '', '', 'edit' from case_pages`
+      const [old] = await other.sql<Array<{ id: number }>>`select min(id) as id from revisions`
+      await other.sql.begin(async (tx) => {
+        await tx.unsafe(read('010_page_ids.sql'))
+        await companion(tx)
+        await tx.unsafe(read('011_page_ids_required.sql'))
+      })
+      expect((await other.sql<Array<{ n: number }>>`select count(*)::int as n from pages where kind = 'case'`)[0]?.n).toBeGreaterThan(900)
+      const page = await findCasePage(other.sql, SET_ID.OLL, c1)
+      const latest = await latestCaseRevision(other.sql, page?.id ?? 0)
+      const restored = await saveCaseRevision(other.sql, {
+        setId: SET_ID.OLL, caseId: c1, baseRevisionId: latest?.id ?? 0, record: { name: c2, aliases: [], body: '' }, summary: '', kind: 'revert', restoresRevisionId: old?.id ?? 0, editor: NOBODY
+      })
+      expect(restored.ok).toBe(false)
     } finally {
       await other.drop()
     }

@@ -23,7 +23,8 @@ alter table methods add column page_id text unique references pages (id);
 
 -- A case's search document held its set's id as a term, so that "PLL" found its
 -- cases. A set's id is now a random one that means nothing to a searcher, so the
--- case's own id is all it holds; the companion step rewrites the documents.
+-- case's own id is all it holds (search adds the set's names when it looks); the
+-- companion step rewrites the documents.
 create or replace function search_index_revision (r revisions, p_force boolean default false) returns void language plpgsql as $$
 declare
   all_names text[];

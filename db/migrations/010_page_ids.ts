@@ -3,7 +3,7 @@
 // old id (its name) to its new one, records the built-in sets, the cases and
 // every id already in use in `pages`, and then gives each alg and method an
 // id. Case ids are kept as they are. It throws, so the migration rolls back, if
-// a name or alias in today's data is the id of a page, or if two pages would
+// a name or alias a page has now is the id of a page, or if two pages would
 // share an id; fix those by hand and migrate again.
 import type postgres from 'postgres'
 import { SET_ID } from '../../src/lib/analyzer/sets'
@@ -44,9 +44,12 @@ export default async function after (tx: postgres.TransactionSql): Promise<void>
     union select s->>'caseId' from algs, jsonb_array_elements(analysis->'sets') s`
   await registerPageIds(tx, 'case', known.map((r) => r.case_id))
 
-  // No name or alias is an id.
+  // No name or alias is an id. Only what each page is called now counts: older revisions are history, which
+  // can't be changed (and which a restore is refused for, if it would bring such a name back).
   const names = await tx<Array<{ name: string }>>`
-    select distinct n as name from revisions, unnest(array[name] || coalesce(aliases, '{}')) n where n is not null`
+    select distinct n as name
+    from revisions r, unnest(array[r.name] || coalesce(r.aliases, '{}')) n
+    where r.id in (select max(id) from revisions group by alg_id, case_page_id, set_page_id, method_id) and n is not null`
   const lookalikes = names.flatMap((r) => idLookalike(r.name) !== undefined ? [r.name] : [])
   if (lookalikes.length > 0) {
     const ids = await tx<Array<{ id: string }>>`select id from pages where id = any(${lookalikes.map((n) => idLookalike(n) ?? '')}::text[])`
