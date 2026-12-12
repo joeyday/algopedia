@@ -32,6 +32,15 @@ describe('waiting for analysis to be current', () => {
     expect(calls()).toBe(4)
   })
 
+  it('still waits out a limit shorter than one poll', async () => {
+    const { sql, calls } = fakeSql([true, true, true, true, true, true, true, true, true, true, true, true, true, false])
+    // Nothing becomes current within 30 ms, but it must look again at the end of the wait, not give up at once.
+    const started = Date.now()
+    await expect(awaitCurrentAnalysis(sql, { limitMs: 30, pollMs: 1000 })).rejects.toBeInstanceOf(AnalysisPending)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(25)
+    expect(calls()).toBe(2)
+  })
+
   it('gives up with AnalysisPending after the limit', async () => {
     const { sql } = fakeSql([true])
     const started = Date.now()
@@ -106,6 +115,30 @@ describe.skipIf(url === undefined)('reanalyzing stale algs', () => {
     await expect(awaitCurrentAnalysis(reader, { limitMs: 60, pollMs: 10 })).rejects.toBeInstanceOf(AnalysisPending)
     await reanalyzeStale(sql)
     expect(await versions()).toEqual(TEXTS.map(() => ANALYZER_VERSION))
+  })
+
+  it('goes on until nothing is stale, picking up a row that turns stale mid-run', async () => {
+    await makeStale()
+    let added = false
+    let extra = 0
+    const { count } = await reanalyzeStale(sql, {
+      batchSize: 2,
+      // As a draining old revision would: save an alg with the old version after the first read.
+      afterBatch: async () => {
+        if (added) return
+        added = true
+        const r = await analyze("R' U' F' U F R")
+        if (!r.ok) throw new Error(r.error)
+        const a = await createAlg(reader, r.analysis, { ipHash: null, prefixHash: null })
+        extra = a.alg.id
+        await reader`update algs set analyzer_version = ${ANALYZER_VERSION - 1} where id = ${a.alg.id}`
+      }
+    })
+    expect(count).toBe(TEXTS.length + 1)
+    expect(await versions()).toEqual(Array.from({ length: TEXTS.length + 1 }, () => ANALYZER_VERSION))
+    await awaitCurrentAnalysis(reader, { limitMs: 100, pollMs: 20 })
+    await sql`delete from revisions where alg_id = ${extra}`
+    await sql`delete from algs where id = ${extra}`
   })
 
   it('lets only one reanalysis run at a time, and readers wait for it', async () => {

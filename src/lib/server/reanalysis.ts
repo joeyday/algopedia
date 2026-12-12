@@ -31,37 +31,53 @@ export class AnalysisPending extends Error {
 
 interface Stale { id: number, canonical: string }
 
-/** Recompute analysis older than this code's analyzer, holding the lock, in batched writes. With `all`, every alg. */
-export async function reanalyzeStale (sql: Sql, options: { all?: boolean, batchSize?: number } = {}): Promise<{ count: number, ms: number }> {
+/**
+ * Recompute analysis from another analyzer version than this code's, holding the
+ * lock, in batched writes. With `all`, every alg in the first pass. It then keeps
+ * going until nothing is stale: the old revision can still be saving algs while a
+ * deploy drains, and a row it writes after the first read would otherwise stay
+ * stale and have every many-alg page waiting on it.
+ * `afterBatch` is called after each batch is written, for tests.
+ */
+export async function reanalyzeStale (
+  sql: Sql, options: { all?: boolean, batchSize?: number, afterBatch?: () => Promise<void> } = {}
+): Promise<{ count: number, ms: number }> {
   const started = performance.now()
-  const all = options.all === true
+  let everything = options.all === true
   const size = options.batchSize ?? BATCH_SIZE
+  let count = 0
   const conn = await sql.reserve() // advisory locks belong to a connection, so hold one
   try {
     await conn`select pg_advisory_lock(hashtextextended(${REANALYSIS_LOCK}, 0))`
     try {
-      // Read after taking the lock, so a reanalysis that just finished leaves nothing to do.
-      const rows = await conn<Stale[]>`select id, canonical from algs where ${all} or analyzer_version <> ${ANALYZER_VERSION} order by id`
-      for (let i = 0; i < rows.length; i += size) {
-        const batch = rows.slice(i, i + size)
-        const ids: number[] = []
-        const analyses: string[] = []
-        for (const row of batch) {
-          const r = await analyze(row.canonical)
-          if (!r.ok) throw new Error(`Stored alg no longer parses: ${row.canonical}: ${r.error}`)
-          if (r.analysis.canonical !== row.canonical) {
-            // A change to canonical notation would change page identity; that needs a deliberate migration.
-            throw new Error(`Canonical form changed: ${row.canonical} → ${r.analysis.canonical}`)
+      for (;;) {
+        // Read after taking the lock, so a reanalysis that just finished leaves nothing to do.
+        const rows = await conn<Stale[]>`select id, canonical from algs where ${everything} or analyzer_version <> ${ANALYZER_VERSION} order by id`
+        if (rows.length === 0) break
+        everything = false
+        for (let i = 0; i < rows.length; i += size) {
+          const batch = rows.slice(i, i + size)
+          const ids: number[] = []
+          const analyses: string[] = []
+          for (const row of batch) {
+            const r = await analyze(row.canonical)
+            if (!r.ok) throw new Error(`Stored alg no longer parses: ${row.canonical}: ${r.error}`)
+            if (r.analysis.canonical !== row.canonical) {
+              // A change to canonical notation would change page identity; that needs a deliberate migration.
+              throw new Error(`Canonical form changed: ${row.canonical} → ${r.analysis.canonical}`)
+            }
+            ids.push(row.id)
+            analyses.push(JSON.stringify(r.analysis))
           }
-          ids.push(row.id)
-          analyses.push(JSON.stringify(r.analysis))
+          await conn`
+            update algs set analysis = v.analysis::jsonb, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now()
+            from unnest(${ids}::bigint[], ${analyses}::text[]) as v(id, analysis)
+            where algs.id = v.id`
+          count += batch.length
+          await options.afterBatch?.()
         }
-        await conn`
-          update algs set analysis = v.analysis::jsonb, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now()
-          from unnest(${ids}::bigint[], ${analyses}::text[]) as v(id, analysis)
-          where algs.id = v.id`
       }
-      return { count: rows.length, ms: Math.round(performance.now() - started) }
+      return { count, ms: Math.round(performance.now() - started) }
     } finally {
       await conn`select pg_advisory_unlock(hashtextextended(${REANALYSIS_LOCK}, 0))`
     }
@@ -86,7 +102,8 @@ export async function awaitCurrentAnalysis (sql: Queryable, options: { limitMs?:
   const poll = options.pollMs ?? 200
   const deadline = Date.now() + limit
   while (await hasStaleAnalysis(sql)) {
-    if (Date.now() + poll > deadline) throw new AnalysisPending()
-    await new Promise((resolve) => setTimeout(resolve, poll))
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) throw new AnalysisPending()
+    await new Promise((resolve) => setTimeout(resolve, Math.min(poll, remaining)))
   }
 }

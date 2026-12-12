@@ -35,6 +35,8 @@ describe.skipIf(url === undefined)('pages while analysis is out of date', () => 
   let origin = ''
   let log = ''
   let caseId = ''
+  const sune = { canonical: '' }
+  let other = ''
 
   beforeAll(async () => {
     if (url === undefined) return
@@ -57,13 +59,18 @@ describe.skipIf(url === undefined)('pages while analysis is out of date', () => 
     const result = await analyze(SUNE)
     if (!result.ok) throw new Error(result.error)
     caseId = result.analysis.sets.find((s) => s.id === 'OLL')?.caseId ?? ''
+    sune.canonical = result.analysis.canonical
     await createAlg(db.sql, result.analysis, { ipHash: null, prefixHash: null })
+    const second = await analyze("F R U R' U' F'")
+    if (!second.ok) throw new Error(second.error)
+    other = second.analysis.canonical
+    await createAlg(db.sql, second.analysis, { ipHash: null, prefixHash: null })
   }, 180_000)
 
   afterAll(async () => {
     if (url === undefined) return
     server?.kill()
-    await db.drop()
+    await db?.drop()
     await rm(new URL(`../${outDir}`, import.meta.url), { recursive: true, force: true })
   }, 60_000)
 
@@ -73,7 +80,7 @@ describe.skipIf(url === undefined)('pages while analysis is out of date', () => 
   }
   // A group of ZBLL, such as the reviewer's; its page reads every alg in the set while rendering.
   const GROUP = '/set/ZBLL/5j5kt0ed'
-  const readers = ['/set', '/set/OLL', () => `/set/OLL/${caseId}`, GROUP]
+  const readers = ['/set', '/set/OLL', () => `/set/OLL/${caseId}`, GROUP, '/search?q=R']
 
   it('serves the pages that read many algs, a group page too, when analysis is current', async () => {
     for (const path of readers) {
@@ -95,9 +102,12 @@ describe.skipIf(url === undefined)('pages while analysis is out of date', () => 
       }
       const own = await get(algPath(SUNE))
       expect(own.status).toBe(200)
-      // Only that alg was reanalyzed, by its own page.
-      const [row] = await db.sql<Array<{ v: number }>>`select analyzer_version as v from algs`
-      expect(row?.v).toBe(ANALYZER_VERSION)
+      // Only that alg was reanalyzed, by its own page; the other is still stale, so listings still wait.
+      const versions = await db.sql<Array<{ canonical: string, v: number }>>`select canonical, analyzer_version as v from algs`
+      expect(Object.fromEntries(versions.map((r) => [r.canonical, r.v]))).toEqual({
+        [sune.canonical]: ANALYZER_VERSION, [other]: ANALYZER_VERSION - 1
+      })
+      expect((await get('/set/OLL')).status).toBe(503)
     } finally {
       await reanalyzeStale(db.sql)
     }
