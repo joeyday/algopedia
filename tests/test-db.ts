@@ -17,7 +17,8 @@ export interface TestDb {
 /** The whole of a name this module gives a schema, with when it was made. Anything else is someone's, and left alone. */
 const generated = (suite: string): RegExp => new RegExp(`^test_${suite}_(\\d{13})_[0-9a-f]{6}$`)
 
-export async function createTestDb (url: string, suite: string): Promise<TestDb> {
+/** `before` stops short of the first migration whose name sorts at or after it, for tests of a migration itself. */
+export async function createTestDb (url: string, suite: string, before?: string): Promise<TestDb> {
   const stamp = Date.now()
   const schema = `test_${suite}_${stamp}_${randomBytes(3).toString('hex')}`
   const admin = connect(url, { max: 1 })
@@ -38,7 +39,7 @@ export async function createTestDb (url: string, suite: string): Promise<TestDb>
   await admin`create schema ${admin(schema)}`
   const sql = connect(url, { max: 1, searchPath: `${schema},public` })
   const dir = new URL('../db/migrations/', import.meta.url)
-  for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) await sql.unsafe(readFileSync(new URL(f, dir), 'utf8'))
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql') && (before === undefined || n < before)).sort()) await sql.unsafe(readFileSync(new URL(f, dir), 'utf8'))
   const drop = async (): Promise<void> => {
     await sql.end()
     await admin`drop schema if exists ${admin(schema)} cascade`

@@ -33,7 +33,7 @@ const groups = group.groups
 const here = at(found.crumbs, found.crumbs.length - 1)
 const heading = copy.heading(setName, here.name)
 const crumbs = [
-  { label: setName, href: setPath(set.id) },
+  { label: setName, href: setPath(setName) },
   ...found.crumbs.slice(0, -1).map((c) => ({ label: c.name, href: c.path })),
   { label: here.name }
 ]
@@ -42,7 +42,7 @@ const crumbs = [
   <Breadcrumbs items={crumbs} />
   <h1>{heading}</h1>
   <p>{setPage.caseCount(group.cases.length)}</p>
-  <CaseGroups setId={set.id} groups={groups} groupingSetId={at(groupingSets(set), found.caseIds.length)} path={here.path} records={records} urlNames={urlNames} />
+  <CaseGroups setName={setName} groups={groups} groupingSetId={at(groupingSets(set), found.caseIds.length)} path={here.path} records={records} urlNames={urlNames} />
 </Base>
 
 <style>

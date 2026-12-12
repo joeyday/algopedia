@@ -1,0 +1,401 @@
+// Assigning page ids and moving the data that was there before them, against
+// Postgres. Like the search tests, these run only when SEARCH_TEST_DATABASE_URL
+// names a database to build a throwaway schema in, which is dropped afterwards.
+import { readFileSync } from 'node:fs'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { analyze } from '../src/lib/analyzer'
+import { enumerateCases } from '../src/lib/analyzer/cases'
+import { ALG_SETS, SET_ID } from '../src/lib/analyzer/sets'
+import { isPageId } from '../src/lib/page-ids'
+import { createAlg, findAlgByPageId } from '../src/lib/server/algs'
+import { findCasePage, latestCaseRevision, saveCaseRevision } from '../src/lib/server/case-pages'
+import { currentMethods, saveMethodRevision } from '../src/lib/server/methods'
+import { assignPageId, findPageById, nameTakenAsId, pageKinds, registerBuiltInPages, registerPageIds } from '../src/lib/server/page-ids'
+import { findSetPage, latestSetRevision, saveSetRevision } from '../src/lib/server/set-pages'
+import type postgres from 'postgres'
+import after from '../db/migrations/010_page_ids'
+import { createTestDb, type TestDb } from './test-db'
+
+/** The step that follows 010_page_ids.sql in the same transaction, as scripts/migrate.ts runs it. */
+const companion = async (tx: postgres.TransactionSql<{ bigint: number }>): Promise<void> => { await after(tx) }
+
+const url = process.env.SEARCH_TEST_DATABASE_URL
+const NOBODY = { ipHash: null, prefixHash: null }
+
+describe.skipIf(url === undefined)('page ids in the database', () => {
+  let db: TestDb
+  let sql: TestDb['sql']
+
+  beforeAll(async () => {
+    if (url === undefined) return
+    db = await createTestDb(url, 'pageids')
+    sql = db.sql
+  }, 120_000)
+
+  beforeEach(async () => {
+    await sql`truncate revisions, case_pages, set_pages, algs, methods, case_addresses, search_docs, pages restart identity cascade`
+  })
+
+  afterAll(async () => {
+    if (url === undefined) return
+    await db.drop()
+  }, 60_000)
+
+  const count = async (): Promise<number> => (await sql<Array<{ n: number }>>`select count(*)::int as n from pages`)[0]?.n ?? -1
+  const addAlg = async (text: string): Promise<Awaited<ReturnType<typeof createAlg>>> => {
+    const r = await analyze(text)
+    if (!r.ok) throw new Error(r.error)
+    return await createAlg(sql, r.analysis, NOBODY)
+  }
+
+  describe('assigning', () => {
+    it('records a random id of the right shape and kind', async () => {
+      const id = await assignPageId(sql, 'alg')
+      expect(isPageId(id)).toBe(true)
+      expect(await pageKinds(sql, [id])).toEqual(new Map([[id, 'alg']]))
+      expect(await count()).toBe(1)
+    })
+
+    it('picks again when an id is taken, whatever kind of page has it', async () => {
+      const first = await assignPageId(sql, 'set', () => 'aaaaaaaa')
+      expect(first).toBe('aaaaaaaa')
+      const tried: string[] = []
+      const queue = ['aaaaaaaa', 'aaaaaaaa', 'bbbbbbbb']
+      const second = await assignPageId(sql, 'method', () => { const id = queue.shift() ?? 'zzzzzzzz'; tried.push(id); return id })
+      expect(second).toBe('bbbbbbbb')
+      expect(tried).toEqual(['aaaaaaaa', 'aaaaaaaa', 'bbbbbbbb'])
+      expect(await pageKinds(sql, ['aaaaaaaa', 'bbbbbbbb'])).toEqual(new Map([['aaaaaaaa', 'set'], ['bbbbbbbb', 'method']]))
+      expect(await count()).toBe(2)
+    })
+
+    it('gives up, rather than loop for ever, when every id it is offered is taken', async () => {
+      await assignPageId(sql, 'alg', () => 'cccccccc')
+      await expect(assignPageId(sql, 'alg', () => 'cccccccc')).rejects.toThrow(/free page id/)
+      expect(await count()).toBe(1)
+    })
+
+    it('lets two writers at once take different ids', async () => {
+      const ids = await Promise.all(Array.from({ length: 20 }, async () => await assignPageId(sql, 'alg')))
+      expect(new Set(ids).size).toBe(20)
+      expect(await count()).toBe(20)
+    })
+
+    it('never reuses an id: a page that has gone keeps its row', async () => {
+      const id = await assignPageId(sql, 'alg', () => 'dddddddd')
+      await expect(sql`delete from pages where id = ${id}`).resolves.toBeDefined() // the table lets a row go; a page's own foreign key does not
+      const [alg] = await sql<Array<{ id: number }>>`insert into pages (id, kind) values ('eeeeeeee', 'alg') returning 1 as id`
+      expect(alg).toBeDefined()
+      await sql`insert into algs (canonical, page_id, analysis, analyzer_version) values ('R U', 'eeeeeeee', '{}', 1)`
+      await expect(sql`delete from pages where id = 'eeeeeeee'`).rejects.toThrow()
+    })
+
+    it('refuses an id of the wrong shape or kind', async () => {
+      await expect(sql`insert into pages (id, kind) values ('ABCDEFGH', 'alg')`).rejects.toThrow()
+      await expect(sql`insert into pages (id, kind) values ('abc', 'alg')`).rejects.toThrow()
+      await expect(sql`insert into pages (id, kind) values ('abcdefgh', 'puzzle')`).rejects.toThrow()
+    })
+  })
+
+  describe('registering ids that were assigned before', () => {
+    it('records them once, and refuses one that belongs to another kind', async () => {
+      await registerPageIds(sql, 'case', ['11111111', '22222222'])
+      await registerPageIds(sql, 'case', ['11111111', '33333333'])
+      expect(await count()).toBe(3)
+      await expect(registerPageIds(sql, 'set', ['11111111'])).rejects.toThrow(/other kinds/)
+    })
+
+    it('records every built-in set and every case the engine lists, and nothing twice', async () => {
+      await registerBuiltInPages(sql)
+      await registerBuiltInPages(sql)
+      const cases = ALG_SETS.flatMap((s) => enumerateCases(s.id)?.cases.map((c) => c.id) ?? [])
+      expect(await count()).toBe(ALG_SETS.length + cases.length)
+      const kinds = await pageKinds(sql, [SET_ID.PLL, cases[0] ?? ''])
+      expect(kinds.get(SET_ID.PLL)).toBe('set')
+      expect(kinds.get(cases[0] ?? '')).toBe('case')
+    })
+  })
+
+  describe('algs', () => {
+    it('get an id when they are added, which comes back by it, and keep it', async () => {
+      const { alg, created } = await addAlg("R U R' U R U2 R'")
+      expect(created).toBe(true)
+      expect(isPageId(alg.page_id)).toBe(true)
+      expect((await findAlgByPageId(sql, alg.page_id))?.canonical).toBe(alg.canonical)
+      expect(await findAlgByPageId(sql, 'aaaaaaaa')).toBeUndefined()
+      expect(await findPageById(sql, alg.page_id)).toEqual({ kind: 'alg', id: alg.page_id })
+      const again = await addAlg("R U R' U R U2 R'")
+      expect(again.created).toBe(false)
+      expect(again.alg.page_id).toBe(alg.page_id)
+    })
+
+    it('use no id when they were there already, and record the cases they solve', async () => {
+      const { alg } = await addAlg("R U R' U R U2 R'")
+      const before = await count()
+      await addAlg("R U R' U R U2 R'")
+      expect(await count()).toBe(before)
+      const sets = (await sql<Array<{ analysis: { sets: Array<{ id: string, caseId: string }> } }>>`select analysis from algs where id = ${alg.id}`)[0]?.analysis.sets ?? []
+      expect(sets.length).toBeGreaterThan(1)
+      const kinds = await pageKinds(sql, sets.map((s) => s.caseId))
+      for (const s of sets) expect(kinds.get(s.caseId), s.caseId).toBe('case')
+      // Every one of the ids is different, whatever the kind of page.
+      expect(new Set([alg.page_id, ...sets.map((s) => s.caseId)]).size).toBe(sets.length + 1)
+    })
+
+    it('a case of an unlisted set (F2L) is a page once an alg solves it', async () => {
+      const { alg } = await addAlg("R U R'")
+      const f2l = alg.analysis.sets.find((s) => s.id === SET_ID.F2L)
+      expect(f2l).toBeDefined()
+      expect(await findPageById(sql, f2l?.caseId ?? '')).toEqual({ kind: 'case', id: f2l?.caseId, setId: SET_ID.F2L })
+    })
+  })
+
+  describe('sets and cases', () => {
+    it('record their ids on their first edit, and share one id space with the rest', async () => {
+      const case1 = enumerateCases(SET_ID.OLL)?.cases[0]?.id ?? ''
+      expect(await findPageById(sql, SET_ID.OLL)).toEqual({ kind: 'set', id: SET_ID.OLL }) // known from the code before it has a record
+      expect(await findPageById(sql, case1)).toEqual({ kind: 'case', id: case1, setId: SET_ID.OLL })
+      const set = await saveSetRevision(sql, { setId: SET_ID.OLL, baseRevisionId: 0, record: { name: 'Orient', aliases: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(set.ok).toBe(true)
+      const kase = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: 'OLL 1', aliases: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(kase.ok).toBe(true)
+      expect(await pageKinds(sql, [SET_ID.OLL, case1])).toEqual(new Map([[SET_ID.OLL, 'set'], [case1, 'case']]))
+      const page = await findSetPage(sql, SET_ID.OLL)
+      expect((await latestSetRevision(sql, page?.id ?? 0))?.name).toBe('Orient')
+      expect(await findCasePage(sql, SET_ID.OLL, case1)).toBeDefined()
+    })
+
+    it('cannot be given a name that is the id of any page, whatever its kind', async () => {
+      const { alg } = await addAlg("R U R' U R U2 R'")
+      const [case1 = '', case2 = ''] = (enumerateCases(SET_ID.OLL)?.cases ?? []).map((c) => c.id)
+      for (const name of [alg.page_id, alg.page_id.toUpperCase(), SET_ID.PLL, case2, ` ${case2} `]) {
+        const set = await saveSetRevision(sql, { setId: SET_ID.OLL, baseRevisionId: 0, record: { name, aliases: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+        expect(set, name).toMatchObject({ ok: false, reason: 'idTaken' })
+        const withAlias = await saveSetRevision(sql, { setId: SET_ID.OLL, baseRevisionId: 0, record: { name: 'Orient', aliases: [name], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+        expect(withAlias, name).toMatchObject({ ok: false, reason: 'idTaken' })
+        const kase = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name, aliases: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+        expect(kase.ok, name).toBe(false)
+        const revert = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: 'Fine', aliases: [name], body: '' }, summary: '', kind: 'revert', restoresRevisionId: 1, editor: NOBODY })
+        expect(revert.ok, name).toBe(false)
+        const method = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'Roux', aliases: [name], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+        expect(method, name).toMatchObject({ ok: false, reason: 'idTaken' })
+      }
+      // No page may take its own id either, in any capitalization; an ordinary name is fine.
+      for (const own of [SET_ID.OLL, SET_ID.OLL.toUpperCase()]) {
+        const set = await saveSetRevision(sql, { setId: SET_ID.OLL, baseRevisionId: 0, record: { name: own, aliases: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+        expect(set, own).toMatchObject({ ok: false, reason: 'idTaken' })
+      }
+      const ownCase = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: case1.toUpperCase(), aliases: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(ownCase).toMatchObject({ ok: false })
+      expect(await nameTakenAsId(sql, [case1])).toEqual({ name: case1, id: case1 })
+      expect(await nameTakenAsId(sql, ['T-perm', 'Antisune'])).toBeUndefined()
+      expect(await nameTakenAsId(sql, ['T-perm', case2.toUpperCase()])).toEqual({ name: case2.toUpperCase(), id: case2 })
+    })
+  })
+
+  describe('ids and names that are alike', () => {
+    it('never assigns an id that a set, case or method is named, whichever came first', async () => {
+      const case1 = enumerateCases(SET_ID.OLL)?.cases[0]?.id ?? ''
+      const method = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'abcd1234', aliases: ['Zzzz0000'], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+      expect(method.ok).toBe(true)
+      const kase = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: 'Antisune', aliases: ['CASE9999'], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(kase).toMatchObject({ ok: true })
+      const set = await saveSetRevision(sql, { setId: SET_ID.OLL, baseRevisionId: 0, record: { name: 'Orient', aliases: ['SETNAME1'], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(set).toMatchObject({ ok: true })
+      const queue = ['abcd1234', 'zzzz0000', 'antisune', 'case9999', 'setname1', 'fresh123']
+      const tried: string[] = []
+      const id = await assignPageId(sql, 'alg', () => { const next = queue.shift() ?? 'zzzzzzzz'; tried.push(next); return next })
+      expect(id).toBe('fresh123')
+      expect(tried).toEqual(['abcd1234', 'zzzz0000', 'antisune', 'case9999', 'setname1', 'fresh123'])
+      // Only a current name counts: one that was dropped is free.
+      const [m] = await currentMethods(sql)
+      await saveMethodRevision(sql, { methodId: m?.id ?? 0, baseRevisionId: m?.revisionId ?? 0, record: { name: 'Roux', aliases: [], setIds: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(await assignPageId(sql, 'alg', () => 'abcd1234')).toBe('abcd1234')
+    })
+
+    it('skips the ids that the names of a page not yet written would be, and the names the code gives sets', async () => {
+      const queue = ['antisune', 'abcd1234', 'fresh456']
+      const tried: string[] = []
+      const id = await assignPageId(sql, 'method', () => { const next = queue.shift() ?? 'zzzzzzzz'; tried.push(next); return next }, ['antisune', 'abcd1234'])
+      expect(tried).toEqual(['antisune', 'abcd1234', 'fresh456'])
+      expect(id).toBe('fresh456')
+      // A set built with a name of eight letters and digits: no page may get it as an id.
+      const set = ALG_SETS[0] as { name: string }
+      const was = set.name
+      set.name = 'Builtin1'
+      try {
+        const next = ['builtin1', 'fresh789']
+        expect(await assignPageId(sql, 'alg', () => next.shift() ?? 'zzzzzzzz')).toBe('fresh789')
+      } finally {
+        set.name = was
+      }
+    })
+  })
+
+  describe('reanalysis', () => {
+    it('records the case ids it finds, as adding the alg does', async () => {
+      const { alg } = await addAlg("R U R'")
+      const f2l = alg.analysis.sets.find((s) => s.id === SET_ID.F2L)?.caseId ?? ''
+      expect(f2l).not.toBe('')
+      // As if the analysis had come from an older analyzer, before this case was known to the site.
+      await sql`delete from pages where id = ${f2l}`
+      await sql`update algs set analyzer_version = 1 where id = ${alg.id}`
+      expect(await findPageById(sql, f2l)).toBeUndefined()
+      const again = await findAlgByPageId(sql, alg.page_id) // reanalyzes the stale row
+      expect(again?.analyzer_version).toBeGreaterThan(1)
+      expect(await findPageById(sql, f2l)).toEqual({ kind: 'case', id: f2l, setId: SET_ID.F2L })
+      expect(await nameTakenAsId(sql, [f2l])).toEqual({ name: f2l, id: f2l })
+    })
+  })
+
+  describe('methods', () => {
+    it('get an id on creation, and keep it through renames and edits', async () => {
+      const made = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'CFOP', aliases: [], setIds: [SET_ID.F2L], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+      if (!made.ok) throw new Error(JSON.stringify(made))
+      const [m] = await currentMethods(sql)
+      expect(isPageId(m?.pageId ?? '')).toBe(true)
+      expect(await findPageById(sql, m?.pageId ?? '')).toEqual({ kind: 'method', id: m?.pageId })
+      const renamed = await saveMethodRevision(sql, { methodId: made.methodId, baseRevisionId: made.id, record: { name: 'Fridrich', aliases: ['CFOP'], setIds: [SET_ID.F2L], body: 'x' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(renamed.ok).toBe(true)
+      expect((await currentMethods(sql))[0]?.pageId).toBe(m?.pageId)
+      const second = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'Roux', aliases: [], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+      expect(second.ok).toBe(true)
+      const ids = (await currentMethods(sql)).map((x) => x.pageId)
+      expect(new Set(ids).size).toBe(2)
+    })
+  })
+})
+
+describe.skipIf(url === undefined)('the migration that gives pages their ids', () => {
+  let db: TestDb
+  let sql: TestDb['sql']
+  const dir = new URL('../db/migrations/', import.meta.url)
+  const read = (name: string): string => readFileSync(new URL(name, dir), 'utf8')
+
+  beforeAll(async () => {
+    if (url === undefined) return
+    db = await createTestDb(url, 'pageidsmig', '010')
+    sql = db.sql
+  }, 120_000)
+
+  afterAll(async () => {
+    if (url === undefined) return
+    await db.drop()
+  }, 60_000)
+
+  /** A case id as the site had them before: from the engine, for a set it lists. */
+  const oll = enumerateCases(SET_ID.OLL)?.cases ?? []
+  const pll = enumerateCases(SET_ID.PLL)?.cases ?? []
+  const analysisOf = (sets: Array<[string, string]>): object => ({
+    analyzerVersion: 8,
+    canonical: 'x',
+    moves: 'x',
+    closingRotation: '',
+    stm: 7,
+    netEffect: {},
+    caseState: {},
+    sets: sets.map(([id, caseId]) => ({ id, name: id, diagram: '<svg/>', caseId }))
+  })
+
+  it('moves what was stored by set name to the set ids, and gives every alg and method an id, keeping the case ids', async () => {
+    const [c1, c2] = [oll[0]?.id ?? '', oll[1]?.id ?? '']
+    const [p1] = [pll[0]?.id ?? '']
+    const f2lCase = 'f2lcase1' // an unlisted set's case, known only from an alg that solves it
+    // The site as it was: sets by name, algs with analyses that name them, a method that lists them.
+    await sql`insert into algs (canonical, analysis, analyzer_version) values ('R U R′', ${sql.json(analysisOf([['F2L', f2lCase], ['OLL', c1]]))}, 8), ('R U2 R′', ${sql.json(analysisOf([['PLL', p1]]))}, 8), ('R2', ${sql.json(analysisOf([]))}, 7), ('F R F′', ${sql.json(analysisOf([['LSE', 'zzzzzzzz']]))}, 8)`
+    await sql`insert into revisions (alg_id, body, summary, kind) select id, '', 'Added this alg', 'create' from algs`
+    await sql`insert into set_pages (set_id) values ('PLL'), ('OLL')`
+    await sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) select id, null, '{}', 'about', '', 'edit' from set_pages`
+    await sql`insert into case_pages (set_id, case_id) values ('OLL', ${c1}), ('OLL', ${c2}), ('F2L', ${f2lCase})`
+    await sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) select id, 'Sune ' || id, '{}', 'about', '', 'edit' from case_pages`
+    await sql`insert into case_addresses (set_id, key, case_id, spelling, is_current, is_canonical) values ('OLL', 'sune', ${c1}, 'Sune', true, true)`
+    await sql`insert into methods default values`
+    await sql`insert into methods default values`
+    await sql`insert into revisions (method_id, name, aliases, set_ids, body, summary, kind) select id, 'M' || id, '{}', array['F2L', 'OLL', 'PLL', 'LSE'], '', '', 'create' from methods`
+    const oldTerms = (await sql<Array<{ terms: string[] }>>`select terms from search_docs where kind = 'case' limit 1`)[0]?.terms ?? []
+    expect(oldTerms).toContain('oll') // the old documents held the set's old id as a term
+
+    await sql.begin(async (tx) => {
+      await tx.unsafe(read('010_page_ids.sql'))
+      await companion(tx)
+      await tx.unsafe(read('011_page_ids_required.sql'))
+    })
+
+    // Stored references to sets, history included, use the new ids.
+    expect((await sql<Array<{ set_id: string }>>`select set_id from set_pages order by set_id`).map((r) => r.set_id)).toEqual([SET_ID.OLL, SET_ID.PLL].sort())
+    expect((await sql<Array<{ set_id: string, case_id: string }>>`select set_id, case_id from case_pages order by case_id`).map((r) => [r.set_id, r.case_id]))
+      .toEqual([[SET_ID.OLL, c1], [SET_ID.OLL, c2], [SET_ID.F2L, f2lCase]].sort((a, b) => (a[1] ?? '') < (b[1] ?? '') ? -1 : 1)) // the case ids are as they were
+    expect((await sql<Array<{ set_id: string }>>`select set_id from case_addresses`).map((r) => r.set_id)).toEqual([SET_ID.OLL])
+    expect((await sql<Array<{ set_ids: string[] }>>`select set_ids from revisions where method_id is not null`).map((r) => r.set_ids))
+      .toEqual([[SET_ID.F2L, SET_ID.OLL, SET_ID.PLL, 'LSE'], [SET_ID.F2L, SET_ID.OLL, SET_ID.PLL, 'LSE']]) // in order; a set the engine doesn't have is left as it was
+    // Alg analyses name the sets by id, in the order they were, and the version is as it was.
+    const rows = await sql<Array<{ canonical: string, analyzer_version: number, ids: string[], case_ids: string[] }>>`
+      select canonical, analyzer_version,
+             array(select s->>'id' from jsonb_array_elements(analysis->'sets') s) as ids,
+             array(select s->>'caseId' from jsonb_array_elements(analysis->'sets') s) as case_ids
+      from algs order by id`
+    expect(rows.map((r) => r.ids)).toEqual([[SET_ID.F2L, SET_ID.OLL], [SET_ID.PLL], [], ['LSE']])
+    expect(rows.map((r) => r.case_ids)).toEqual([[f2lCase, c1], [p1], [], ['zzzzzzzz']])
+    expect(rows.map((r) => r.analyzer_version)).toEqual([8, 8, 7, 8])
+    // Every alg and method has an id of its own, and the pages table has every id there is, of every kind.
+    const algIds = (await sql<Array<{ page_id: string }>>`select page_id from algs`).map((r) => r.page_id)
+    const methodIds = (await sql<Array<{ page_id: string }>>`select page_id from methods`).map((r) => r.page_id)
+    expect([...algIds, ...methodIds].every(isPageId)).toBe(true)
+    expect(new Set([...algIds, ...methodIds]).size).toBe(6)
+    const kinds = await pageKinds(sql, [...algIds, ...methodIds, SET_ID.OLL, c1, f2lCase])
+    expect([...kinds.values()].sort()).toEqual(['alg', 'alg', 'alg', 'alg', 'case', 'case', 'method', 'method', 'set'])
+    expect((await sql<Array<{ n: number }>>`select count(*)::int as n from pages where kind = 'set'`)[0]?.n).toBe(ALG_SETS.length)
+    // The cases the engine lists are pages whether or not they have a record.
+    const listed = ALG_SETS.reduce((n, s) => n + (enumerateCases(s.id)?.cases.length ?? 0), 0)
+    expect((await sql<Array<{ n: number }>>`select count(*)::int as n from pages where kind = 'case'`)[0]?.n).toBe(listed + 1 + 1) // and the F2L case, and the LSE one an alg names
+    // The foreign keys and the not-null columns are in force.
+    await expect(sql`insert into set_pages (set_id) values ('NOPE')`).rejects.toThrow()
+    await expect(sql`insert into methods default values`).rejects.toThrow()
+    // A case's search document no longer holds its set's old id.
+    const newTerms = (await sql<Array<{ terms: string[] }>>`select terms from search_docs where kind = 'case' order by page_id limit 1`)[0]?.terms ?? []
+    expect(newTerms).not.toContain('oll')
+  })
+
+  it('stops, changing nothing, while a name or alias in the data is the id of a page', async () => {
+    const other = await createTestDb(url ?? '', 'pageidsmig', '010')
+    try {
+      const [c1 = '', c2 = ''] = oll.map((c) => c.id)
+      await other.sql`insert into case_pages (set_id, case_id) values ('OLL', ${c1})`
+      await other.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) select id, 'Sune', array[${c2.toUpperCase()}], '', '', 'edit' from case_pages`
+      await expect(other.sql.begin(async (tx) => {
+        await tx.unsafe(read('010_page_ids.sql'))
+        await companion(tx)
+      })).rejects.toThrow(new RegExp(c2.toUpperCase()))
+      // It was one transaction, so nothing of it stays.
+      expect((await other.sql<Array<{ n: number }>>`select count(*)::int as n from information_schema.tables where table_schema = ${other.schema} and table_name = 'pages'`)[0]?.n).toBe(0)
+      expect((await other.sql<Array<{ set_id: string }>>`select set_id from case_pages`)[0]?.set_id).toBe('OLL')
+    } finally {
+      await other.drop()
+    }
+  })
+
+  it('migrates over a name that a page has since dropped, and still refuses to restore it', async () => {
+    const other = await createTestDb(url ?? '', 'pageidsmig', '010')
+    try {
+      const [c1 = '', c2 = ''] = oll.map((c) => c.id)
+      await other.sql`insert into case_pages (set_id, case_id) values ('OLL', ${c1})`
+      // Named, as an id, and then renamed: the old revision is history now.
+      await other.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) select id, ${c2}, '{}', '', '', 'edit' from case_pages`
+      await other.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) select id, 'Sune', '{}', '', '', 'edit' from case_pages`
+      const [old] = await other.sql<Array<{ id: number }>>`select min(id) as id from revisions`
+      await other.sql.begin(async (tx) => {
+        await tx.unsafe(read('010_page_ids.sql'))
+        await companion(tx)
+        await tx.unsafe(read('011_page_ids_required.sql'))
+      })
+      expect((await other.sql<Array<{ n: number }>>`select count(*)::int as n from pages where kind = 'case'`)[0]?.n).toBeGreaterThan(900)
+      const page = await findCasePage(other.sql, SET_ID.OLL, c1)
+      const latest = await latestCaseRevision(other.sql, page?.id ?? 0)
+      const restored = await saveCaseRevision(other.sql, {
+        setId: SET_ID.OLL, caseId: c1, baseRevisionId: latest?.id ?? 0, record: { name: c2, aliases: [], body: '' }, summary: '', kind: 'revert', restoresRevisionId: old?.id ?? 0, editor: NOBODY
+      })
+      expect(restored.ok).toBe(false)
+    } finally {
+      await other.drop()
+    }
+  })
+})

@@ -10,7 +10,8 @@ import type { CaseGroup } from '../lib/server/case-groups'
 import { setPage as copy } from '../copy'
 
 interface Props {
-  setId: AlgSetId
+  /** The name the set is shown by. */
+  setName: string
   groups: Array<CaseGroup<CaseCard>>
   /** The set whose cases these groups are. */
   groupingSetId: AlgSetId
@@ -20,7 +21,7 @@ interface Props {
   urlNames: ReadonlyMap<string, string>
 }
 
-const { setId, groups, groupingSetId, path, records, urlNames } = Astro.props
+const { setName, groups, groupingSetId, path, records, urlNames } = Astro.props
 const groupingSet = findSet(groupingSetId)!
 const linked = groups.filter((g) => g.groups.length > 0)
 const sections = groups.filter((g) => g.groups.length === 0)
@@ -42,7 +43,7 @@ const sections = groups.filter((g) => g.groups.length === 0)
 {sections.map((g) => (
   <section>
     <h2 class="group-heading">{g.name}{' '}<span class="hint">({g.cases.length})</span></h2>
-    <CaseList setId={setId} cases={g.cases} records={records} urlNames={urlNames} />
+    <CaseList setName={setName} cases={g.cases} records={records} urlNames={urlNames} />
   </section>
 ))}
 

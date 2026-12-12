@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { analyze } from '../src/lib/analyzer'
+import { SET_ID } from '../src/lib/analyzer/sets'
 import { compareNames, sortByName } from '../src/lib/case-names'
 import { caseCards, findSet } from '../src/lib/server/cases'
 import type { SetMember } from '../src/lib/server/sets'
@@ -42,13 +43,13 @@ describe('the order of a set\'s cases', () => {
   })
 
   it('applies to F2L, whose cases are listed from the algs that solve them', async () => {
-    const f2l = findSet('F2L')
+    const f2l = findSet(SET_ID.F2L)
     if (f2l === undefined) throw new Error('No F2L set.')
     const members: SetMember[] = []
     for (const alg of ["R U R'", "R U' R'", "F' U F", "F' U' F"]) {
       const r = await analyze(alg)
       if (!r.ok) throw new Error(r.error)
-      const membership = r.analysis.sets.find((s) => s.id === 'F2L')
+      const membership = r.analysis.sets.find((s) => s.id === SET_ID.F2L)
       if (membership === undefined) throw new Error(`${alg} isn't in F2L.`)
       members.push({ canonical: r.analysis.canonical, stm: r.analysis.stm, caseState: r.analysis.caseState, membership })
     }

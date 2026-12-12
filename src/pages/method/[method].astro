@@ -16,36 +16,43 @@ import SaveFields from '../../components/SaveFields.astro'
 import { setPath } from '../../lib/alg-url'
 import { ALG_SETS } from '../../lib/analyzer/sets'
 import { findSet } from '../../lib/server/cases'
-import { setLabel } from '../../lib/set-names'
+import { setDescription, setLabel } from '../../lib/set-names'
+import { isPageId } from '../../lib/page-ids'
+import { decodeSegment } from '../../lib/case-urls'
 import { methodNameFromSlug, methodPath, methodRoute, type MethodRecord } from '../../lib/method-names'
 import { sql } from '../../lib/server/db'
 import { purgeOldIpHashes } from '../../lib/server/algs'
 import { setNames } from '../../lib/server/set-pages'
 import {
-  findMethod, getMethodRevision, methodHistory, previousMethodRevision, saveMethodRevision, type MethodRevisionRow
+  findMethod, findMethodByPageId, getMethodRevision, methodHistory, previousMethodRevision, saveMethodRevision, type MethodRevisionRow
 } from '../../lib/server/methods'
 import { methodFormError, methodRefusal, readMethodForm } from '../../lib/server/method-form'
 import { renderMarkdown } from '../../lib/markdown'
-import { editingDisabled, editorHashes, isProtectedMethod, writeRefusal } from '../../lib/server/policy'
+import { editingDisabled, editorHashes, isProtected, writeRefusal } from '../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../lib/ui/format'
-import { algPage, changeKinds, methodPage as copy, setDescriptions, site, writeErrors } from '../../copy'
+import { algPage, changeKinds, methodPage as copy, site, writeErrors } from '../../copy'
 
 // The raw path segment, so a percent-encoded name decodes exactly once. Not
 // Astro.url, whose pathname comes partly decoded (%25 turns into %).
 const slug = new URL(Astro.request.url).pathname.replace(/^\/method\//, '').replace(/\/$/, '')
-const requested = methodNameFromSlug(slug)
-const found = requested !== undefined && requested !== '' ? await findMethod(sql, requested) : undefined
+// The method's page id (/method/<id>) loads it in place, with a canonical link to its name's URL; a name can't be an id.
+const decodedSlug = decodeSegment(slug)
+const byId = decodedSlug !== undefined && isPageId(decodedSlug) ? await findMethodByPageId(sql, decodedSlug) : undefined
+const requested = byId !== undefined ? byId.name : methodNameFromSlug(slug)
+const found = byId !== undefined
+  ? { kind: 'current' as const, method: byId }
+  : requested !== undefined && requested !== '' ? await findMethod(sql, requested) : undefined
 
 if (found === undefined) {
   Astro.response.status = 404
-} else if (Astro.request.method === 'GET') {
+} else if (Astro.request.method === 'GET' && byId === undefined) {
   const route = methodRoute(found, slug)
   // Another spelling of the name, such as /method/cfop (compared decoded, since clients encode differently), gets a 301. A former name or alias gets a 302, since another method may take it later.
   if (route.action === 'redirect') return Astro.redirect(`${methodPath(found.method.name)}${Astro.url.search}`, route.status)
 }
 
 const method = found?.method
-const protectedPage = method !== undefined && isProtectedMethod(method.name)
+const protectedPage = method !== undefined && isProtected(method.pageId)
 const canEdit = !protectedPage && !editingDisabled()
 
 let error: string | undefined
@@ -118,6 +125,8 @@ const editView = method !== undefined && canEdit && (action === 'edit' || draft 
 const shown: MethodRecord | undefined = action === 'oldid' && rev !== undefined ? rev : method
 const names = await setNames(sql)
 const tab = (query = ''): string => methodPath(method?.name ?? '', query)
+// What forms post to: the id URL, which keeps meaning this method however it is renamed.
+const postUrl = (query: string): string => `/method/${method?.pageId ?? ''}?${query}`
 // What the page shows when read, which an edit page shows as its preview, with a failed save's draft.
 const content: MethodRecord | undefined = editView ? draft?.record ?? method : method
 const used = content?.setIds.filter((id) => findSet(id) !== undefined) ?? []
@@ -137,7 +146,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
     </>
   ) : (
     <>
-      <PageHeading name={shown.name} aliases={shown.aliases} aliasesLabel={copy.aliasesLabel} />
+      <PageHeading name={shown.name} idLine={{ label: copy.idLine, id: method.pageId }} aliases={shown.aliases} aliasesLabel={copy.aliasesLabel} />
       <nav class="tabs" aria-label="Page">
         <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.method}</a>
         {canEdit && <a href={tab('action=edit')} aria-current={editView ? 'page' : undefined}>{copy.tabs.edit}</a>}
@@ -157,7 +166,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
                 {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                 {r.summary !== '' && <> · <span class="summary">{r.summary}</span></>}
                 {i > 0 && canEdit && (
-                  <form method="post" action={tab('action=history')} class="inline">
+                  <form method="post" action={postUrl('action=history')} class="inline">
                     <input type="hidden" name="intent" value="restore" />
                     <input type="hidden" name="revision_id" value={r.id} />
                     <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
@@ -175,7 +184,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
               {algPage.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
               {action === 'diff' ? <a href={tab(`oldid=${rev.id}`)}>{algPage.viewThisVersion}</a> : <a href={tab(`diff=${rev.id}`)}>{algPage.whatChanged}</a>}
             </p>
-            {action === 'diff' ? <MethodDiff before={prev} after={rev} /> : (
+            {action === 'diff' ? <MethodDiff before={prev} after={rev} setNames={names} /> : (
               <>
                 <h2>{copy.setsHeading}</h2>
                 <p>{rev.setIds.length === 0 ? <span class="hint">{copy.noSets}</span> : rev.setIds.map((id, i) => <>{i > 0 && ' → '}{setLabel(id, names.get(id))}</>)}</p>
@@ -187,7 +196,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
         )
       ) : (
         <>
-          {editView && <MethodForm intent="save" record={content!} baseRevisionId={draft?.base ?? method.revisionId} action={tab('action=edit')} setNames={names} />}
+          {editView && <MethodForm intent="save" record={content!} baseRevisionId={draft?.base ?? method.revisionId} action={postUrl('action=edit')} setNames={names} />}
           <Preview active={editView} kind="method">
             {editView && <PageHeading level="h2" live name={content!.name} aliases={content!.aliases} aliasesLabel={copy.aliasesLabel}>{copy.unnamed}</PageHeading>}
             <h2>{copy.setsHeading}</h2>
@@ -196,8 +205,8 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
               <ol class="method-sets" data-preview="sets" hidden={used.length === 0}>
                 {listed.map((id) => (
                   <li data-set={id} hidden={!used.includes(id)}>
-                    <a href={setPath(id)}>{setLabel(id, names.get(id))}</a>
-                    {setDescriptions[id] !== undefined && <span class="hint"> {setDescriptions[id]}</span>}
+                    <a href={setPath(setLabel(id, names.get(id)))}>{setLabel(id, names.get(id))}</a>
+                    {setDescription(id) !== undefined && <span class="hint"> {setDescription(id)}</span>}
                   </li>
                 ))}
               </ol>
@@ -209,7 +218,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
           </Preview>
           {editView && (
             <SaveFields summary={draft?.summary ?? ''} cancelUrl={tab()}>
-              {draft !== undefined && conflict && (<><h2>{algPage.currentVersionHeading}</h2><MethodDiff before={method} after={draft.record} /></>)}
+              {draft !== undefined && conflict && (<><h2>{algPage.currentVersionHeading}</h2><MethodDiff before={method} after={draft.record} setNames={names} /></>)}
             </SaveFields>
           )}
         </>

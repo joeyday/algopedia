@@ -35,14 +35,13 @@ import {
   type CaseRevisionRow, type SaveCaseResult
 } from '../../../lib/server/case-pages'
 import { findCase, setCaseAddresses, type FoundCase } from '../../../lib/server/case-addresses'
-import { setForSegment, setNames } from '../../../lib/server/set-pages'
+import { setForSegment, setLabels } from '../../../lib/server/set-pages'
 import { caseGroupCrumbs, findGroup } from '../../../lib/server/group-pages'
-import { setLabel } from '../../../lib/set-names'
 import { at } from '../../../lib/at'
 import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, type CaseRecord } from '../../../lib/case-names'
 import { caseNameProblem, decodeSegment, parseCaseAliases, type CaseNameProblem } from '../../../lib/case-urls'
 import { disallowedLinks, renderMarkdown } from '../../../lib/markdown'
-import { editingDisabled, editorHashes, isProtectedCase, LIMITS, writeRefusal } from '../../../lib/server/policy'
+import { editingDisabled, editorHashes, isProtected, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
 import { algPage, casePage as copy, changeKinds, site, writeErrors } from '../../../copy'
 
@@ -50,9 +49,11 @@ import { algPage, casePage as copy, changeKinds, site, writeErrors } from '../..
 const [setSegment = '', ...segments] = new URL(Astro.request.url).pathname.replace(/^\/set\//, '').replace(/\/$/, '').split('/')
 const foundSet = await setForSegment(sql, setSegment)
 if (!foundSet) return new Response(null, { status: 404 })
-if (foundSet.upper && Astro.request.method !== 'POST') return Astro.redirect(`/set/${foundSet.set.id}/${segments.join('/')}${Astro.url.search}`, 301)
 const set = foundSet.set
-const setName = setLabel(set.id, (await setNames(sql)).get(set.id))
+const labels = await setLabels(sql)
+const setName = labels.get(set.id) ?? set.name
+// Another spelling of the name the set is shown by goes to the name's own, as a method's does.
+if (foundSet.how === 'respelled' && Astro.request.method !== 'POST') return Astro.redirect(`${setPath(setName)}/${segments.join('/')}${Astro.url.search}`, 301)
 const group = await findGroup(sql, set, segments)
 if (group?.redirect !== undefined && Astro.request.method !== 'POST') return Astro.redirect(`${group.crumbs.at(-1)!.path}${Astro.url.search}`, group.redirect)
 const lookUp = async (id: string) => {
@@ -69,16 +70,16 @@ if (!group && !found.card) {
 const { id: caseId, algs, card } = found
 if (!group && !card) Astro.response.status = 404
 
-const protectedPage = isProtectedCase(set.id, caseId)
+const protectedPage = isProtected(caseId)
 const canEdit = !!card && !protectedPage && !editingDisabled()
 const addresses = card ? await setCaseAddresses(sql, set) : new Map<string, string>()
 /** A case's canonical URL, by the addresses the set's cases have now. */
-const canonicalPath = (id: string, query = ''): string => casePath(set.id, id, query, addresses.get(id))
+const canonicalPath = (id: string, query = ''): string => casePath(setName, id, query, addresses.get(id))
 /** The escaped name of a case of any set and its canonical URL, for an error message that links to it. */
 const caseLink = async (setId: string, id: string): Promise<[label: string, url: string]> => {
   const other = findSet(setId) ?? set
-  const otherSetName = setId === set.id ? setName : setLabel(setId, (await setNames(sql)).get(setId))
-  return [escapeHtml((await caseRecords(sql, setId)).get(id)?.name ?? copy.title(otherSetName, id)), casePath(setId, id, '', (await setCaseAddresses(sql, other)).get(id))]
+  const otherSetName = labels.get(setId) ?? setId
+  return [escapeHtml((await caseRecords(sql, setId)).get(id)?.name ?? copy.title(otherSetName, id)), casePath(otherSetName, id, '', (await setCaseAddresses(sql, other)).get(id))]
 }
 
 let error: string | undefined
@@ -105,6 +106,8 @@ async function refusalMessage (r: Exclude<SaveCaseResult, { ok: true }>, restori
     else errorHtml = writeErrors.addressTaken(escapeHtml(address), ...await caseLink(setId, newId), ...await caseLink(setId, otherId))
   } else if (r.reason === 'badName') {
     error = nameProblemMessage(r.problem)
+  } else if (r.reason === 'idTaken') {
+    error = writeErrors.nameIsId(r.name, r.id)
   } else if (r.reason === 'conflict') {
     error = restoring ? writeErrors.historyConflict : writeErrors.editConflict
   } else {
@@ -140,7 +143,7 @@ if (card && Astro.request.method === 'POST') {
     else if (bad.length) error = writeErrors.disallowedLinks(bad.join(', '))
     else {
       const r = await saveCaseRevision(sql, { setId: set.id, caseId, baseRevisionId: base, record, summary, kind: 'edit', editor })
-      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(set.id, caseId, '', (await setCaseAddresses(sql, set)).get(caseId)), 303) }
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(setName, caseId, '', (await setCaseAddresses(sql, set)).get(caseId)), 303) }
       conflict = r.reason === 'conflict'
       await refusalMessage(r, false)
     }
@@ -165,7 +168,7 @@ if (card && Astro.request.method === 'POST') {
         summary: algPage.restoredSummary(target.id),
         editor
       })
-      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(set.id, caseId, 'action=history', (await setCaseAddresses(sql, set)).get(caseId)), 303) }
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(setName, caseId, 'action=history', (await setCaseAddresses(sql, set)).get(caseId)), 303) }
       await refusalMessage(r, true)
     }
   }
@@ -200,7 +203,7 @@ const postUrl = casePath(set.id, caseId) // the id URL, which doesn't change whe
 const content: CaseRecord = editView ? draft?.record ?? current : current
 const idLine = { label: copy.idLine(setName), id: caseId }
 const crumbs = [
-  { label: setName, href: setPath(set.id) },
+  { label: setName, href: setPath(setName) },
   ...card
     ? [...(await caseGroupCrumbs(sql, set, caseId)).map((c) => ({ label: c.name, href: c.path })), { label: current.name ?? copy.title(setName, caseId) }]
     : []

@@ -17,13 +17,23 @@ export function slugToInput (slug: string): string {
   return slug.replaceAll('_', ' ')
 }
 
-export const setPath = (setId: string, query = ''): string => `/set/${setId}${query !== '' ? `?${query}` : ''}`
+/**
+ * A set page's URL: its name with spaces as underscores, like /set/PLL, which is
+ * its canonical URL (pass the name it's shown by, `setLabel`). /set/<id> and
+ * /page/<id> reach it too, in place, and `idPath` builds those.
+ */
+export const setPath = (setName: string, query = ''): string => `/set/${nameSlug(setName)}${query !== '' ? `?${query}` : ''}`
+/** The URL that loads any page by its id, in place: /page/<id>. */
+export const idPath = (pageId: string, query = ''): string => `/page/${pageId}${query !== '' ? `?${query}` : ''}`
+
 /**
  * A case page's URL. `address` is its canonical address below the set's page
  * (see `setCaseAddresses`): `/set/PLL/T-perm` for a named case, spelled like a
  * method's (spaces as underscores), or `/set/ZBLL/S/23` through the groups of a
  * set with group pages. Without one it's `/set/PLL/<case id>`, which always
- * reaches the case. Pass the case's canonical address; every link to a case should.
+ * reaches the case, and is its canonical URL while it has no name. Pass the
+ * name its set is shown by (`setLabel`) and the case's canonical address; every
+ * link to a case should.
  */
-export const casePath = (setId: string, caseId: string, query = '', address?: string | null): string =>
-  `/set/${setId}/${address != null && address !== '' ? address.split('/').map(nameSlug).join('/') : caseId}${query !== '' ? `?${query}` : ''}`
+export const casePath = (setName: string, caseId: string, query = '', address?: string | null): string =>
+  `/set/${nameSlug(setName)}/${address != null && address !== '' ? address.split('/').map(nameSlug).join('/') : caseId}${query !== '' ? `?${query}` : ''}`

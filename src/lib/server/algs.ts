@@ -3,11 +3,12 @@
 import type postgres from 'postgres'
 import { ANALYZER_VERSION, analyze, type Analysis } from '../analyzer'
 import { revisionSize } from './case-pages'
+import { assignPageId, registerPageIds } from './page-ids'
 import { onlyRow } from './pg'
 
 type Sql = postgres.Sql | postgres.TransactionSql
 
-export interface AlgRow { id: number, canonical: string, created_at: Date, analysis: Analysis, analyzer_version: number }
+export interface AlgRow { id: number, page_id: string, canonical: string, created_at: Date, analysis: Analysis, analyzer_version: number }
 export interface RevisionRow {
   id: number
   alg_id: number
@@ -40,19 +41,28 @@ export async function algExists (sql: Sql, canonical: string): Promise<boolean> 
 }
 
 export async function findAlg (sql: Sql, canonical: string): Promise<AlgRow | undefined> {
-  const [row] = await sql<AlgRow[]>`select id, canonical, created_at, analysis, analyzer_version from algs where canonical = ${canonical}`
+  const [row] = await sql<AlgRow[]>`select id, page_id, canonical, created_at, analysis, analyzer_version from algs where canonical = ${canonical}`
+  if ((row != null) && row.analyzer_version < ANALYZER_VERSION) return await reanalyze(sql, row)
+  return row
+}
+
+/** The alg with this page id (see ./page-ids), reanalyzed if its cached analysis is old. */
+export async function findAlgByPageId (sql: Sql, pageId: string): Promise<AlgRow | undefined> {
+  const [row] = await sql<AlgRow[]>`select id, page_id, canonical, created_at, analysis, analyzer_version from algs where page_id = ${pageId}`
   if ((row != null) && row.analyzer_version < ANALYZER_VERSION) return await reanalyze(sql, row)
   return row
 }
 
 /** Recompute a cached analysis with the current analyzer. Deterministic, so always safe. */
-export async function reanalyze (sql: Sql, row: AlgRow): Promise<AlgRow> {
+export async function reanalyze<R extends Pick<AlgRow, 'id' | 'canonical'>> (sql: Sql, row: R): Promise<R & Pick<AlgRow, 'analysis' | 'analyzer_version'>> {
   const r = await analyze(row.canonical)
   if (!r.ok) throw new Error(`Stored alg no longer parses: ${row.canonical}: ${r.error}`)
   if (r.analysis.canonical !== row.canonical) {
     // A change to canonical notation would change page identity; that needs a deliberate migration.
     throw new Error(`Canonical form changed: ${row.canonical} → ${r.analysis.canonical}`)
   }
+  // A case that only reanalysis finds (an unlisted set's) is a page from now on, as one found by createAlg is.
+  await registerPageIds(sql, 'case', r.analysis.sets.map((x) => x.caseId))
   await sql`update algs set analysis = ${sql.json(r.analysis)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id}`
   return { ...row, analysis: r.analysis, analyzer_version: ANALYZER_VERSION }
 }
@@ -60,12 +70,17 @@ export async function reanalyze (sql: Sql, row: AlgRow): Promise<AlgRow> {
 /** Add an alg (the server's analysis is the official one). Returns the existing alg if it's already here. */
 export async function createAlg (sql: postgres.Sql, analysis: Analysis, editor: EditorHashes): Promise<{ alg: AlgRow, created: boolean }> {
   return await sql.begin(async (tx) => {
+    // The ids of the cases it solves are recorded (an unlisted set's cases only exist as algs solve them), and
+    // the alg takes an id; if it turns out to be there already, the id it took was never any page's, and is freed.
+    await registerPageIds(tx, 'case', analysis.sets.map((s) => s.caseId))
+    const pageId = await assignPageId(tx, 'alg')
     const [inserted] = await tx<AlgRow[]>`
-      insert into algs (canonical, analysis, analyzer_version)
-      values (${analysis.canonical}, ${tx.json(analysis)}, ${analysis.analyzerVersion})
+      insert into algs (canonical, page_id, analysis, analyzer_version)
+      values (${analysis.canonical}, ${pageId}, ${tx.json(analysis)}, ${analysis.analyzerVersion})
       on conflict (canonical) do nothing
-      returning id, canonical, created_at, analysis, analyzer_version`
+      returning id, page_id, canonical, created_at, analysis, analyzer_version`
     if (inserted == null) {
+      await tx`delete from pages where id = ${pageId}`
       const existing = await findAlg(tx, analysis.canonical)
       if (existing === undefined) throw new Error(`Inserting ${analysis.canonical} conflicted, but it can't be found.`)
       return { alg: existing, created: false }

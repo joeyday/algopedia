@@ -5,7 +5,7 @@ import type postgres from 'postgres'
 import { analyze } from '../analyzer'
 import { aufVariants, caseIdOf, caseKeyFromVariants, enumerateCases, maskedView } from '../analyzer/cases'
 import { NO_MASK, stickerKeys, type StickerColor } from '../analyzer/diagram'
-import { ALG_SETS, type AlgSetDefinition, type AlgSetId, type Mask } from '../analyzer/sets'
+import { ALG_SETS, SET_ID, type AlgSetDefinition, type AlgSetName, type Mask } from '../analyzer/sets'
 import type { CubeState, Face } from '../analyzer/types'
 import { at } from '../at'
 import { sortByName } from '../case-names'
@@ -17,13 +17,14 @@ export interface LabCase {
   id: string
   /** The case's name on the site, else the sample's own label, else its id. */
   name: string
-  set: AlgSetId | null
+  /** The set's name, which is what the lab's own settings and diagrams know it by. */
+  set: AlgSetName | null
   view: 'full' | 'last-layer'
   /** One character per sticker position (see LabData.positions): a face, or M for masked. */
   colors: string
 }
 export interface LabSet {
-  id: AlgSetId | 'Mixed'
+  id: AlgSetName | 'Mixed'
   name: string
   /** Every case, sorted by name as on the set page. */
   cases: LabCase[]
@@ -43,9 +44,9 @@ const IDENTITY: CubeState = {
 const POSITIONS = stickerKeys(IDENTITY, NO_MASK).map((k): [Face, number, number] => [k.face, k.row, k.col])
 const colorsOf = (state: CubeState, mask: Mask): string => stickerKeys(state, mask).map((k) => k.color).join('')
 
-const setDef = (id: AlgSetId): AlgSetDefinition => {
-  const s = ALG_SETS.find((x) => x.id === id)
-  if (s === undefined) throw new Error(`No set ${id}`)
+const setDef = (name: AlgSetName): AlgSetDefinition => {
+  const s = ALG_SETS.find((x) => x.id === SET_ID[name])
+  if (s === undefined) throw new Error(`No set ${name}`)
   return s
 }
 
@@ -55,11 +56,11 @@ async function stateOf (alg: string): Promise<CubeState> {
   return r.analysis.caseState
 }
 /** The case of a set that an alg solves. */
-async function caseOfAlg (setId: AlgSetId, alg: string): Promise<string> {
+async function caseOfAlg (set: AlgSetName, alg: string): Promise<string> {
   const r = await analyze(alg)
   if (!r.ok) throw new Error(`${alg}: ${r.error}`)
-  const id = r.analysis.sets.find((s) => s.id === setId)?.caseId
-  if (id === undefined) throw new Error(`${alg} doesn't solve a ${setId} case.`)
+  const id = r.analysis.sets.find((s) => s.id === SET_ID[set])?.caseId
+  if (id === undefined) throw new Error(`${alg} doesn't solve a ${set} case.`)
   return id
 }
 
@@ -125,7 +126,7 @@ const PLL_SAMPLE: Array<[string, string]> = [
 const OLL_SAMPLE = [7, 8, 9, 10, 13, 14, 1, 21, 45]
 
 // The mockups' 11 columns.
-export const MIXED: Array<{ name: string, alg: string, set: AlgSetId | null }> = [
+export const MIXED: Array<{ name: string, alg: string, set: AlgSetName | null }> = [
   { name: 'T', alg: 'R U R′ U′ R′ F R2 U′ R′ U′ R U R′ F′', set: 'PLL' },
   { name: 'Jb', alg: 'R U R′ F′ R U R′ U′ R′ F R2 U′ R′', set: 'PLL' },
   { name: 'Y', alg: 'F R U′ R′ U′ R U R′ F′ R U R′ U′ R′ F R F′', set: 'PLL' },
@@ -175,11 +176,11 @@ async function curated (set: AlgSetDefinition, raws: Raw[], labels: Map<string, 
   const ids = raws.map((r) => r.id)
   if (raws.length <= 9) return indexes(cases, ids)
   switch (set.id) {
-    case 'PLL': {
+    case SET_ID.PLL: {
       const found = await Promise.all(PLL_SAMPLE.map(async ([label, alg]) => { const id = await caseOfAlg('PLL', alg); labels.set(id, label); return id }))
       return indexes(cases, found)
     }
-    case 'OLL':
+    case SET_ID.OLL:
       return indexes(cases, await Promise.all(OLL_SAMPLE.map(async (n) => {
         const entry = CASE_NAMES.find((e) => e.set === 'OLL' && e.name === `OLL ${n}`)
         if (entry === undefined) throw new Error(`No alg for OLL ${n}`)
@@ -187,8 +188,8 @@ async function curated (set: AlgSetDefinition, raws: Raw[], labels: Map<string, 
         labels.set(id, entry.name)
         return id
       })))
-    case 'COLL':
-    case 'CMLL': {
+    case SET_ID.COLL:
+    case SET_ID.CMLL: {
       // Three Pi and three U cases (same corner orientation, different permutation), two H, one Sune.
       const shape = new Map(await Promise.all(Object.entries(SHAPES).map(async ([name, alg]) => [keyUnder(await stateOf(alg), CORNER_ORIENTATION), name] as const)))
       const of = (name: string, n: number): Raw[] => {
@@ -198,7 +199,7 @@ async function curated (set: AlgSetDefinition, raws: Raw[], labels: Map<string, 
       }
       return indexes(cases, [...of('Pi', 3), ...of('U', 3), ...of('H', 2), ...of('Sune', 1)].map((r) => r.id))
     }
-    case 'ZBLL': {
+    case SET_ID.ZBLL: {
       // Six cases with one COLL case's corners, then one each from three other shapes.
       const shape = new Map(await Promise.all(Object.entries(SHAPES).map(async ([name, alg]) => [keyUnder(await stateOf(alg), CORNER_ORIENTATION), name] as const)))
       const byCorners = new Map<string, Raw[]>()
@@ -208,7 +209,7 @@ async function curated (set: AlgSetDefinition, raws: Raw[], labels: Map<string, 
       const others = ['Pi', 'H', 'U'].map((name) => raws.find((r) => shape.get(keyUnder(r.rep, CORNER_ORIENTATION)) === name)?.id)
       return indexes(cases, [...group.slice(0, 6).map((r) => r.id), ...others])
     }
-    case 'ZBLS': {
+    case SET_ID.ZBLS: {
       // Six cases of one F2L case that differ only in the last layer's edge orientation, then three other F2L cases.
       const f2l = setDef('F2L').mask
       const groups = new Map<string, Raw[]>()
@@ -218,7 +219,7 @@ async function curated (set: AlgSetDefinition, raws: Raw[], labels: Map<string, 
       align(big.slice(0, 6), f2l, reps)
       return indexes(cases, [...big.slice(0, 6).map((r) => r.id), ...list.filter((g) => g !== big).slice(0, 3).map((g) => at(g, 0).id)])
     }
-    case 'F2L': {
+    case SET_ID.F2L: {
       // Three mirror pairs, then three cases with no mirror among those chosen.
       const variants = new Map(raws.map((r) => [r.id, new Set(aufVariants(r.rep).map((v) => colorsOf(v, set.mask)))]))
       const used = new Set<string>()
@@ -257,7 +258,7 @@ export function setCases (set: AlgSetDefinition, algStates: CubeState[] = []): R
 
 /** The lab's view of a case. */
 export const labCase = (set: AlgSetDefinition, raw: RawCase, name = raw.id): LabCase =>
-  ({ id: raw.id, name, set: set.id, view: set.view, colors: colorsOf(raw.rep, set.mask) })
+  ({ id: raw.id, name, set: set.name as AlgSetName, view: set.view, colors: colorsOf(raw.rep, set.mask) })
 
 /** Everything the lab draws. */
 export async function labData (sql: postgres.Sql): Promise<LabData> {
@@ -267,7 +268,7 @@ export async function labData (sql: postgres.Sql): Promise<LabData> {
     const raws = setCases(set, enumerateCases(set.id) === null ? (await algsInSet(sql, set.id)).map((m) => m.caseState) : [])
     const { ids: sampleIds, labels, reps } = await curatedSample(set, raws)
     const cases = sortByName(raws.map((r) => labCase(set, { id: r.id, rep: reps.get(r.id) ?? r.rep }, names.get(`${set.id}/${r.id}`) ?? labels.get(r.id) ?? r.id)), (c) => (c.name !== c.id ? c.name : null))
-    sets.push({ id: set.id, name: set.name, cases, sample: indexes(cases, sampleIds) })
+    sets.push({ id: set.name as AlgSetName, name: set.name, cases, sample: indexes(cases, sampleIds) })
   }
   const mixed: LabCase[] = []
   for (const m of MIXED) {

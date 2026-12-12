@@ -3,7 +3,7 @@ import { analyze, type Analysis } from '../src/lib/analyzer'
 import { loadKPuzzle, stateOfTransformation } from '../src/lib/analyzer/cube'
 import { FACE_COLORS, NO_MASK, renderDiagram, stickers } from '../src/lib/analyzer/diagram'
 import { FACELETS } from '../src/lib/analyzer/facelets'
-import { ALG_SETS } from '../src/lib/analyzer/sets'
+import { ALG_SETS, SET_ID } from '../src/lib/analyzer/sets'
 import { aufVariants, caseIdOf, compose, enumerateCases, invert } from '../src/lib/analyzer/cases'
 import { fraction } from '../src/lib/ui/format'
 import { faceletTable } from '../scripts/gen-facelets.mjs'
@@ -20,7 +20,7 @@ function defined<T> (x: T | null | undefined): T {
   if (x == null) throw new Error('Expected a value.')
   return x
 }
-const setsOf = async (input: string): Promise<string[]> => (await ok(input)).sets.map((s) => s.id)
+const setsOf = async (input: string): Promise<string[]> => (await ok(input)).sets.map((s) => s.name)
 
 describe('notation', () => {
   it.each([
@@ -119,7 +119,7 @@ describe('alg sets', () => {
   })
 
   it('lists sets in display order', () => {
-    expect(ALG_SETS.map((s) => s.id)).toEqual(['F2L', 'ZBLS', 'OLL', 'EOLL', 'OCLL', 'PLL', 'CPLL', 'EPLL', 'ZBLL', 'COLL', 'CMLL'])
+    expect(ALG_SETS.map((s) => s.name)).toEqual(['F2L', 'ZBLS', 'OLL', 'EOLL', 'OCLL', 'PLL', 'CPLL', 'EPLL', 'ZBLL', 'COLL', 'CMLL'])
   })
 })
 
@@ -162,7 +162,7 @@ describe('diagrams', () => {
 
   it('COLL shows corner colors and edge orientation, hiding edge permutation', async () => {
     const a = await ok("R U R' U R U2 R'")
-    const coll = defined(ALG_SETS.find((s) => s.id === 'COLL'))
+    const coll = defined(ALG_SETS.find((s) => s.id === SET_ID.COLL))
     const all = stickers(a.caseState, coll.mask)
     for (const f of ['F', 'R', 'B', 'L']) {
       const row = at(face(all, f), 0)
@@ -173,12 +173,12 @@ describe('diagrams', () => {
     const u = face(all, 'U')
     expect([at(u, 0)[1], at(u, 1)[0], at(u, 1)[1], at(u, 1)[2], at(u, 2)[1]])
       .toEqual(Array(5).fill('#ffd500'))
-    expect(defined(a.sets.find((s) => s.id === 'COLL')).diagram).toContain('COLL case state')
+    expect(defined(a.sets.find((s) => s.id === SET_ID.COLL)).diagram).toContain('COLL case state')
   })
 
   it('CMLL shows corner colors with edges and the U center greyed out', async () => {
     const a = await ok("M2 R U R' U R U2 R' M2")
-    const cmll = defined(ALG_SETS.find((s) => s.id === 'CMLL'))
+    const cmll = defined(ALG_SETS.find((s) => s.id === SET_ID.CMLL))
     const all = stickers(a.caseState, cmll.mask)
     for (const f of ['F', 'R', 'B', 'L']) {
       const row = at(face(all, f), 0)
@@ -189,7 +189,7 @@ describe('diagrams', () => {
     const u = face(all, 'U')
     expect([at(u, 0)[1], at(u, 1)[0], at(u, 1)[1], at(u, 1)[2], at(u, 2)[1]])
       .toEqual(Array(5).fill('#9a9a9a'))
-    expect(defined(a.sets.find((s) => s.id === 'CMLL')).diagram).toContain('CMLL case state')
+    expect(defined(a.sets.find((s) => s.id === SET_ID.CMLL)).diagram).toContain('CMLL case state')
   })
 
   it('two angles of the same case draw different diagrams', async () => {
@@ -210,16 +210,16 @@ describe('cases', () => {
   })
 
   it.each([
-    ['OLL', 57, '1/216'],
-    ['EOLL', 3, '1/8'],
-    ['OCLL', 7, '1/27'],
-    ['PLL', 21, '1/72'],
-    ['CPLL', 2, '1/6'],
-    ['EPLL', 4, '1/12'],
-    ['ZBLL', 493, '1/1944'], // 472 ZBLL cases plus the 21 PLLs
-    ['COLL', 42, '1/162'],
-    ['CMLL', 42, '1/162'],
-    ['ZBLS', 302, '1/1193'] // 41 F2L cases, each with its edge orientations
+    [SET_ID.OLL, 57, '1/216'],
+    [SET_ID.EOLL, 3, '1/8'],
+    [SET_ID.OCLL, 7, '1/27'],
+    [SET_ID.PLL, 21, '1/72'],
+    [SET_ID.CPLL, 2, '1/6'],
+    [SET_ID.EPLL, 4, '1/12'],
+    [SET_ID.ZBLL, 493, '1/1944'], // 472 ZBLL cases plus the 21 PLLs
+    [SET_ID.COLL, 42, '1/162'],
+    [SET_ID.CMLL, 42, '1/162'],
+    [SET_ID.ZBLS, 302, '1/1193'] // 41 F2L cases, each with its edge orientations
   ] as const)('%s has %i cases and skips %s of the time', (id, count, skip) => {
     const r = defined(enumerateCases(id))
     expect(r.cases.length).toBe(count)
@@ -227,54 +227,54 @@ describe('cases', () => {
   })
 
   it("finds the H-perm 1 time in 72 and doesn't enumerate F2L", async () => {
-    const h = defined((await ok('M2 U M2 U2 M2 U M2')).sets.find((s) => s.id === 'PLL'))
-    const r = defined(enumerateCases('PLL'))
+    const h = defined((await ok('M2 U M2 U2 M2 U M2')).sets.find((s) => s.id === SET_ID.PLL))
+    const r = defined(enumerateCases(SET_ID.PLL))
     const c = defined(r.cases.find((x) => x.id === h.caseId))
     expect(fraction(c.states, r.total)).toBe('1/72')
-    expect(enumerateCases('F2L')).toBeNull()
+    expect(enumerateCases(SET_ID.F2L)).toBeNull()
   })
 
   const caseOf = async (alg: string, set: string): Promise<string | undefined> => (await ok(alg)).sets.find((s) => s.id === set)?.caseId
 
   it('ignores pre- and post-AUF', async () => {
-    const t = await caseOf("R U R' U' R' F R2 U' R' U' R U R' F'", 'PLL')
+    const t = await caseOf("R U R' U' R' F R2 U' R' U' R U R' F'", SET_ID.PLL)
     expect(t).toBeTruthy()
-    expect(await caseOf("U R U R' U' R' F R2 U' R' U' R U R' F' U2", 'PLL')).toBe(t)
-    expect(await caseOf("U' R U R' U' R' F R2 U' R' U' R U R' F'", 'PLL')).toBe(t)
+    expect(await caseOf("U R U R' U' R' F R2 U' R' U' R U R' F' U2", SET_ID.PLL)).toBe(t)
+    expect(await caseOf("U' R U R' U' R' F R2 U' R' U' R U R' F'", SET_ID.PLL)).toBe(t)
   })
 
   it('tells mirrors and different angles apart only where the set does', async () => {
     const sune = "R U R' U R U2 R'"; const antiSune = "L' U' L U' L' U2 L"; const ySune = "y R U R' U R U2 R' [y']"
-    expect(await caseOf(sune, 'OLL')).not.toBe(await caseOf(antiSune, 'OLL'))
-    expect(await caseOf(sune, 'OLL')).toBe(await caseOf(ySune, 'OLL')) // a y is an AUF for OLL
-    expect(await caseOf("R U R'", 'F2L')).not.toBe(await caseOf("y R U R' [y']", 'F2L')) // different slot
-    expect(await caseOf("R U R'", 'ZBLS')).toBe(await caseOf("U R U R'", 'ZBLS')) // a pre-AUF moves the pair
+    expect(await caseOf(sune, SET_ID.OLL)).not.toBe(await caseOf(antiSune, SET_ID.OLL))
+    expect(await caseOf(sune, SET_ID.OLL)).toBe(await caseOf(ySune, SET_ID.OLL)) // a y is an AUF for OLL
+    expect(await caseOf("R U R'", SET_ID.F2L)).not.toBe(await caseOf("y R U R' [y']", SET_ID.F2L)) // different slot
+    expect(await caseOf("R U R'", SET_ID.ZBLS)).toBe(await caseOf("U R U R'", SET_ID.ZBLS)) // a pre-AUF moves the pair
   })
 
   it('tells ZBLS cases apart by edge orientation alone', async () => {
     // Same F2L case, different U edges to orient; and a U-perm afterward changes nothing ZBLS sees.
-    expect(await caseOf("R U R'", 'F2L')).toBe(await caseOf("R U R' F R U R' U' F'", 'F2L'))
-    expect(await caseOf("R U R'", 'ZBLS')).not.toBe(await caseOf("R U R' F R U R' U' F'", 'ZBLS'))
-    expect(await caseOf("R U R'", 'ZBLS')).toBe(await caseOf("R U R' R2 U R U R' U' R' U' R' U R'", 'ZBLS'))
+    expect(await caseOf("R U R'", SET_ID.F2L)).toBe(await caseOf("R U R' F R U R' U' F'", SET_ID.F2L))
+    expect(await caseOf("R U R'", SET_ID.ZBLS)).not.toBe(await caseOf("R U R' F R U R' U' F'", SET_ID.ZBLS))
+    expect(await caseOf("R U R'", SET_ID.ZBLS)).toBe(await caseOf("R U R' R2 U R U R' U' R' U' R' U R'", SET_ID.ZBLS))
   })
 
   it('gives Sune the same COLL and OLL case whatever the edges do', async () => {
     // Sune and Sune + U-perm differ only in edge permutation, which COLL ignores.
-    const a = await caseOf("R U R' U R U2 R'", 'COLL')
-    const b = await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", 'COLL')
+    const a = await caseOf("R U R' U R U2 R'", SET_ID.COLL)
+    const b = await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", SET_ID.COLL)
     expect(a).toBe(b)
-    expect(await caseOf("R U R' U R U2 R'", 'ZBLL')).not.toBe(await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", 'ZBLL'))
+    expect(await caseOf("R U R' U R U2 R'", SET_ID.ZBLL)).not.toBe(await caseOf("R U R' U R U2 R' R2 U R U R' U' R' U' R' U R'", SET_ID.ZBLL))
   })
 
   it('gives an alg with a post-AUF the same case as without', async () => {
     const z = "M' U' M2 U' M2 U' M' U2 M2"
-    expect(await caseOf(z, 'EPLL')).toBeTruthy()
-    expect(await caseOf(z, 'EPLL')).toBe(await caseOf(`${z} U'`, 'EPLL'))
+    expect(await caseOf(z, SET_ID.EPLL)).toBeTruthy()
+    expect(await caseOf(z, SET_ID.EPLL)).toBe(await caseOf(`${z} U'`, SET_ID.EPLL))
   })
 
   it('gives stable 8-character ids', () => {
-    expect(caseIdOf('PLL', 'x')).toMatch(/^[0-9a-z]{8}$/)
-    expect(caseIdOf('PLL', 'x')).toBe(caseIdOf('PLL', 'x'))
-    expect(caseIdOf('PLL', 'x')).not.toBe(caseIdOf('ZBLL', 'x'))
+    expect(caseIdOf(SET_ID.PLL, 'x')).toMatch(/^[0-9a-z]{8}$/)
+    expect(caseIdOf(SET_ID.PLL, 'x')).toBe(caseIdOf(SET_ID.PLL, 'x'))
+    expect(caseIdOf(SET_ID.PLL, 'x')).not.toBe(caseIdOf(SET_ID.ZBLL, 'x'))
   })
 })

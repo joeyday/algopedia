@@ -6,7 +6,7 @@
 import type postgres from 'postgres'
 import { ALG_SETS } from '../analyzer/sets'
 import type { CubeState } from '../analyzer'
-import { setDescriptions } from '../../copy'
+import { setDescription } from '../set-names'
 import { parseQuery, type ParsedQuery } from '../search-query'
 import { existingCases } from './cases'
 
@@ -44,8 +44,8 @@ async function setDocs (sql: Sql): Promise<Array<{ id: string, name: string | nu
   const records = new Map(rows.map((r) => [r.set_id, r]))
   return ALG_SETS.map((s) => {
     const r = records.get(s.id)
-    const names = [...new Set([s.id, s.name, ...(r?.name != null ? [r.name] : []), ...(r?.aliases ?? [])])]
-    return { id: s.id, name: r?.name ?? null, aliases: r?.aliases ?? [], names, text: [...names, r?.body ?? '', setDescriptions[s.id] ?? ''].join('\n') }
+    const names = [...new Set([s.name, ...(r?.name != null ? [r.name] : []), ...(r?.aliases ?? [])])]
+    return { id: s.id, name: r?.name ?? null, aliases: r?.aliases ?? [], names, text: [...names, r?.body ?? '', setDescription(s.id) ?? ''].join('\n') }
   })
 }
 
@@ -128,13 +128,17 @@ async function findSets (sql: Sql, words: string): Promise<Hits<SetHit>> {
 }
 
 async function findCases (sql: Sql, words: string): Promise<Hits<CaseHit>> {
+  // A case's set's names count as words of the case, as its set's id once did: they come from the set, not the
+  // case's document, so a set's rename needs no reindexing.
+  const sets = await setDocs(sql)
   const rows = await sql<Array<{ set_id: string, case_id: string, name: string | null, aliases: string[] }>>`
     with q as (select search_terms(${words}::text) as t)
     select c.set_id, c.case_id, r.name, r.aliases
     from search_docs d cross join q
       join case_pages c on c.id = d.page_id
+      join unnest(${sets.map((s) => s.id)}::text[], ${sets.map((s) => s.names.join('\n'))}::text[]) as s (id, names) on s.id = c.set_id
       join lateral (select name, aliases from revisions where case_page_id = c.id order by id desc limit 1) r on true
-    where d.kind = 'case' and cardinality(q.t) > 0 and d.terms @> q.t
+    where d.kind = 'case' and cardinality(q.t) > 0 and (d.terms || search_terms(s.names)) @> q.t
     order by d.name_terms @> q.t desc, r.name is null, c.set_id, length(c.case_id), c.case_id
     limit ${CASE_CANDIDATES}`
   const live = await existingCases(sql, rows.map((r) => ({ setId: r.set_id, caseId: r.case_id })))

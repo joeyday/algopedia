@@ -6,14 +6,15 @@ import Diff from '../../components/Diff.astro'
 import Preview from '../../components/Preview.astro'
 import Body from '../../components/Body.astro'
 import SaveFields from '../../components/SaveFields.astro'
-import { analyze, type Analysis } from '../../lib/analyzer'
+import { analyze, type Analysis, type AnalyzeResult } from '../../lib/analyzer'
+import { isPageId } from '../../lib/page-ids'
 import { algPath, algSlug, slugToInput } from '../../lib/alg-url'
 import { analysisHtml } from '../../lib/ui/analysis-html'
 import { formatTime, sizeDelta } from '../../lib/ui/format'
 import { algPage as copy, changeKinds, site, writeErrors } from '../../copy'
 import { sql } from '../../lib/server/db'
 import {
-  createAlg, findAlg, getRevision, history, latestRevision, previousRevision, purgeOldIpHashes, saveRevision,
+  createAlg, findAlg, findAlgByPageId, getRevision, history, latestRevision, previousRevision, purgeOldIpHashes, saveRevision,
   type AlgRow, type RevisionRow
 } from '../../lib/server/algs'
 import { caseNaming } from '../../lib/server/case-pages'
@@ -21,18 +22,21 @@ import { setNames } from '../../lib/server/set-pages'
 import { disallowedLinks, renderMarkdown } from '../../lib/markdown'
 import { editingDisabled, editorHashes, isProtected, LIMITS, writeRefusal } from '../../lib/server/policy'
 
+// An alg's page id (/alg/<id>) or its sequence. An id loads the page in place, with a canonical link to its
+// sequence's URL, and wins over a sequence, which can't be an id's eight characters in a row.
 const slug = Astro.params.alg ?? ''
-const parsed = await analyze(slugToInput(slug))
+const byId: AlgRow | undefined = isPageId(slug) ? await findAlgByPageId(sql, slug) : undefined
+const parsed: AnalyzeResult = byId !== undefined ? { ok: true, analysis: byId.analysis } : await analyze(slugToInput(slug))
 if (!parsed.ok) {
   Astro.response.status = 404
 }
 const analysis: Analysis | undefined = parsed.ok ? parsed.analysis : undefined
 const canonical = analysis?.canonical ?? ''
-if (analysis && algSlug(canonical) !== slug) {
+if (byId === undefined && analysis && algSlug(canonical) !== slug) {
   return Astro.redirect(algPath(canonical, Astro.url.searchParams.toString()), 301)
 }
 
-const alg: AlgRow | undefined = analysis ? await findAlg(sql, canonical) : undefined
+const alg: AlgRow | undefined = byId ?? (analysis ? await findAlg(sql, canonical) : undefined)
 let error: string | undefined
 let draft: { body: string, summary: string, base: number } | undefined
 let conflict = false // someone else saved while this person was editing
@@ -56,7 +60,7 @@ if (analysis && Astro.request.method === 'POST') {
     return Astro.redirect(algPath(row.canonical), 303)
   } else if (!alg) {
     error = writeErrors.unsubmitted
-  } else if (isProtected(canonical)) {
+  } else if (isProtected(alg.page_id)) {
     error = writeErrors.protected
   } else if (intent === 'save') {
     const bad = disallowedLinks(body)
@@ -95,7 +99,7 @@ const q = Astro.url.searchParams
 const action = q.get('action') ?? (q.has('diff') ? 'diff' : q.has('oldid') ? 'oldid' : 'view')
 const latest = alg ? await latestRevision(sql, alg.id) : undefined
 const shownAnalysis = alg?.analysis ?? analysis
-const protectedPage = isProtected(canonical)
+const protectedPage = alg !== undefined && isProtected(alg.page_id)
 const canEdit = !!alg && !protectedPage && !editingDisabled()
 
 let rev: RevisionRow | undefined
@@ -114,7 +118,7 @@ const rows = alg && action === 'history' ? await history(sql, alg.id) : []
 const editView = action === 'edit' || draft !== undefined
 const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.titleEditing(canonical) : action === 'history' ? copy.titleHistory(canonical) : canonical)
 ---
-<Base title={title} description={shownAnalysis ? copy.metaDescription(canonical, shownAnalysis.sets.map((s) => s.name).join(', ')) : undefined}>
+<Base title={title} canonical={alg ? algPath(canonical) : undefined} description={shownAnalysis ? copy.metaDescription(canonical, shownAnalysis.sets.map((s) => s.name).join(', ')) : undefined}>
   {!analysis ? (
     <h1>{copy.notAnAlgHeading}</h1>
     <p class="error">{!parsed.ok && parsed.error}</p>
@@ -122,6 +126,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
   ) : (
     <>
       <h1 class="alg-title"><code>{analysis.moves}{analysis.closingRotation && <span class="closing"> [{analysis.closingRotation}]</span>}</code></h1>
+      {alg && <p class="id-line">{copy.idLine} <code>{alg.page_id}</code></p>}
       {alg && (
         <nav class="tabs" aria-label="Page">
           <a href={algPath(canonical)} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.alg}</a>
@@ -152,7 +157,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
                 {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                 {r.summary && <> · <span class="summary">{r.summary}</span></>}
                 {i > 0 && canEdit && (
-                  <form method="post" class="inline">
+                  <form method="post" action={`/alg/${alg.page_id}?action=history`} class="inline">
                     <input type="hidden" name="intent" value="restore" />
                     <input type="hidden" name="revision_id" value={r.id} />
                     <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
@@ -176,7 +181,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
       ) : (
         <>
           {editView && (
-            <form method="post" id="editor" class="editor">
+            <form method="post" action={`/alg/${alg.page_id}?action=edit`} id="editor" class="editor">
               <input type="hidden" name="intent" value="save" />
               <input type="hidden" name="base_revision_id" value={draft?.base ?? latest!.id} />
               <label for="body">{copy.bodyLabel} <span class="hint">{copy.bodyHint}</span></label>
@@ -206,6 +211,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
 <style>
   .alg-title { font-size: clamp(22px, 5vw, 30px); overflow-wrap: anywhere; margin: 24px 0 12px; }
   .alg-title code { font-weight: 600; }
+  .id-line { margin: -4px 0 12px; color: var(--muted); }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
   .tabs a { padding: 6px 12px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
   .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }

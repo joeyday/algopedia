@@ -3,10 +3,11 @@
 // that solves the case; the script finds the case by analyzing the alg, so a
 // name can't land on the wrong case.
 
-import type { AlgSetId } from '../../src/lib/analyzer'
+import type { AlgSetName } from '../../src/lib/analyzer/sets'
 
 export interface CaseNameEntry {
-  set: AlgSetId
+  /** The set's name, which the script turns into its id. */
+  set: AlgSetName
   name: string
   aliases: string[]
   alg: string

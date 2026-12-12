@@ -3,23 +3,23 @@
 // heading.
 import { casePath } from '../lib/alg-url'
 import type { CaseRecord } from '../lib/case-names'
-import type { AlgSetId } from '../lib/analyzer/sets'
 import type { CaseCard } from '../lib/server/cases'
 import { setPage as copy } from '../copy'
 
 interface Props {
-  setId: AlgSetId
+  /** The name the set is shown by, which its cases' URLs are under. */
+  setName: string
   cases: CaseCard[]
   records: ReadonlyMap<string, CaseRecord>
   /** What the set's named cases go by in their URLs, by case id. */
   urlNames: ReadonlyMap<string, string>
 }
 
-const { setId, cases, records, urlNames } = Astro.props
+const { setName, cases, records, urlNames } = Astro.props
 ---
 <ul class="sets cases">
   {cases.map((c) => {
-    const path = casePath(setId, c.id, '', urlNames.get(c.id))
+    const path = casePath(setName, c.id, '', urlNames.get(c.id))
     return (
       <li class="set">
         <h3><a href={path}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></h3>
