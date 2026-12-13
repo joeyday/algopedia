@@ -1,11 +1,14 @@
 // Solve methods: a community name and aliases, the alg sets the method uses in
 // order, and community text (see "Methods" in docs/design-spec.md). A method
 // page lives at its name, Wikipedia style, and its aliases load the same page in
-// place, so a name is required and every name and alias is unique across methods.
+// place, so a name is required and every name and alias is unique among the methods
+// of its puzzle (see "Puzzles" in docs/design-spec.md).
 import { NAME_LIMITS, cleanName, nameKey, parseAliases } from './case-names'
 
 /** A method's community record: what one revision of a method page holds. */
 export interface MethodRecord {
+  /** The puzzle the method is on (the id of its `puzzles` row), which is part of its revision. */
+  puzzleId: number
   /** The name the page lives at and is shown by. */
   name: string
   /** Other names for it, such as Fridrich for CFOP. Each leads to its page. */
@@ -31,9 +34,9 @@ export function methodsUsingSet<M extends Pick<MethodRecord, 'name' | 'setIds'>>
 /** A name as a URL path segment: spaces as underscores, then percent-encoded. */
 export const nameSlug = (name: string): string => encodeURIComponent(name.replaceAll(' ', '_'))
 
-/** A method page's URL: its name with spaces as underscores, like /method/CFOP or /method/Petrus_method. */
-export function methodPath (name: string, query = ''): string {
-  return `/method/${nameSlug(name)}${query !== '' ? `?${query}` : ''}`
+/** A method page's URL: below its puzzle's, with its name's spaces as underscores, like /puzzle/3x3x3/method/CFOP or /puzzle/3x3x3/method/Petrus_method. `puzzlePrefix` is the puzzle's path (`puzzlePath`). */
+export function methodPath (puzzlePrefix: string, name: string, query = ''): string {
+  return `${puzzlePrefix}/method/${nameSlug(name)}${query !== '' ? `?${query}` : ''}`
 }
 
 /** The name a method path's last segment spells, or undefined if it isn't valid percent-encoding. */
@@ -47,7 +50,7 @@ export function methodNameFromSlug (slug: string): string | undefined {
 
 /**
  * Whether a path segment is exactly how a method's page spells its name, so
- * other spellings (/method/cfop, /method/Petrus%20method) can redirect there.
+ * other spellings (/puzzle/3x3x3/method/cfop, …/method/Petrus%20method) can redirect there.
  * Compared decoded, since clients percent-encode differently.
  */
 export function isCanonicalSlug (slug: string, name: string): boolean {
@@ -121,4 +124,4 @@ export function methodNameClash<Id> (
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
 
 export const sameMethodRecord = (a: MethodRecord, b: MethodRecord): boolean =>
-  a.name === b.name && a.body === b.body && sameList(a.aliases, b.aliases) && sameList(a.setIds, b.setIds)
+  a.puzzleId === b.puzzleId && a.name === b.name && a.body === b.body && sameList(a.aliases, b.aliases) && sameList(a.setIds, b.setIds)

@@ -1,12 +1,12 @@
-// Page ids (see "Page ids" in docs/design-spec.md): every alg, set, case and
-// method has one, assigned when the page is created and never changed or
+// Page ids (see "Page ids" in docs/design-spec.md): every alg, set, case, method
+// and puzzle has one, assigned when the page is created and never changed or
 // reused, and no two pages share one, whatever their kind. An id is eight
 // random characters, each a lowercase letter or a digit: 36^8 is about 2.8
 // trillion of them. This is the pure part; assigning one is in
 // ./server/page-ids.
 import { methodKey } from './method-names'
 
-export type PageKind = 'alg' | 'set' | 'case' | 'method'
+export type PageKind = 'alg' | 'set' | 'case' | 'method' | 'puzzle'
 
 export const PAGE_ID_LENGTH = 8
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'

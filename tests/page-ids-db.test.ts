@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ANALYZER_VERSION, analyze } from '../src/lib/analyzer'
 import { enumerateCases } from '../src/lib/analyzer/cases'
-import { ALG_SETS, SET_ID } from '../src/lib/analyzer/sets'
+import { ALG_SETS, SET_ID, SET_PUZZLE_ID } from '../src/lib/analyzer/sets'
 import { isPageId } from '../src/lib/page-ids'
 import { createAlg, findAlgByPageId, reanalyze } from '../src/lib/server/algs'
 import { caseIdFor, caseIdsOf, createCase, ensureBuiltInPages, findCaseId, listedCases, resolveCase, setCaseIds } from '../src/lib/server/case-ids'
@@ -16,7 +16,7 @@ import { findSetPage, latestSetRevision, saveSetRevision } from '../src/lib/serv
 import type postgres from 'postgres'
 import after from '../db/migrations/010_page_ids'
 import { legacyCaseId, seedListedCases, testCases, useTestCaseIds } from './case-registry'
-import { createTestDb, type TestDb } from './test-db'
+import { createTestDb, seedSetsPuzzle, THREE_PUZZLE, type TestDb } from './test-db'
 
 useTestCaseIds()
 
@@ -38,6 +38,7 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
 
   beforeEach(async () => {
     await sql`truncate revisions, case_pages, set_pages, algs, methods, case_addresses, search_docs, pages restart identity cascade`
+    await seedSetsPuzzle(sql)
     useTestCaseIds() // what this process knows of the cases is only the listed ones again
     await seedListedCases(sql)
   })
@@ -48,7 +49,7 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
   }, 60_000)
 
   /** How many pages there are besides the listed cases each test starts with. */
-  const count = async (): Promise<number> => ((await sql<Array<{ n: number }>>`select count(*)::int as n from pages`)[0]?.n ?? -1) - testCases().length
+  const count = async (): Promise<number> => ((await sql<Array<{ n: number }>>`select count(*)::int as n from pages`)[0]?.n ?? -1) - testCases().length - 1 // the cases each test starts with, and the 3×3×3
   const rawCount = async (): Promise<number> => (await sql<Array<{ n: number }>>`select count(*)::int as n from pages`)[0]?.n ?? -1
   const addAlg = async (text: string): Promise<Awaited<ReturnType<typeof createAlg>>> => {
     const r = await analyze(text)
@@ -100,7 +101,7 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
     it('refuses an id of the wrong shape or kind', async () => {
       await expect(sql`insert into pages (id, kind) values ('ABCDEFGH', 'alg')`).rejects.toThrow()
       await expect(sql`insert into pages (id, kind) values ('abc', 'alg')`).rejects.toThrow()
-      await expect(sql`insert into pages (id, kind) values ('abcdefgh', 'puzzle')`).rejects.toThrow()
+      await expect(sql`insert into pages (id, kind) values ('abcdefgh', 'widget')`).rejects.toThrow()
     })
   })
 
@@ -114,12 +115,13 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
 
     it('records every built-in set and gives every case the engine lists its row, with a random stored id, and nothing twice', async () => {
       await sql`truncate case_pages, pages restart identity cascade`
+      await seedSetsPuzzle(sql)
       setCaseIds([])
       await ensureBuiltInPages(sql)
       const listed = ALG_SETS.reduce((n, s) => n + (enumerateCases(s.id)?.cases.length ?? 0), 0)
       const rows = await sql<Array<{ set_id: string, case_key: string, case_id: string }>>`select set_id, case_key, case_id from case_pages`
       expect(rows).toHaveLength(listed)
-      expect(await rawCount()).toBe(ALG_SETS.length + listed)
+      expect(await rawCount()).toBe(ALG_SETS.length + listed + 1) // the 3×3×3 is a page too
       expect(new Set(rows.map((r) => r.case_id)).size).toBe(listed)
       expect(rows.every((r) => isPageId(r.case_id))).toBe(true)
       // Assigned at random, not worked out: they are not what the old rule gives.
@@ -129,7 +131,7 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
       for (const r of rows) expect(caseIdFor(r.set_id, r.case_key)).toBe(r.case_id)
       await ensureBuiltInPages(sql)
       expect(await sql`select 1 from case_pages`).toHaveLength(listed)
-      expect(await rawCount()).toBe(ALG_SETS.length + listed)
+      expect(await rawCount()).toBe(ALG_SETS.length + listed + 1) // the 3×3×3 is a page too
       const kinds = await pageKinds(sql, [SET_ID.PLL, rows[0]?.case_id ?? ''])
       expect(kinds.get(SET_ID.PLL)).toBe('set')
       expect(kinds.get(rows[0]?.case_id ?? '')).toBe('case')
@@ -211,7 +213,7 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
         expect(kase.ok, name).toBe(false)
         const revert = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: 'Fine', aliases: [name], body: '' }, summary: '', kind: 'revert', restoresRevisionId: 1, editor: NOBODY })
         expect(revert.ok, name).toBe(false)
-        const method = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'Roux', aliases: [name], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+        const method = await saveMethodRevision(sql, { baseRevisionId: 0, record: { puzzleId: THREE_PUZZLE, name: 'Roux', aliases: [name], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
         expect(method, name).toMatchObject({ ok: false, reason: 'idTaken' })
       }
       // No page may take its own id either, in any capitalization; an ordinary name is fine.
@@ -230,7 +232,7 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
   describe('ids and names that are alike', () => {
     it('never assigns an id that a set, case or method is named, whichever came first', async () => {
       const case1 = listedCases(SET_ID.OLL)?.[0]?.id ?? ''
-      const method = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'abcd1234', aliases: ['Zzzz0000'], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+      const method = await saveMethodRevision(sql, { baseRevisionId: 0, record: { puzzleId: THREE_PUZZLE, name: 'abcd1234', aliases: ['Zzzz0000'], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
       expect(method.ok).toBe(true)
       const kase = await saveCaseRevision(sql, { setId: SET_ID.OLL, caseId: case1, baseRevisionId: 0, record: { name: 'Antisune', aliases: ['CASE9999'], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
       expect(kase).toMatchObject({ ok: true })
@@ -243,7 +245,7 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
       expect(tried).toEqual(['abcd1234', 'zzzz0000', 'antisune', 'case9999', 'setname1', 'fresh123'])
       // Only a current name counts: one that was dropped is free.
       const [m] = await currentMethods(sql)
-      await saveMethodRevision(sql, { methodId: m?.id ?? 0, baseRevisionId: m?.revisionId ?? 0, record: { name: 'Roux', aliases: [], setIds: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      await saveMethodRevision(sql, { methodId: m?.id ?? 0, baseRevisionId: m?.revisionId ?? 0, record: { puzzleId: THREE_PUZZLE, name: 'Roux', aliases: [], setIds: [], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
       expect(await assignPageId(sql, 'alg', () => 'abcd1234')).toBe('abcd1234')
     })
 
@@ -360,15 +362,15 @@ describe.skipIf(url === undefined)('page ids in the database', () => {
 
   describe('methods', () => {
     it('get an id on creation, and keep it through renames and edits', async () => {
-      const made = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'CFOP', aliases: [], setIds: [SET_ID.F2L], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+      const made = await saveMethodRevision(sql, { baseRevisionId: 0, record: { puzzleId: THREE_PUZZLE, name: 'CFOP', aliases: [], setIds: [SET_ID.F2L], body: '' }, summary: '', kind: 'create', editor: NOBODY })
       if (!made.ok) throw new Error(JSON.stringify(made))
       const [m] = await currentMethods(sql)
       expect(isPageId(m?.pageId ?? '')).toBe(true)
-      expect(await findPageById(sql, m?.pageId ?? '')).toEqual({ kind: 'method', id: m?.pageId })
-      const renamed = await saveMethodRevision(sql, { methodId: made.methodId, baseRevisionId: made.id, record: { name: 'Fridrich', aliases: ['CFOP'], setIds: [SET_ID.F2L], body: 'x' }, summary: '', kind: 'edit', editor: NOBODY })
+      expect(await findPageById(sql, m?.pageId ?? '')).toEqual({ kind: 'method', id: m?.pageId, puzzleId: SET_PUZZLE_ID })
+      const renamed = await saveMethodRevision(sql, { methodId: made.methodId, baseRevisionId: made.id, record: { puzzleId: THREE_PUZZLE, name: 'Fridrich', aliases: ['CFOP'], setIds: [SET_ID.F2L], body: 'x' }, summary: '', kind: 'edit', editor: NOBODY })
       expect(renamed.ok).toBe(true)
       expect((await currentMethods(sql))[0]?.pageId).toBe(m?.pageId)
-      const second = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'Roux', aliases: [], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+      const second = await saveMethodRevision(sql, { baseRevisionId: 0, record: { puzzleId: THREE_PUZZLE, name: 'Roux', aliases: [], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
       expect(second.ok).toBe(true)
       const ids = (await currentMethods(sql)).map((x) => x.pageId)
       expect(new Set(ids).size).toBe(2)

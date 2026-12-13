@@ -1,4 +1,4 @@
-// Case addresses: the paths below /set/<set>/ that reach a case (see "Case
+// Case addresses: the paths below /puzzle/<puzzle>/set/<set>/ that reach a case (see "Case
 // addresses" in docs/design-spec.md). A case's addresses come from its name and
 // aliases, with the set's name cut from the front and then the name of each
 // group on its path, and with the segments of those groups in front. They are

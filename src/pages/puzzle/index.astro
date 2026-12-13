@@ -1,0 +1,79 @@
+---
+// Every puzzle, by name. ?action=create is the form for a new one (?name=…
+// fills in its name, as from a puzzle page that doesn't exist yet). A puzzle is
+// a wiki page like a method: anyone can create one (see "Puzzles" in
+// docs/design-spec.md).
+import Base from '../../layouts/Base.astro'
+import PuzzleForm from '../../components/PuzzleForm.astro'
+import SaveFields from '../../components/SaveFields.astro'
+import { setsOfPuzzle } from '../../lib/analyzer/sets'
+import { cleanPuzzleName, puzzlePath, type PuzzleRecord } from '../../lib/puzzle-names'
+import { sql } from '../../lib/server/db'
+import { purgeOldIpHashes } from '../../lib/server/algs'
+import { currentMethods, methodsOfPuzzle } from '../../lib/server/methods'
+import { currentPuzzles, savePuzzleRevision } from '../../lib/server/puzzles'
+import { puzzleFormError, puzzleRefusal, readPuzzleForm } from '../../lib/server/puzzle-form'
+import { editingDisabled, editorHashes, writeRefusal } from '../../lib/server/policy'
+import { puzzlesIndex as copy, site } from '../../copy'
+
+const canEdit = !editingDisabled()
+let error: string | undefined
+let errorHtml: string | undefined // only for messages built from escaped community text
+let draft: { record: PuzzleRecord, summary: string } | undefined
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  draft = readPuzzleForm(form)
+  const editor = editorHashes(Astro.request, Astro.clientAddress)
+  error = (await writeRefusal(editor, 'create')) ?? puzzleFormError(draft.record, draft.summary)
+  if (error === undefined) {
+    const r = await savePuzzleRevision(sql, { baseRevisionId: 0, record: draft.record, summary: draft.summary, kind: 'create', editor })
+    if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(puzzlePath(draft.record.name), 303) }
+    const refusal = puzzleRefusal(r, false)
+    error = refusal.error
+    errorHtml = refusal.errorHtml
+  }
+  Astro.response.status = 400
+}
+
+const creating = canEdit && (Astro.url.searchParams.get('action') === 'create' || draft !== undefined)
+const puzzles = creating ? [] : await currentPuzzles(sql)
+const methods = creating ? [] : await currentMethods(sql)
+const record: PuzzleRecord = draft?.record ?? { name: cleanPuzzleName(Astro.url.searchParams.get('name') ?? ''), aliases: [], body: '' }
+---
+<Base title={site.pageTitle(creating ? copy.titleCreate : copy.heading)}>
+  <h1>{creating ? copy.createHeading : copy.heading}</h1>
+  {error !== undefined && <p class="error" role="alert">{error}</p>}
+  {errorHtml !== undefined && <p class="error" role="alert" set:html={errorHtml}></p>}
+  {creating ? (
+    <>
+      <PuzzleForm intent="create" record={record} baseRevisionId={0} />
+      <SaveFields summary={draft?.summary ?? ''} cancelUrl="/puzzle" />
+    </>
+  ) : (
+    <>
+      <p class="lede">{copy.intro}</p>
+      {canEdit && <p><a class="button" href="/puzzle?action=create">{copy.create}</a></p>}
+      {puzzles.length === 0 ? <p class="hint">{copy.empty}</p> : (
+        <ul class="puzzle-list">
+          {puzzles.map((p) => (
+            <li>
+              <h2><a href={puzzlePath(p.name)}>{p.name}</a></h2>
+              {p.aliases.length > 0 && <p class="aliases">{copy.aliases(p.aliases.join(', '))}</p>}
+              <p class="hint">{copy.counts(methodsOfPuzzle(methods, p.id).length, setsOfPuzzle(p.pageId).length)}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )}
+</Base>
+
+<style>
+  .lede { color: var(--muted); max-width: 65ch; }
+  .puzzle-list { list-style: none; padding: 0; margin: 24px 0 0; }
+  .puzzle-list li { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .puzzle-list h2 { font: 600 20px var(--serif); margin: 0 0 4px; overflow-wrap: anywhere; }
+  .puzzle-list p { margin: 0; }
+  .puzzle-list .aliases { margin: 0 0 4px; overflow-wrap: anywhere; }
+</style>

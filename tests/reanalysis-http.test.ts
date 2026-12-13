@@ -85,8 +85,8 @@ describe.skipIf(url === undefined)('pages while analysis is out of date', () => 
     return { status: r.status, retryAfter: r.headers.get('retry-after'), html: await r.text() }
   }
   // A group of ZBLL, such as the reviewer's; its page reads every alg in the set while rendering.
-  const GROUP = '/set/ZBLL/5j5kt0ed'
-  const readers = ['/set', '/set/OLL', () => `/set/OLL/${caseId}`, GROUP, '/search?q=R']
+  const GROUP = '/puzzle/3x3x3/set/ZBLL/5j5kt0ed'
+  const readers = ['/set', '/puzzle/3x3x3/set/OLL', () => `/puzzle/3x3x3/set/OLL/${caseId}`, GROUP, '/search?q=R']
 
   it('serves the pages that read many algs, a group page too, when analysis is current', async () => {
     for (const path of readers) {
@@ -113,11 +113,11 @@ describe.skipIf(url === undefined)('pages while analysis is out of date', () => 
       expect(Object.fromEntries(versions.map((r) => [r.canonical, r.v]))).toEqual({
         [sune.canonical]: ANALYZER_VERSION, [other]: ANALYZER_VERSION - 1
       })
-      expect((await get('/set/OLL')).status).toBe(503)
+      expect((await get('/puzzle/3x3x3/set/OLL')).status).toBe(503)
     } finally {
       await reanalyzeStale(db.sql)
     }
-    expect((await get('/set/OLL')).status).toBe(200)
+    expect((await get('/puzzle/3x3x3/set/OLL')).status).toBe(200)
   })
 
   it('does not end a group page mid-stream', async () => {

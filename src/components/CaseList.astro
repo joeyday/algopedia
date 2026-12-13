@@ -7,6 +7,8 @@ import type { CaseCard } from '../lib/server/cases'
 import { setPage as copy } from '../copy'
 
 interface Props {
+  /** The path of the puzzle the set is on, which its cases' URLs are under. */
+  puzzlePrefix: string
   /** The name the set is shown by, which its cases' URLs are under. */
   setName: string
   cases: CaseCard[]
@@ -15,11 +17,11 @@ interface Props {
   urlNames: ReadonlyMap<string, string>
 }
 
-const { setName, cases, records, urlNames } = Astro.props
+const { puzzlePrefix, setName, cases, records, urlNames } = Astro.props
 ---
 <ul class="sets cases">
   {cases.map((c) => {
-    const path = casePath(setName, c.id, '', urlNames.get(c.id))
+    const path = casePath(puzzlePrefix, setName, c.id, '', urlNames.get(c.id))
     return (
       <li class="set">
         <h3><a href={path}>{records.get(c.id)?.name ?? <code>{c.id}</code>}</a></h3>

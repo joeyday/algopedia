@@ -11,7 +11,7 @@ import { findSetPage, latestSetRevision, saveSetRevision, type SaveSetResult } f
 import { connect } from '../src/lib/server/pg'
 import { listedCases } from '../src/lib/server/case-ids'
 import { seedListedCases, useTestCaseIds } from './case-registry'
-import { createTestDb, type TestDb } from './test-db'
+import { createTestDb, seedSetsPuzzle, type TestDb } from './test-db'
 
 useTestCaseIds()
 
@@ -34,6 +34,7 @@ describe.skipIf(url === undefined)('case addresses in the database', () => {
 
   beforeEach(async () => {
     await sql`truncate revisions, set_pages, case_addresses restart identity cascade`
+    await seedSetsPuzzle(sql)
   })
 
   afterAll(async () => {

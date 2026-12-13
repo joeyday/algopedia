@@ -14,6 +14,9 @@ import {
 } from '../src/lib/case-addresses'
 import { cleanName, EMPTY_CASE_RECORD, nameClash, nameKey, nameProblem, parseAliases, sameRecord } from '../src/lib/case-names'
 
+/** A puzzle's path: where every set, case and method page is. */
+const P = '/puzzle/3x3x3'
+
 describe('IP hashing', () => {
   it('uses /24 and /64 prefixes', () => {
     expect(networkPrefix('203.0.113.7')).toBe('203.0.113.0/24')
@@ -95,7 +98,7 @@ describe('case names', () => {
     expect(sameRecord({ name: 'T', aliases: ['a'], body: 'x' }, { name: 'T', aliases: [], body: 'x' })).toBe(false)
   })
   it('names case pages by path, with views as a query', () => {
-    expect(casePath('PLL', 'abc', 'action=edit')).toBe('/set/PLL/abc?action=edit')
+    expect(casePath(P, 'PLL', 'abc', 'action=edit')).toBe('/puzzle/3x3x3/set/PLL/abc?action=edit')
   })
 })
 
@@ -106,12 +109,12 @@ describe('case name URLs', () => {
     ['ghi', { name: null, aliases: [] }]
   ]
   it('puts a named case at its name and an unnamed one at its id', () => {
-    expect(casePath('PLL', 'abc', '', 'T-perm')).toBe('/set/PLL/T-perm')
-    expect(casePath('OLL', 'def', '', 'OLL 27')).toBe('/set/OLL/OLL_27')
-    expect(casePath('OLL', 'def', 'action=history', 'OLL 27')).toBe('/set/OLL/OLL_27?action=history')
-    expect(casePath('OLL', 'def', 'diff=3', "Sune's 100%")).toBe("/set/OLL/Sune's_100%25?diff=3")
-    expect(casePath('PLL', 'ghi', '', null)).toBe('/set/PLL/ghi')
-    expect(casePath('PLL', 'ghi', 'action=edit', undefined)).toBe('/set/PLL/ghi?action=edit')
+    expect(casePath(P, 'PLL', 'abc', '', 'T-perm')).toBe('/puzzle/3x3x3/set/PLL/T-perm')
+    expect(casePath(P, 'OLL', 'def', '', 'OLL 27')).toBe('/puzzle/3x3x3/set/OLL/OLL_27')
+    expect(casePath(P, 'OLL', 'def', 'action=history', 'OLL 27')).toBe('/puzzle/3x3x3/set/OLL/OLL_27?action=history')
+    expect(casePath(P, 'OLL', 'def', 'diff=3', "Sune's 100%")).toBe("/puzzle/3x3x3/set/OLL/Sune's_100%25?diff=3")
+    expect(casePath(P, 'PLL', 'ghi', '', null)).toBe('/puzzle/3x3x3/set/PLL/ghi')
+    expect(casePath(P, 'PLL', 'ghi', 'action=edit', undefined)).toBe('/puzzle/3x3x3/set/PLL/ghi?action=edit')
   })
   it('serves ids, names and aliases in place, and redirects other spellings and old names', () => {
     expect(methodRoute({ kind: 'current', method: { name: 'OLL 27' } }, 'OLL_27')).toEqual({ action: 'serve' })
@@ -146,7 +149,7 @@ describe('case name URLs', () => {
     expect(decodeSegment('%E0%A4%A')).toBeUndefined()
   })
   it('posts restores to the id URL with the history view, so a refused one keeps it', () => {
-    expect(casePath('OLL', 'abc', 'action=history')).toBe('/set/OLL/abc?action=history')
+    expect(casePath(P, 'OLL', 'abc', 'action=history')).toBe('/puzzle/3x3x3/set/OLL/abc?action=history')
   })
   it('refuses case names that can\'t be addresses', () => {
     for (const bad of ['a/b', '.', '..']) {
@@ -216,8 +219,8 @@ describe('case addresses', () => {
       { caseId: 'abc', key: 's/23', spelling: 'S/23', canonical: true },
       { caseId: 'abc', key: 's/24', spelling: 'S/24', canonical: false }
     ])
-    expect(casePath('ZBLL', 'abc', '', 'S/23')).toBe('/set/ZBLL/S/23')
-    expect(casePath('ZBLL', 'abc', '', 'Big Fish/a b')).toBe('/set/ZBLL/Big_Fish/a_b')
+    expect(casePath(P, 'ZBLL', 'abc', '', 'S/23')).toBe('/puzzle/3x3x3/set/ZBLL/S/23')
+    expect(casePath(P, 'ZBLL', 'abc', '', 'Big Fish/a b')).toBe('/puzzle/3x3x3/set/ZBLL/Big_Fish/a_b')
   })
   it('spells a group by its grouping case\'s canonical address, or its id, and the skip group by "skip"', () => {
     expect(s).toEqual({ segment: 'S', names: ['OCLL S', 'S', 'Sune'] })
@@ -227,9 +230,9 @@ describe('case addresses', () => {
     expect(SKIP_GROUP).toEqual({ segment: 'skip', names: [] })
   })
   it('puts a case at its canonical address, else its id', () => {
-    expect(casePath('OLL', 'abc', '', '1')).toBe('/set/OLL/1')
-    expect(casePath('OLL', 'abc', 'action=edit', undefined)).toBe('/set/OLL/abc?action=edit')
-    expect(casePath('OLL', 'abc', '', null)).toBe('/set/OLL/abc')
+    expect(casePath(P, 'OLL', 'abc', '', '1')).toBe('/puzzle/3x3x3/set/OLL/1')
+    expect(casePath(P, 'OLL', 'abc', 'action=edit', undefined)).toBe('/puzzle/3x3x3/set/OLL/abc?action=edit')
+    expect(casePath(P, 'OLL', 'abc', '', null)).toBe('/puzzle/3x3x3/set/OLL/abc')
   })
 
   const row = (caseId: string, key: string, current = true, canonical = current): StoredAddress => ({ caseId, key, spelling: key, current, canonical })
@@ -368,17 +371,17 @@ describe('set names', () => {
     expect(sameSetRecord(r, { ...r, body: 'y' })).toBe(false)
   })
   it('names set pages by path, with views as a query', () => {
-    expect(setPath('PLL')).toBe('/set/PLL')
-    expect(setPath('PLL', 'action=history')).toBe('/set/PLL?action=history')
-    expect(setPath('Permute the last layer')).toBe('/set/Permute_the_last_layer')
+    expect(setPath(P, 'PLL')).toBe('/puzzle/3x3x3/set/PLL')
+    expect(setPath(P, 'PLL', 'action=history')).toBe('/puzzle/3x3x3/set/PLL?action=history')
+    expect(setPath(P, 'Permute the last layer')).toBe('/puzzle/3x3x3/set/Permute_the_last_layer')
   })
 })
 
 describe('method names', () => {
   it('puts a method page at its name, spaces as underscores', () => {
-    expect(methodPath('CFOP')).toBe('/method/CFOP')
-    expect(methodPath('Petrus method', 'action=edit')).toBe('/method/Petrus_method?action=edit')
-    expect(methodPath('100% Roux')).toBe('/method/100%25_Roux')
+    expect(methodPath(P, 'CFOP')).toBe('/puzzle/3x3x3/method/CFOP')
+    expect(methodPath(P, 'Petrus method', 'action=edit')).toBe('/puzzle/3x3x3/method/Petrus_method?action=edit')
+    expect(methodPath(P, '100% Roux')).toBe('/puzzle/3x3x3/method/100%25_Roux')
     expect(methodNameFromSlug('Petrus_method')).toBe('Petrus method')
     expect(methodNameFromSlug('100%25_Roux')).toBe('100% Roux')
     expect(methodNameFromSlug('%E0%A4%A')).toBeUndefined()
@@ -428,7 +431,7 @@ describe('method names', () => {
   })
   it('keeps known sets once each, in order, and compares whole records', () => {
     expect(parseSetIds(['OLL', 'PLL', 'Nope', 'OLL', 'F2L'], new Set(['F2L', 'OLL', 'PLL']))).toEqual(['OLL', 'PLL', 'F2L'])
-    const r = { name: 'CFOP', aliases: ['Fridrich'], setIds: ['F2L', 'OLL', 'PLL'], body: '' }
+    const r = { puzzleId: 1, name: 'CFOP', aliases: ['Fridrich'], setIds: ['F2L', 'OLL', 'PLL'], body: '' }
     expect(sameMethodRecord(r, { ...r, setIds: ['F2L', 'OLL', 'PLL'] })).toBe(true)
     expect(sameMethodRecord(r, { ...r, setIds: ['F2L', 'PLL', 'OLL'] })).toBe(false)
     expect(sameMethodRecord(r, { ...r, aliases: [] })).toBe(false)
@@ -453,13 +456,16 @@ describe('methods using a set', () => {
 })
 
 describe('method diffs', () => {
-  const before = { name: 'CFOP', aliases: [], setIds: [SET_ID.F2L, SET_ID.OLL], body: '' }
+  const before = { puzzleId: 1, name: 'CFOP', aliases: [], setIds: [SET_ID.F2L, SET_ID.OLL], body: '' }
   it('show a method\'s sets by name, not by id', () => {
     const after = { ...before, setIds: [SET_ID.F2L, SET_ID.PLL] }
     const [field] = methodDiffFields(before, after, new Map([[SET_ID.PLL, 'Permutation']]))
     expect(field).toMatchObject({ before: 'F2L\nOLL', after: 'F2L\nPermutation' })
     expect(JSON.stringify(field)).not.toContain(SET_ID.OLL)
-    expect(methodDiffFields(undefined, after, new Map())[1]?.after).toBe('F2L\nPLL')
+    expect(methodDiffFields(undefined, after, new Map()).find((f) => f.label === 'Alg sets')?.after).toBe('F2L\nPLL')
+    // The puzzle is shown by name.
+    const moved = methodDiffFields(before, { ...before, puzzleId: 2 }, new Map(), new Map([[1, '3×3×3'], [2, '4×4×4']]))
+    expect(moved).toEqual([{ label: 'Puzzle', before: '3×3×3', after: '4×4×4' }])
     expect(methodDiffFields(before, { ...before }, new Map())).toEqual([])
   })
 })

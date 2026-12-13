@@ -21,7 +21,7 @@ const { title, description = site.description, canonical, searchQuery = '' } = A
         <input id="site-search" type="search" name="q" value={searchQuery} placeholder={site.search.placeholder} maxlength="200" autocomplete="off" />
         <button type="submit">{site.search.submit}</button>
       </form>
-      <nav><a href="/set">{site.nav.allSets}</a><a href="/recent-changes">{site.nav.recentChanges}</a><a href="/submit" class="cta">{site.nav.submit}</a></nav>
+      <nav><a href="/puzzle">{site.nav.puzzles}</a><a href="/set">{site.nav.allSets}</a><a href="/recent-changes">{site.nav.recentChanges}</a><a href="/submit" class="cta">{site.nav.submit}</a></nav>
     </header>
     <main><slot /></main>
     <footer class="site">

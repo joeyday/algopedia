@@ -11,7 +11,7 @@ import { directTarget, search } from '../src/lib/server/search'
 import { existingCases } from '../src/lib/server/cases'
 import { listedCases } from '../src/lib/server/case-ids'
 import { seedListedCases, useTestCaseIds } from './case-registry'
-import { createTestDb, type TestDb } from './test-db'
+import { createTestDb, THREE_PUZZLE, type TestDb } from './test-db'
 
 useTestCaseIds()
 
@@ -261,7 +261,7 @@ describe.skipIf(url === undefined)('search', () => {
 
     // A page deleted outright takes its document with it.
     const before = await docCount()
-    const m = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'Doomed', aliases: [], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
+    const m = await saveMethodRevision(sql, { baseRevisionId: 0, record: { puzzleId: THREE_PUZZLE, name: 'Doomed', aliases: [], setIds: [], body: '' }, summary: '', kind: 'create', editor: NOBODY })
     expect(m.ok).toBe(true)
     expect(await docCount()).toBe(before + 1)
     if (m.ok) {
@@ -296,13 +296,13 @@ describe.skipIf(url === undefined)('search', () => {
   })
 
   it('finds methods and sets by name, alias and description', async () => {
-    const m = await saveMethodRevision(sql, { baseRevisionId: 0, record: { name: 'Fridrichish', aliases: ['Jessica Fridrich’s method'], setIds: [SET_ID.F2L, SET_ID.OLL], body: 'The most popular speedsolving method.' }, summary: '', kind: 'create', editor: NOBODY })
+    const m = await saveMethodRevision(sql, { baseRevisionId: 0, record: { puzzleId: THREE_PUZZLE, name: 'Fridrichish', aliases: ['Jessica Fridrich’s method'], setIds: [SET_ID.F2L, SET_ID.OLL], body: 'The most popular speedsolving method.' }, summary: '', kind: 'create', editor: NOBODY })
     expect(m.ok).toBe(true)
     expect((await found('fridrichish')).methods).toEqual(['Fridrichish'])
     expect((await found('jessica')).methods).toEqual(['Fridrichish'])
     expect((await found('popular speedsolving')).methods).toEqual(['Fridrichish'])
     if (m.ok) {
-      const edited = await saveMethodRevision(sql, { methodId: m.methodId, baseRevisionId: m.id, record: { name: 'Renamed', aliases: [], setIds: [SET_ID.F2L], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
+      const edited = await saveMethodRevision(sql, { methodId: m.methodId, baseRevisionId: m.id, record: { puzzleId: THREE_PUZZLE, name: 'Renamed', aliases: [], setIds: [SET_ID.F2L], body: '' }, summary: '', kind: 'edit', editor: NOBODY })
       expect(edited.ok).toBe(true)
     }
     expect((await found('fridrichish')).methods).toEqual([])
@@ -323,7 +323,7 @@ describe.skipIf(url === undefined)('search', () => {
     expect(await target('T-PERM')).toEqual({ kind: 'case', setId: SET_ID.PLL, caseId: P1, name: 'T-perm' })
     expect(await target('T PERM')).toBeUndefined() // a different name, though keyword search finds it
     expect(await target('café   TURN')).toEqual({ kind: 'case', setId: SET_ID.PLL, caseId: P1, name: 'T-perm' })
-    expect(await target('Renamed')).toEqual({ kind: 'method', name: 'Renamed' })
+    expect(await target('Renamed')).toMatchObject({ kind: 'method', name: 'Renamed', puzzleId: THREE_PUZZLE })
     expect(await target('perms')).toEqual({ kind: 'set', id: SET_ID.PLL })
     expect(await target('Permutation of the Last Layer')).toEqual({ kind: 'set', id: SET_ID.PLL })
     expect(await target('perm')).toBeUndefined() // a word of a name isn't the name

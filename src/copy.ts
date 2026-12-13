@@ -12,6 +12,7 @@ export const site = {
   pageTitle: (page: string) => `${page} · ${SITE_NAME}`,
   nav: {
     allSets: 'All alg sets',
+    puzzles: 'Puzzles',
     submit: 'Submit an algorithm',
     recentChanges: 'Recent changes',
     privacy: 'Privacy',
@@ -44,9 +45,9 @@ export const searchPage = {
   resultsFor: (query: string) => `Results for “${query}”`,
   /** Shown when nothing matches. */
   noResults: (query: string) => `Nothing matches “${query}”.`,
-  kinds: { sets: 'Alg sets', cases: 'Cases', methods: 'Methods', algs: 'Algs' },
+  kinds: { puzzles: 'Puzzles', sets: 'Alg sets', cases: 'Cases', methods: 'Methods', algs: 'Algs' },
   /** Names the kind of page next to each result's name. */
-  kindLabels: { set: 'Set', case: 'Case', method: 'Method', alg: 'Alg' },
+  kindLabels: { puzzle: 'Puzzle', set: 'Set', case: 'Case', method: 'Method', alg: 'Alg' },
   /** When a kind has more hits than are listed. */
   showing: (shown: number, total: number) => `Showing ${shown} of ${total}. Add more words to narrow it down.`
 }
@@ -128,6 +129,8 @@ export const setPage = {
   algCount: (n: number) => `${n} ${n === 1 ? 'alg' : 'algs'}`,
   titleEditing: (setName: string) => `${setName} (editing)`,
   titleHistory: (setName: string) => `${setName} (history)`,
+  /** Above the heading of a set page, linking to its puzzle. */
+  puzzleLine: 'Puzzle',
   /** Under the heading of a set whose name isn't its id; the id is shown after it. */
   idLine: 'Set id',
   tabs: { set: 'Set', edit: 'Edit', history: 'History' },
@@ -168,6 +171,8 @@ export const methodsIndex = {
   aliases: (names: string) => `Also known as ${names}`,
   create: 'Create a method',
   createHeading: 'Create a method',
+  /** Next to each method in the list, so same-named methods of different puzzles can be told apart. */
+  onPuzzle: (puzzle: string) => `on ${puzzle}`,
   titleCreate: 'Create a method'
 }
 
@@ -197,12 +202,64 @@ export const methodPage = {
   nameHint: '(also its address; no other method may use it)',
   aliasesLabel: 'Also known as',
   aliasesHint: '(other names for it, one per line; each also leads to this page)',
+  puzzleLabel: 'Puzzle',
+  puzzleChoose: 'Choose a puzzle',
+  puzzleHint: '(the one it solves; changing it clears the alg sets, which belong to a puzzle)',
   setsLabel: 'Alg sets',
   setsHint: '(tick the ones it uses, and drag them into the order it uses them)',
   moveUp: (set: string) => `Move ${set} up`,
   moveDown: (set: string) => `Move ${set} down`,
   /** Field labels in diffs. */
-  diffLabels: { name: 'Name', aliases: 'Also known as', sets: 'Alg sets', body: 'Description' }
+  diffLabels: { name: 'Name', puzzle: 'Puzzle', aliases: 'Also known as', sets: 'Alg sets', body: 'Description' },
+  /** Under the heading of a method page, linking to its puzzle. */
+  puzzleLine: 'Puzzle',
+  noPuzzleSets: 'This puzzle has no alg sets yet.'
+}
+
+/** The list of every puzzle, at /puzzle. */
+export const puzzlesIndex = {
+  heading: 'Puzzles',
+  intro: 'Every method and alg set belongs to one puzzle. Anyone can add a puzzle, and the community edits its name, other names and description.',
+  empty: 'No puzzles yet.',
+  aliases: (names: string) => `Also known as ${names}`,
+  create: 'Create a puzzle',
+  createHeading: 'Create a puzzle',
+  titleCreate: 'Create a puzzle',
+  counts: (methods: number, sets: number) => `${methods} ${methods === 1 ? 'method' : 'methods'} · ${sets} ${sets === 1 ? 'alg set' : 'alg sets'}`
+}
+
+export const puzzlePage = {
+  /** The preview's heading while the name field is empty. */
+  unnamed: 'Unnamed puzzle',
+  titleEditing: (name: string) => `${name} (editing)`,
+  titleHistory: (name: string) => `${name} (history)`,
+  tabs: { puzzle: 'Puzzle', edit: 'Edit', history: 'History' },
+  methodsHeading: 'Methods',
+  noMethods: 'No method is on this puzzle yet.',
+  /** HTML. Shown instead of noMethods when editing is on; `createUrl` opens the form for a new method. */
+  noMethodsInvite: (createUrl: string) => `No method is on this puzzle yet. <a href="${createUrl}">Create one</a>.`,
+  createMethod: 'Create a method',
+  setsHeading: 'Alg sets',
+  noSets: 'This puzzle has no alg sets yet.',
+  aboutHeading: 'About this puzzle',
+  emptyBody: 'Nobody has written about this puzzle yet.',
+  /** HTML. Follows emptyBody for people who can edit. */
+  emptyBodyInvite: (editUrl: string) => `<a href="${editUrl}">Write something</a>: what it is, how it turns, who solves it.`,
+  protectedNotice: 'This page is protected.',
+  allPuzzles: 'All puzzles',
+  notFound: 'No such puzzle',
+  /** HTML */
+  notFoundBody: (name: string, createUrl: string | null) =>
+    `No puzzle is called “${name}”.${createUrl !== null ? ` <a href="${createUrl}">Create it</a>.` : ''}`,
+
+  // Editing
+  nameLabel: 'Name',
+  idLine: 'Puzzle id',
+  nameHint: '(also its address; no other puzzle may use it)',
+  aliasesLabel: 'Also known as',
+  aliasesHint: '(other names for it, one per line; each also leads to this page)',
+  /** Field labels in diffs. */
+  diffLabels: { name: 'Name', aliases: 'Also known as', body: 'Description' }
 }
 
 export const casePage = {
@@ -344,11 +401,17 @@ export const writeErrors = {
   /** HTML. `setUrl` links to the set that already goes by the name. */
   setNameTaken: (name: string, setLabel: string, setUrl: string) =>
     `Another set already goes by “${name}”: <a href="${setUrl}">${setLabel}</a>. No two sets may share a name.`,
+  puzzleNameMissing: 'A puzzle needs a name.',
+  puzzleNameBadPath: (name: string) => `“${name}” can’t be a puzzle name: every name of a puzzle is also an address, so it can’t contain a slash or be only dots.`,
+  /** HTML. `puzzleUrl` links to the puzzle that already goes by the name. */
+  puzzleNameTaken: (name: string, otherName: string, puzzleUrl: string) =>
+    `Another puzzle already goes by “${name}”: <a href="${puzzleUrl}">${otherName}</a>. No two puzzles may share a name or an alias.`,
+  methodPuzzleMissing: 'Choose the puzzle the method is on.',
   methodNameMissing: 'A method needs a name.',
   methodNameBadPath: (name: string) => `“${name}” can’t be a method name: every name of a method is also an address, so it can’t contain a slash or be only dots.`,
   /** HTML. `methodUrl` links to the method that already goes by the name. */
   methodNameTaken: (name: string, otherName: string, methodUrl: string) =>
-    `Another method already goes by “${name}”: <a href="${methodUrl}">${otherName}</a>. No two methods may share a name or an alias.`
+    `Another method on this puzzle already goes by “${name}”: <a href="${methodUrl}">${otherName}</a>. No two methods of a puzzle may share a name or an alias.`
 }
 
 export const recentChanges = {

@@ -27,6 +27,14 @@ export const SET_ID = {
   CMLL: 'b0e4zf12'
 } as const
 
+/**
+ * The page id of the puzzle the built-in sets belong to, the 3×3×3, which migration
+ * 012 creates (see "Puzzles" in docs/design-spec.md). Every set is on it until
+ * sets are user-defined (#7), so any other puzzle has methods but no sets for now.
+ * Like any puzzle it may be renamed; its id may not change.
+ */
+export const SET_PUZZLE_ID = 'r7qfeobx'
+
 export type AlgSetName = keyof typeof SET_ID
 export type AlgSetId = (typeof SET_ID)[AlgSetName]
 
@@ -200,6 +208,9 @@ export const ALG_SETS: readonly AlgSetDefinition[] = [
     mask: (orbit) => (orbit === 'EDGES' ? 'dim' : 'regular')
   }
 ]
+
+/** The sets that belong to a puzzle, by its page id: every set is on the 3×3×3 until sets are user-defined (#7), so any other puzzle has none. */
+export const setsOfPuzzle = (puzzlePageId: string): readonly AlgSetDefinition[] => puzzlePageId === SET_PUZZLE_ID ? ALG_SETS : []
 
 /** Algs shorter than this (STM, after simplifying cancels) belong to no set. */
 export const MIN_SET_MEMBER_STM = 3

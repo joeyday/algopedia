@@ -6,14 +6,19 @@ import { cleanName } from '../case-names'
 import { parseCaseAliases } from '../case-urls'
 import { renderMarkdown } from '../markdown'
 import { parseMethodAliases } from '../method-names'
+import { cleanPuzzleName, parsePuzzleAliases } from '../puzzle-names'
 import { parseSetAliases } from '../set-names'
 
-export type NamedKind = 'case' | 'set' | 'method'
+export type NamedKind = 'case' | 'set' | 'method' | 'puzzle'
 
 /** What the preview shows for the name and aliases fields, cleaned as a save cleans them. */
 export function previewNames (kind: NamedKind, nameField: string, aliasesField: string): { name: string, aliases: string[] } {
-  const name = cleanName(nameField)
   const text = aliasesField.replace(/\r\n/g, '\n')
+  if (kind === 'puzzle') {
+    const puzzleName = cleanPuzzleName(nameField)
+    return { name: puzzleName, aliases: parsePuzzleAliases(text, puzzleName) }
+  }
+  const name = cleanName(nameField)
   if (kind === 'method') return { name, aliases: parseMethodAliases(text, name) }
   const parse = kind === 'case' ? parseCaseAliases : parseSetAliases
   return { name, aliases: parse(text, name !== '' ? name : null) }
@@ -40,7 +45,7 @@ export function startPreview (document: Document): void {
 
   function updateNames (): void {
     const nameField = field('name')
-    if (nameField === null || (kind !== 'case' && kind !== 'set' && kind !== 'method')) return
+    if (nameField === null || (kind !== 'case' && kind !== 'set' && kind !== 'method' && kind !== 'puzzle')) return
     const { name, aliases } = previewNames(kind, nameField.value, field('aliases')?.value ?? '')
     const named = name !== ''
     write('name', name)
@@ -57,16 +62,18 @@ export function startPreview (document: Document): void {
   /** A method's alg sets: the ticked ones, in the order the form lists them. */
   function updateSets (): void {
     if (order === null) return
+    // Sets of another puzzle than the one chosen are disabled, and saving drops them.
     const boxes = [...order.querySelectorAll<HTMLInputElement>('input[name="set"]')]
+    const ticked = (box: HTMLInputElement): boolean => box.checked && !box.disabled
     for (const list of all('sets')) {
       for (const box of boxes) {
         const item = list.querySelector<HTMLElement>(`[data-set="${box.value}"]`)
         if (item === null) continue
-        item.hidden = !box.checked
+        item.hidden = !ticked(box)
         list.append(item)
       }
     }
-    const used = boxes.some((b) => b.checked)
+    const used = boxes.some(ticked)
     show('sets', used)
     show('no-sets', !used)
   }
@@ -76,7 +83,7 @@ export function startPreview (document: Document): void {
     if (name === 'body') updateBody()
     if (name === 'name' || name === 'aliases') updateNames()
   })
-  form.addEventListener('change', (e) => { if ((e.target as HTMLInputElement).name === 'set') updateSets() })
+  form.addEventListener('change', (e) => { const name = (e.target as HTMLInputElement).name; if (name === 'set' || name === 'puzzle') updateSets() })
   // Dragging and the arrow buttons reorder the list without any input event.
   if (order !== null) new MutationObserver(updateSets).observe(order, { childList: true })
 
