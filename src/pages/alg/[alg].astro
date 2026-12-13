@@ -1,6 +1,6 @@
 ---
-// One route per alg, in the style of a wiki page: ?action=edit, ?action=history,
-// ?oldid=N (an old version) and ?diff=N (what revision N changed).
+// One route per alg, in the style of a wiki page: ?action=edit and ?action=history.
+// A revision has its own URLs, /revision/<id> and /diff/<id>.
 import Base from '../../layouts/Base.astro'
 import Diff from '../../components/Diff.astro'
 import Preview from '../../components/Preview.astro'
@@ -15,12 +15,12 @@ import { formatTime, sizeDelta } from '../../lib/ui/format'
 import { algPage as copy, changeKinds, site, writeErrors } from '../../copy'
 import { sql } from '../../lib/server/db'
 import {
-  createAlg, findAlg, findAlgByPageId, getRevision, history, latestRevision, previousRevision, purgeOldIpHashes, saveRevision,
-  type AlgRow, type RevisionRow
+  createAlg, findAlg, findAlgByPageId, getRevision, history, latestRevision, purgeOldIpHashes, saveRevision,
+  type AlgRow
 } from '../../lib/server/algs'
 import { caseNaming } from '../../lib/server/case-pages'
 import { setNames } from '../../lib/server/set-pages'
-import { disallowedLinks, renderMarkdown } from '../../lib/markdown'
+import { disallowedLinks } from '../../lib/markdown'
 import { editingDisabled, editorHashes, isProtected, LIMITS, writeRefusal } from '../../lib/server/policy'
 
 // An alg's page id (/alg/<id>) or its sequence. An id loads the page in place, with a canonical link to its
@@ -101,7 +101,7 @@ if (analysis && Astro.request.method === 'POST') {
 
 // ---- Reads ----
 const q = Astro.url.searchParams
-const action = q.get('action') ?? (q.has('diff') ? 'diff' : q.has('oldid') ? 'oldid' : 'view')
+const action = q.get('action') ?? 'view'
 const latest = alg ? await latestRevision(sql, alg.id) : undefined
 // A case that exists has its id (reading never makes one: an F2L case that no alg has yet has no page to link).
 const freshIds = fresh !== undefined && alg === undefined ? await caseIdsOf(sql, fresh, false) : new Map<string, string>()
@@ -109,13 +109,6 @@ const shownAnalysis: AnalysisView | undefined = alg?.analysis ?? (fresh !== unde
 const protectedPage = alg !== undefined && isProtected(alg.page_id)
 const canEdit = !!alg && !protectedPage && !editingDisabled()
 
-let rev: RevisionRow | undefined
-let prev: RevisionRow | undefined
-if (alg && (action === 'diff' || action === 'oldid')) {
-  rev = await getRevision(sql, alg.id, Number(q.get(action)))
-  if (rev && action === 'diff') prev = await previousRevision(sql, alg.id, rev.id)
-  if (!rev) Astro.response.status = 404
-}
 const { names, urlNames } = await caseNaming(sql, shownAnalysis?.sets.map((s) => s.id) ?? [])
 const caseName = (setId: string, caseId: string) => names.get(`${setId}/${caseId}`)
 const caseUrlName = (setId: string, caseId: string) => urlNames.get(`${setId}/${caseId}`)
@@ -138,7 +131,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
         <nav class="tabs" aria-label="Page">
           <a href={algPath(canonical)} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.alg}</a>
           {canEdit && <a href={algPath(canonical, 'action=edit')} aria-current={editView ? 'page' : undefined}>{copy.tabs.edit}</a>}
-          <a href={algPath(canonical, 'action=history')} aria-current={action === 'history' || action === 'diff' || action === 'oldid' ? 'page' : undefined}>{copy.tabs.history}</a>
+          <a href={algPath(canonical, 'action=history')} aria-current={action === 'history' ? 'page' : undefined}>{copy.tabs.history}</a>
         </nav>
       )}
       {error && <p class="error" role="alert">{error}</p>}
@@ -160,7 +153,7 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
             {rows.map((r, i) => (
               <li>
                 <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
-                {' · '}<a href={algPath(canonical, `diff=${r.id}`)}>{changeKinds[r.kind]}</a>
+                {' · '}<a href={`/diff/${r.id}`}>{changeKinds[r.kind]}</a>
                 {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                 {r.summary && <> · <span class="summary">{r.summary}</span></>}
                 {i > 0 && canEdit && (
@@ -175,16 +168,6 @@ const title = site.pageTitle(!canonical ? copy.notAnAlgTitle : editView ? copy.t
             ))}
           </ol>
         </section>
-      ) : !editView && rev ? (
-        <section>
-          <p class="hint">
-            {copy.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
-            {action === 'diff' ? <a href={algPath(canonical, `oldid=${rev.id}`)}>{copy.viewThisVersion}</a> : <a href={algPath(canonical, `diff=${rev.id}`)}>{copy.whatChanged}</a>}
-          </p>
-          {action === 'diff' ? <Diff before={prev?.body ?? ''} after={rev.body} /> : <div class="prose" set:html={renderMarkdown(rev.body)}></div>}
-        </section>
-      ) : !editView && (action === 'diff' || action === 'oldid') ? (
-        <p class="error">{writeErrors.revisionMissing}</p>
       ) : (
         <>
           {editView && (

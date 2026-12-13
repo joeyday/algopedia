@@ -52,6 +52,12 @@ export async function findAlgByPageId (sql: Sql, pageId: string): Promise<AlgRow
   return row !== undefined ? await current(sql, row) : undefined
 }
 
+/** The alg with this row id, with analysis by the running analyzer. */
+export async function findAlgById (sql: Sql, id: number): Promise<AlgRow | undefined> {
+  const [row] = await sql<AlgRow[]>`select id, page_id, canonical, created_at, analysis, analyzer_version from algs where id = ${id}`
+  return row !== undefined ? await current(sql, row) : undefined
+}
+
 /** A row with analysis by the running analyzer: as it is, reanalyzed if it's older, or recomputed in memory if a newer analyzer wrote it. */
 async function current (sql: Sql, row: AlgRow): Promise<AlgRow> {
   if (row.analyzer_version === ANALYZER_VERSION) return row

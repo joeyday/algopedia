@@ -146,7 +146,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     const slug = encodeURIComponent(SUNE)
     const pages = [
       '/set/OLL', algPagePath(), `/submit?alg=${slug}`,
-      '/search?q=zamboni', '/recent-changes', '/set/OLL/Sune?action=history', `/set/OLL/${sune.caseId}?diff=${(await revisions(sune.caseId)).at(-1) ?? 0}`
+      '/search?q=zamboni', '/recent-changes', '/set/OLL/Sune?action=history', `/diff/${(await revisions(sune.caseId)).at(-1) ?? 0}`
     ]
     for (const path of pages) {
       const r = await get(path)
@@ -488,6 +488,128 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     const location = await saveCase(other, 'OLL %2Ehtml')
     expect(location).toBe('/set/OLL/%252Ehtml')
     expect((await get(location ?? '')).status).toBe(200)
+  })
+
+  describe('revision links', () => {
+    const algRevisions = async (): Promise<number[]> => (await db.sql<Array<{ id: number }>>`select id from revisions where alg_id is not null order by id`).map((r) => r.id)
+    const methodRevisions = async (): Promise<number[]> => (await db.sql<Array<{ id: number }>>`select id from revisions where method_id is not null order by id`).map((r) => r.id)
+    const saveAlgBody = async (body: string): Promise<void> => {
+      const alg = await algPageId()
+      const base = (await algRevisions()).at(-1) ?? 0
+      expect((await post(`/alg/${alg}?action=edit`, { intent: 'save', base_revision_id: String(base), body, summary: '' })).status).toBe(303)
+    }
+    const saveMethod = async (id: string, name: string, body: string): Promise<void> => {
+      const base = (await methodRevisions()).at(-1) ?? 0
+      expect((await post(`/method/${id}?action=edit`, { intent: 'save', base_revision_id: String(base), name, aliases: '', set: SET_ID.OLL, body, summary: '' })).status).toBe(303)
+    }
+
+    it('shows each kind of page\'s revision and diff at /revision/<id> and /diff/<id>, linked to the page and its history', async () => {
+      await createAlgFor(SUNE)
+      await saveAlgBody('alg first words')
+      await saveAlgBody('alg second words')
+      await saveSet('OLL')
+      await saveSet('OLL', ['Orientation'])
+      await saveCase(sune.caseId, 'OLL 27', ['Sune'], 'case first words')
+      await saveCase(sune.caseId, 'OLL 27', ['Sune'], 'case second words')
+      expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
+      const methodId = await methodPageId('CFOP')
+      await saveMethod(methodId, 'CFOP', 'method first words')
+      await saveMethod(methodId, 'CFOP', 'method second words')
+      const cases = [
+        { what: 'alg', ids: await algRevisions(), page: algPagePath(), words: 'alg' },
+        { what: 'set', ids: await revisions(SET_ID.OLL), page: '/set/OLL', words: '' },
+        { what: 'case', ids: await revisions(sune.caseId), page: '/set/OLL/27', words: 'case' },
+        { what: 'method', ids: await methodRevisions(), page: '/method/CFOP', words: 'method' }
+      ]
+      for (const { what, ids, page, words } of cases) {
+        const old = ids.at(-2) ?? 0
+        const latest = ids.at(-1) ?? 0
+        const revision = await get(`/revision/${old}`)
+        expect(revision.status, what).toBe(200)
+        expect(canonical(revision.html), what).toBe(`/revision/${old}`)
+        expect(revision.html, what).toContain(`Revision ${old},`)
+        if (words !== '') expect(revision.html, what).toContain(`${words} first words`)
+        expect(hrefs(revision.html), what).toContain(`/diff/${old}`)
+        expect(hrefs(revision.html), what).toContain(page)
+        expect(hrefs(revision.html), what).toContain(`${page}?action=history`)
+        const diff = await get(`/diff/${latest}`)
+        expect(diff.status, what).toBe(200)
+        expect(canonical(diff.html), what).toBe(`/diff/${latest}`)
+        expect(diff.html, what).toContain(`Revision ${latest},`)
+        expect(hrefs(diff.html), what).toContain(`/revision/${latest}`)
+        expect(hrefs(diff.html), what).toContain(`${page}?action=history`)
+        if (words !== '') expect(diff.html, what).toMatch(/<(ins|del)[ >]/)
+        // The page's own history and recent changes link the same URLs.
+        const history = await get(`${page}?action=history`)
+        expect(hrefs(history.html), what).toContain(`/diff/${old}`)
+        expect(history.html, what).not.toMatch(/[?&;]diff=/)
+        expect(hrefs((await get('/recent-changes')).html), what).toContain(`/diff/${latest}`)
+      }
+      expect((await get('/recent-changes')).html).not.toMatch(/[?&;](diff|oldid)=/)
+    })
+
+    it('reaches a revision of a renamed page, and not the page that has taken its old name', async () => {
+      await saveSet('OLL')
+      await saveCase(sune.caseId, 'OLL 27', [], 'sune words')
+      const [first = 0] = await revisions(sune.caseId)
+      await saveCase(sune.caseId, 'Renamed', [], 'renamed words')
+      await saveCase(other, 'OLL 27', [], 'other words')
+      const [otherFirst = 0] = await revisions(other)
+      const old = await get(`/revision/${first}`)
+      expect(old.status).toBe(200)
+      expect(old.html).toContain('sune words')
+      expect(old.html).not.toContain('other words')
+      expect(old.html).toContain(sune.caseId)
+      expect(hrefs(old.html)).toContain('/set/OLL/Renamed?action=history')
+      const oll = findSet(SET_ID.OLL)
+      const taken = await get(`/revision/${otherFirst}`)
+      expect(taken.status).toBe(200)
+      expect(taken.html).toContain('other words')
+      expect(hrefs(taken.html).filter((h) => h.endsWith('?action=history'))).toEqual([`${casePath('OLL', other, '', oll === undefined ? '' : (await setCaseAddresses(db.sql, oll)).get(other))}?action=history`])
+      expect((await get(`/diff/${first}`)).status).toBe(200)
+    })
+
+    it('answers an id that is not a revision, or not a number, with a 404', async () => {
+      await saveSet('OLL')
+      const [first = 0] = await revisions(SET_ID.OLL)
+      expect((await get(`/revision/${first}`)).status).toBe(200)
+      for (const id of [String(first + 1000), '0', '-1', '1.5', 'abc', '1e2', '0' + String(first), '99999999999999999999', '%20']) {
+        expect((await get(`/revision/${id}`)).status, `/revision/${id}`).toBe(404)
+        expect((await get(`/diff/${id}`)).status, `/diff/${id}`).toBe(404)
+      }
+    })
+
+    it('no longer treats ?oldid or ?diff on a page as a revision view', async () => {
+      await createAlgFor(SUNE)
+      await saveAlgBody('alg first words')
+      await saveSet('OLL')
+      const [algRev = 0] = await algRevisions()
+      const [setRev = 0] = await revisions(SET_ID.OLL)
+      for (const [path, id] of [[algPagePath(), algRev], ['/set/OLL', setRev]] as const) {
+        for (const key of ['oldid', 'diff']) {
+          const r = await get(`${path}?${key}=${id}`)
+          expect(r.status, path).toBe(200)
+          expect(r.html, path).not.toContain(`Revision ${id},`)
+        }
+      }
+    })
+
+    it('restores an old revision from its page', async () => {
+      await createAlgFor(SUNE)
+      await saveAlgBody('alg first words')
+      await saveAlgBody('alg second words')
+      const ids = await algRevisions()
+      const old = ids.at(-2) ?? 0
+      const latest = ids.at(-1) ?? 0
+      const view = await get(`/revision/${old}`)
+      const alg = await algPageId()
+      expect(view.html).toContain(`action="/alg/${alg}?action=history"`)
+      expect(view.html).toContain(`name="revision_id" value="${old}"`)
+      expect((await get(`/revision/${latest}`)).html).not.toContain('name="intent" value="restore"')
+      const r = await post(`/alg/${alg}?action=history`, { intent: 'restore', revision_id: String(old), base_revision_id: String(latest) })
+      expect(r.status, r.html).toBe(303)
+      expect((await db.sql<Array<{ body: string }>>`select body from revisions where alg_id is not null order by id desc limit 1`)[0]?.body).toBe('alg first words')
+    })
   })
 
   const createAlgFor = async (text: string): Promise<void> => {

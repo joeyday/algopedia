@@ -1,0 +1,136 @@
+---
+// One revision of any kind of page (alg, set, case or method), whatever the page
+// is called now: an old version of it, or what the revision changed. It is the
+// page's own view with its heading and tabs, which link to its current version and
+// its history, and it serves /revision/<id> and /diff/<id> (see
+// src/pages/revision/[id].astro). Which page a revision belongs to is found from
+// its id alone (see src/lib/server/revision-target.ts).
+import Base from '../layouts/Base.astro'
+import Breadcrumbs from './Breadcrumbs.astro'
+import CaseDiff from './CaseDiff.astro'
+import Diff from './Diff.astro'
+import MethodDiff from './MethodDiff.astro'
+import PageHeading from './PageHeading.astro'
+import SetDiff from './SetDiff.astro'
+import { algPath, casePath, setPath } from '../lib/alg-url'
+import { EMPTY_CASE_RECORD } from '../lib/case-names'
+import { methodPath } from '../lib/method-names'
+import { EMPTY_SET_RECORD, setDescription, setLabel } from '../lib/set-names'
+import { renderMarkdown } from '../lib/markdown'
+import { sql } from '../lib/server/db'
+import { setCaseAddresses } from '../lib/server/case-addresses'
+import { caseGroupCrumbs } from '../lib/server/group-pages'
+import { setLabels, setNames } from '../lib/server/set-pages'
+import type { RevisionTarget } from '../lib/server/revision-target'
+import { editingDisabled, isProtected } from '../lib/server/policy'
+import { formatTime } from '../lib/ui/format'
+import { algPage as copy, casePage, methodPage, setPage, site } from '../copy'
+
+interface Props {
+  target: RevisionTarget
+  /** An old version of the page, or what the revision changed. */
+  mode: 'revision' | 'diff'
+}
+const { target, mode } = Astro.props
+const { rev } = target
+const diff = mode === 'diff'
+
+const labels = target.kind === 'case' || target.kind === 'set' ? await setLabels(sql) : new Map<string, string>()
+const setName = target.kind === 'case' || target.kind === 'set' ? labels.get(target.set.id) ?? target.set.name : ''
+const addresses = target.kind === 'case' ? await setCaseAddresses(sql, target.set) : new Map<string, string>()
+const names = target.kind === 'method' ? await setNames(sql) : new Map<string, string>()
+
+// The page as it is now: its URL, the id URL that forms post to, its name and whether it can be edited.
+const pageId = target.kind === 'alg' ? target.alg.page_id : target.kind === 'method' ? target.method.pageId : target.kind === 'set' ? target.set.id : target.caseId
+const tab = (query = ''): string =>
+  target.kind === 'alg'
+    ? algPath(target.alg.canonical, query)
+    : target.kind === 'set'
+      ? setPath(setName, query)
+      : target.kind === 'case'
+        ? casePath(setName, target.caseId, query, addresses.get(target.caseId))
+        : methodPath(target.method.name, query)
+const postUrl = target.kind === 'alg' ? `/alg/${pageId}` : target.kind === 'method' ? `/method/${pageId}` : target.kind === 'set' ? `/set/${pageId}` : casePath(target.set.id, target.caseId)
+const canEdit = !isProtected(pageId) && !editingDisabled()
+const pageName = target.kind === 'alg'
+  ? target.alg.canonical
+  : target.kind === 'set'
+    ? setName
+    : target.kind === 'case'
+      ? target.current.name ? casePage.namedTitle(setName, target.current.name) : casePage.title(setName, target.caseId)
+      : target.method.name
+const title = site.pageTitle(diff ? copy.titleDiff(pageName, rev.id) : copy.titleRevision(pageName, rev.id))
+const self = diff ? `/diff/${rev.id}` : `/revision/${rev.id}`
+const crumbs = target.kind === 'case'
+  ? [
+      { label: setName, href: setPath(setName) },
+      ...(await caseGroupCrumbs(sql, target.set, target.caseId)).map((c) => ({ label: c.name, href: c.path })),
+      { label: target.current.name ?? casePage.title(setName, target.caseId) }
+    ]
+  : []
+---
+<Base title={title} canonical={self}>
+  {target.kind === 'alg' ? (
+    <h1 class="alg-title"><code>{target.alg.analysis.moves}{target.alg.analysis.closingRotation && <span class="closing"> [{target.alg.analysis.closingRotation}]</span>}</code></h1>
+    <p class="id-line">{copy.idLine} <code>{target.alg.page_id}</code></p>
+  ) : target.kind === 'set' ? (
+    <PageHeading name={diff ? target.current.name : target.rev.name} idLine={{ label: setPage.idLine, id: target.set.id, always: true }} aliases={diff ? target.current.aliases : target.rev.aliases} aliasesLabel={setPage.aliasesLabel}>{target.set.name}</PageHeading>
+    <p class="lede">{setDescription(target.set.id)}</p>
+  ) : target.kind === 'case' ? (
+    <Breadcrumbs items={crumbs} />
+    <PageHeading name={diff ? target.current.name : target.rev.name} idLine={{ label: casePage.idLine(setName), id: target.caseId }} aliases={diff ? target.current.aliases : target.rev.aliases} aliasesLabel={casePage.aliasesLabel}>{setName} case <code>{target.caseId}</code></PageHeading>
+  ) : (
+    <PageHeading name={diff ? target.method.name : target.rev.name} idLine={{ label: methodPage.idLine, id: target.method.pageId }} aliases={diff ? target.method.aliases : target.rev.aliases} aliasesLabel={methodPage.aliasesLabel} />
+  )}
+  <nav class="tabs" aria-label="Page">
+    <a href={tab()}>{target.kind === 'alg' ? copy.tabs.alg : target.kind === 'set' ? setPage.tabs.set : target.kind === 'case' ? casePage.tabs.case : methodPage.tabs.method}</a>
+    {canEdit && <a href={tab('action=edit')}>{copy.tabs.edit}</a>}
+    <a href={tab('action=history')} aria-current="page">{copy.tabs.history}</a>
+  </nav>
+
+  <section>
+    <p class="hint">
+      {copy.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
+      {diff ? <a href={`/revision/${rev.id}`}>{copy.viewThisVersion}</a> : <a href={`/diff/${rev.id}`}>{copy.whatChanged}</a>}
+    </p>
+    {canEdit && rev.id !== target.latestId && (
+      <form method="post" action={`${postUrl}?action=history`} class="restore">
+        <input type="hidden" name="intent" value="restore" />
+        <input type="hidden" name="revision_id" value={rev.id} />
+        <input type="hidden" name="base_revision_id" value={target.latestId} />
+        <button type="submit" class="link">{copy.restoreButton}</button>
+      </form>
+    )}
+    {target.kind === 'alg' ? (
+      diff ? <Diff before={target.prev?.body ?? ''} after={target.rev.body} /> : <div class="prose" set:html={renderMarkdown(target.rev.body)}></div>
+    ) : target.kind === 'set' ? (
+      diff ? <SetDiff before={target.prev ?? EMPTY_SET_RECORD} after={target.rev} /> : (
+        target.rev.body.trim() ? <div class="prose" set:html={renderMarkdown(target.rev.body)}></div> : <p class="hint">{setPage.emptyBody}</p>
+      )
+    ) : target.kind === 'case' ? (
+      diff ? <CaseDiff before={target.prev ?? EMPTY_CASE_RECORD} after={target.rev} /> : (
+        target.rev.body.trim() ? <div class="prose" set:html={renderMarkdown(target.rev.body)}></div> : <p class="hint">{casePage.emptyBody}</p>
+      )
+    ) : diff ? <MethodDiff before={target.prev} after={target.rev} setNames={names} /> : (
+      <>
+        <h2>{methodPage.setsHeading}</h2>
+        <p>{target.rev.setIds.length === 0 ? <span class="hint">{methodPage.noSets}</span> : target.rev.setIds.map((id, i) => <>{i > 0 && ' → '}{setLabel(id, names.get(id))}</>)}</p>
+        <h2>{methodPage.aboutHeading}</h2>
+        {target.rev.body.trim() !== '' ? <div class="prose" set:html={renderMarkdown(target.rev.body)}></div> : <p class="hint">{methodPage.emptyBody}</p>}
+      </>
+    )}
+  </section>
+</Base>
+
+<style>
+  .alg-title { font-size: clamp(22px, 5vw, 30px); overflow-wrap: anywhere; margin: 24px 0 12px; }
+  .alg-title code { font-weight: 600; }
+  .id-line { margin: -4px 0 12px; color: var(--muted); }
+  .lede { color: var(--muted); max-width: 65ch; }
+  h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }
+  .tabs a { padding: 6px 12px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  form.restore { margin: 0 0 16px; }
+  .prose { max-width: 65ch; }
+</style>

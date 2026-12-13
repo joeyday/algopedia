@@ -1,0 +1,13 @@
+---
+// /diff/<id>: what revision <id> changed, found from the id alone, so the link
+// reaches that revision whatever its page is called now. These are the only
+// revision URLs; a page's own URL has no ?oldid or ?diff.
+import RevisionView from '../../components/RevisionView.astro'
+import { sql } from '../../lib/server/db'
+import { findRevisionTarget, parseRevisionId } from '../../lib/server/revision-target'
+
+const id = parseRevisionId(Astro.params.id)
+const target = id !== undefined ? await findRevisionTarget(sql, id, true) : undefined
+if (target === undefined) return new Response(null, { status: 404 })
+---
+<RevisionView target={target} mode="diff" />
