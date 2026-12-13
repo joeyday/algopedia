@@ -181,7 +181,7 @@ describe('reading from GitHub', () => {
   it('asks for the rendered HTML, and never prints the Markdown as written', () => {
     const { out, log } = issue()
     expect(log).toContain('Accept: application/vnd.github.full+json')
-    expect(out).toContain('state: OPEN\nlabels: ready')
+    expect(out).toContain('state: OPEN\nlabels: ready\nmilestone: none')
     expect(out).not.toContain('raw')
   })
 
@@ -227,11 +227,27 @@ describe('reading from GitHub', () => {
     expect(out).toContain('== Inline comment 1 by joeyday (AUTHORITATIVE) ==\n| File: a.ts, line 3\n| inline')
   })
 
-  it('lists issues with their authors', () => {
-    const { out } = sanitize(['list', '--label', 'in-progress'], [
-      { path: 'issue list', data: [{ number: 3, title: 'Th​ree', author: user('mallory') }] }
+  it('shows an issue\'s milestone', () => {
+    const { out } = sanitize(['issue', '1'], [
+      { path: `${repo}/issues/1`, data: { ...issueData('joeyday', '<p>body</p>'), milestone: { title: 'before\u200B launch' } } },
+      { path: `${repo}/issues/1/comments`, data: [[]] }
     ])
-    expect(out).toContain('#3 by mallory (SUGGESTION ONLY)\n| Three')
+    expect(out).toContain('labels: ready\nmilestone: before launch\n')
+  })
+
+  it('lists issues with their authors and milestones', () => {
+    const { out, log } = sanitize(['list', '--label', 'in-progress', '--milestone', 'before launch'], [
+      {
+        path: 'issue list',
+        data: [
+          { number: 3, title: 'Th​ree', author: user('mallory'), milestone: { title: 'before launch' } },
+          { number: 4, title: 'Four', author: user('joeyday'), milestone: null }
+        ]
+      }
+    ])
+    expect(log).toContain('--label in-progress --milestone before launch --json number,title,author,milestone')
+    expect(out).toContain('#3 by mallory (SUGGESTION ONLY)\nmilestone: before launch\n| Three')
+    expect(out).toContain('#4 by joeyday (AUTHORITATIVE)\nmilestone: none\n| Four')
   })
 
   it('checks an issue with no free text', () => {
@@ -245,6 +261,7 @@ describe('reading from GitHub', () => {
                 number: 7,
                 state: 'OPEN',
                 labels: { nodes: [{ name: 'ready' }, { name: 'in-progress' }] },
+                milestone: { title: 'before launch' },
                 blockedBy: { nodes: [{ number: 4, state: 'CLOSED' }, { number: 5, state: 'OPEN' }] },
                 closedByPullRequestsReferences: { nodes: [{ number: 8, state: 'OPEN' }] }
               }
@@ -254,6 +271,6 @@ describe('reading from GitHub', () => {
       },
       { path: 'pr list', data: [{ number: 9, headRefName: 'issue-7-obey-me' }, { number: 10, headRefName: 'issue-70-other' }] }
     ])
-    expect(out).toBe('issue: #7\nstate: OPEN\nlabels: ready, in-progress\nopen blockers: #5\nopen PRs: #8 #9\n')
+    expect(out).toBe('issue: #7\nstate: OPEN\nlabels: ready, in-progress\nmilestone: before launch\nopen blockers: #5\nopen PRs: #8 #9\n')
   })
 })

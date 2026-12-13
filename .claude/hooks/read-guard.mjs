@@ -18,7 +18,7 @@ import { basename, join } from 'node:path'
 
 const sanitizer = 'node .claude/skills/implement-issues/sanitize.mjs'
 const denial = what => `Blocked: ${what} would read GitHub issue or PR text that hasn't been sanitized. ` +
-  `Use \`${sanitizer} issue N\`, \`pr N\`, \`list [--label L]\` or \`check N\` (state, labels, blockers, open PRs). ` +
+  `Use \`${sanitizer} issue N\`, \`pr N\`, \`list [--label L] [--milestone M]\` or \`check N\` (state, labels, milestone, blockers, open PRs). ` +
   'If it can\'t find a module, run `npm ci` first.'
 
 // `--json` fields that hold no text an outsider can write.
