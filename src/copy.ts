@@ -259,6 +259,10 @@ export const algPage = {
   metaDescription: (alg: string, sets: string) => `${alg}: ${sets !== '' ? sets : '3×3×3 alg'} on ${SITE_NAME}.`,
   titleEditing: (alg: string) => `${alg} (editing)`,
   titleHistory: (alg: string) => `${alg} (history)`,
+  /** The title of /revision/<id>, for any kind of page; `page` is its name. */
+  titleRevision: (page: string, id: number) => `${page} (revision ${id})`,
+  /** The title of /diff/<id>. */
+  titleDiff: (page: string, id: number) => `${page} (changes in revision ${id})`,
   idLine: 'Alg id',
   tabs: { alg: 'Alg', edit: 'Edit', history: 'History' },
 

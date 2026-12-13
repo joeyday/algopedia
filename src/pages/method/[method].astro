@@ -3,7 +3,8 @@
 // same page in place, with a canonical link to the name. Other spellings of the
 // name redirect there (301), and so do its old names and aliases (302), unless
 // another method has taken them since. Views follow the other pages:
-// ?action=edit, ?action=history, ?oldid=N and ?diff=N. An edit revises the
+// ?action=edit and ?action=history (a revision has its own URLs,
+// /revision/<id> and /diff/<id>). An edit revises the
 // whole record (name, aliases, alg sets and community text) at once, so
 // renaming is just an edit.
 import Base from '../../layouts/Base.astro'
@@ -24,10 +25,9 @@ import { sql } from '../../lib/server/db'
 import { purgeOldIpHashes } from '../../lib/server/algs'
 import { setNames } from '../../lib/server/set-pages'
 import {
-  findMethod, findMethodByPageId, getMethodRevision, methodHistory, previousMethodRevision, saveMethodRevision, type MethodRevisionRow
+  findMethod, findMethodByPageId, getMethodRevision, methodHistory, saveMethodRevision
 } from '../../lib/server/methods'
 import { methodFormError, methodRefusal, readMethodForm } from '../../lib/server/method-form'
-import { renderMarkdown } from '../../lib/markdown'
 import { editingDisabled, editorHashes, isProtected, writeRefusal } from '../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../lib/ui/format'
 import { algPage, changeKinds, methodPage as copy, site, writeErrors } from '../../copy'
@@ -112,17 +112,9 @@ if (Astro.request.method === 'POST' && method !== undefined) {
 
 // ---- Reads ----
 const q = Astro.url.searchParams
-const action = q.get('action') ?? (q.has('diff') ? 'diff' : q.has('oldid') ? 'oldid' : 'view')
-let rev: MethodRevisionRow | undefined
-let prev: MethodRevisionRow | undefined
-if (method !== undefined && (action === 'diff' || action === 'oldid')) {
-  rev = await getMethodRevision(sql, method.id, Number(q.get(action)))
-  if (rev !== undefined && action === 'diff') prev = await previousMethodRevision(sql, method.id, rev.id)
-  if (rev === undefined) Astro.response.status = 404
-}
+const action = q.get('action') ?? 'view'
 const rows = method !== undefined && action === 'history' ? await methodHistory(sql, method.id) : []
 const editView = method !== undefined && canEdit && (action === 'edit' || draft !== undefined)
-const shown: MethodRecord | undefined = action === 'oldid' && rev !== undefined ? rev : method
 const names = await setNames(sql)
 const tab = (query = ''): string => methodPath(method?.name ?? '', query)
 // What forms post to: the id URL, which keeps meaning this method however it is renamed.
@@ -138,7 +130,7 @@ const title = method === undefined
 const createUrl = editingDisabled() || requested === undefined || requested === '' ? null : `/?action=create&name=${encodeURIComponent(requested)}`
 ---
 <Base title={site.pageTitle(title)} canonical={method !== undefined ? methodPath(method.name) : undefined}>
-  {method === undefined || shown === undefined ? (
+  {method === undefined ? (
     <>
       <h1>{copy.notFound}</h1>
       <p set:html={copy.notFoundBody(escapeHtml(requested ?? ''), createUrl)}></p>
@@ -146,11 +138,11 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
     </>
   ) : (
     <>
-      <PageHeading name={shown.name} idLine={{ label: copy.idLine, id: method.pageId }} aliases={shown.aliases} aliasesLabel={copy.aliasesLabel} />
+      <PageHeading name={method.name} idLine={{ label: copy.idLine, id: method.pageId }} aliases={method.aliases} aliasesLabel={copy.aliasesLabel} />
       <nav class="tabs" aria-label="Page">
         <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.method}</a>
         {canEdit && <a href={tab('action=edit')} aria-current={editView ? 'page' : undefined}>{copy.tabs.edit}</a>}
-        <a href={tab('action=history')} aria-current={action === 'history' || action === 'diff' || action === 'oldid' ? 'page' : undefined}>{copy.tabs.history}</a>
+        <a href={tab('action=history')} aria-current={action === 'history' ? 'page' : undefined}>{copy.tabs.history}</a>
       </nav>
       {error !== undefined && <p class="error" role="alert">{error}</p>}
       {errorHtml !== undefined && <p class="error" role="alert" set:html={errorHtml}></p>}
@@ -162,7 +154,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
             {rows.map((r, i) => (
               <li>
                 <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
-                {' · '}<a href={tab(`diff=${r.id}`)}>{changeKinds[r.kind]}</a>
+                {' · '}<a href={`/diff/${r.id}`}>{changeKinds[r.kind]}</a>
                 {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                 {r.summary !== '' && <> · <span class="summary">{r.summary}</span></>}
                 {i > 0 && canEdit && (
@@ -177,23 +169,6 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
             ))}
           </ol>
         </section>
-      ) : !editView && (action === 'diff' || action === 'oldid') ? (
-        rev === undefined ? <p class="error">{writeErrors.revisionMissing}</p> : (
-          <section>
-            <p class="hint">
-              {algPage.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
-              {action === 'diff' ? <a href={tab(`oldid=${rev.id}`)}>{algPage.viewThisVersion}</a> : <a href={tab(`diff=${rev.id}`)}>{algPage.whatChanged}</a>}
-            </p>
-            {action === 'diff' ? <MethodDiff before={prev} after={rev} setNames={names} /> : (
-              <>
-                <h2>{copy.setsHeading}</h2>
-                <p>{rev.setIds.length === 0 ? <span class="hint">{copy.noSets}</span> : rev.setIds.map((id, i) => <>{i > 0 && ' → '}{setLabel(id, names.get(id))}</>)}</p>
-                <h2>{copy.aboutHeading}</h2>
-                {rev.body.trim() !== '' ? <div class="prose" set:html={renderMarkdown(rev.body)}></div> : <p class="hint">{copy.emptyBody}</p>}
-              </>
-            )}
-          </section>
-        )
       ) : (
         <>
           {editView && <MethodForm intent="save" record={content!} baseRevisionId={draft?.base ?? method.revisionId} action={postUrl('action=edit')} setNames={names} />}

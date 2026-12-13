@@ -1,6 +1,6 @@
 ---
-// One route per case, in the style of an alg page: ?action=edit,
-// ?action=history, ?oldid=N and ?diff=N. Every case the engine lists can be
+// One route per case, in the style of an alg page: ?action=edit and
+// ?action=history (a revision has its own URLs, /revision/<id> and /diff/<id>). Every case the engine lists can be
 // edited; its first edit creates its record. An edit revises the whole record
 // (canonical name, aliases and community text) at once.
 //
@@ -31,8 +31,8 @@ import { algsInSet } from '../../../lib/server/sets'
 import { caseCards, findSet } from '../../../lib/server/cases'
 import { purgeOldIpHashes } from '../../../lib/server/algs'
 import {
-  caseHistory, caseRecords, findCasePage, getCaseRevision, latestCaseRevision, previousCaseRevision, saveCaseRevision,
-  type CaseRevisionRow, type SaveCaseResult
+  caseHistory, caseRecords, findCasePage, getCaseRevision, latestCaseRevision, saveCaseRevision,
+  type SaveCaseResult
 } from '../../../lib/server/case-pages'
 import { findCase, setCaseAddresses, type FoundCase } from '../../../lib/server/case-addresses'
 import { setForSegment, setLabels } from '../../../lib/server/set-pages'
@@ -40,7 +40,7 @@ import { caseGroupCrumbs, findGroup } from '../../../lib/server/group-pages'
 import { at } from '../../../lib/at'
 import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, type CaseRecord } from '../../../lib/case-names'
 import { caseNameProblem, decodeSegment, parseCaseAliases, type CaseNameProblem } from '../../../lib/case-urls'
-import { disallowedLinks, renderMarkdown } from '../../../lib/markdown'
+import { disallowedLinks } from '../../../lib/markdown'
 import { editingDisabled, editorHashes, isProtected, LIMITS, writeRefusal } from '../../../lib/server/policy'
 import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
 import { algPage, casePage as copy, changeKinds, site, writeErrors } from '../../../copy'
@@ -179,7 +179,7 @@ if (card && Astro.request.method === 'POST') {
 
 // ---- Reads ----
 const q = Astro.url.searchParams
-const action = q.get('action') ?? (q.has('diff') ? 'diff' : q.has('oldid') ? 'oldid' : 'view')
+const action = q.get('action') ?? 'view'
 const page = card ? await findCasePage(sql, set.id, caseId) : undefined
 const latest = page ? await latestCaseRevision(sql, page.id) : undefined
 const current: CaseRecord = latest ?? EMPTY_CASE_RECORD
@@ -187,16 +187,8 @@ const current: CaseRecord = latest ?? EMPTY_CASE_RECORD
 // A spelling of the canonical address that isn't its own, such as /set/PLL/t-perm, gets a 301. An address the case has let go of gets a 302, since another case may take it later.
 if (card && via?.redirect !== undefined && Astro.request.method !== 'POST') return Astro.redirect(`${canonicalPath(caseId)}${Astro.url.search}`, via.redirect)
 
-let rev: CaseRevisionRow | undefined
-let prev: CaseRevisionRow | undefined
-if (card && (action === 'diff' || action === 'oldid')) {
-  rev = page && (await getCaseRevision(sql, page.id, Number(q.get(action))))
-  if (rev && action === 'diff') prev = await previousCaseRevision(sql, page!.id, rev.id)
-  if (!rev) Astro.response.status = 404
-}
 const rows = page && action === 'history' ? await caseHistory(sql, page.id) : []
 const editView = canEdit && (action === 'edit' || draft !== undefined)
-const shown: CaseRecord = action === 'oldid' && rev ? rev : current
 const pageName = current.name ? copy.namedTitle(setName, current.name) : copy.title(setName, caseId)
 const title = site.pageTitle(!card ? copy.notFound : editView ? copy.titleEditing(pageName) : action === 'history' ? copy.titleHistory(pageName) : pageName)
 const tab = (query = '') => canonicalPath(caseId, query)
@@ -219,11 +211,11 @@ const crumbs = [
     <p>{copy.notFoundBody(setName)}</p>
     ) : (
       <>
-        <PageHeading name={shown.name} idLine={idLine} aliases={shown.aliases} aliasesLabel={copy.aliasesLabel}>{setName} case <code>{caseId}</code></PageHeading>
+        <PageHeading name={current.name} idLine={idLine} aliases={current.aliases} aliasesLabel={copy.aliasesLabel}>{setName} case <code>{caseId}</code></PageHeading>
         <nav class="tabs" aria-label="Page">
           <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.case}</a>
           {canEdit && <a href={tab('action=edit')} aria-current={editView ? 'page' : undefined}>{copy.tabs.edit}</a>}
-          <a href={tab('action=history')} aria-current={action === 'history' || action === 'diff' || action === 'oldid' ? 'page' : undefined}>{copy.tabs.history}</a>
+          <a href={tab('action=history')} aria-current={action === 'history' ? 'page' : undefined}>{copy.tabs.history}</a>
         </nav>
         {error && <p class="error" role="alert">{error}</p>}
         {errorHtml && <p class="error" role="alert" set:html={errorHtml}></p>}
@@ -236,7 +228,7 @@ const crumbs = [
                 {rows.map((r, i) => (
                   <li>
                     <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
-                    {' · '}<a href={tab(`diff=${r.id}`)}>{changeKinds[r.kind]}</a>
+                    {' · '}<a href={`/diff/${r.id}`}>{changeKinds[r.kind]}</a>
                     {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                     {r.summary && <> · <span class="summary">{r.summary}</span></>}
                     {i > 0 && canEdit && (
@@ -252,18 +244,6 @@ const crumbs = [
               </ol>
             )}
           </section>
-        ) : !editView && rev ? (
-          <section>
-            <p class="hint">
-              {algPage.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
-              {action === 'diff' ? <a href={tab(`oldid=${rev.id}`)}>{algPage.viewThisVersion}</a> : <a href={tab(`diff=${rev.id}`)}>{algPage.whatChanged}</a>}
-            </p>
-            {action === 'diff' ? <CaseDiff before={prev ?? EMPTY_CASE_RECORD} after={rev} /> : (
-              rev.body.trim() ? <div class="prose" set:html={renderMarkdown(rev.body)}></div> : <p class="hint">{copy.emptyBody}</p>
-            )}
-          </section>
-        ) : !editView && (action === 'diff' || action === 'oldid') ? (
-          <p class="error">{writeErrors.revisionMissing}</p>
         ) : (
           <>
             {editView && (
