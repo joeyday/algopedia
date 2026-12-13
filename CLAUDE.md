@@ -10,7 +10,7 @@ Joey is the owner. He's a long-time software engineer and is opinionated about c
 
 ## Typography
 
-- **Proper primes and multiplication signs.** Write a prime as `′` (U+2032), never an apostrophe or a curly quote (`R′`, not `R'`), and a puzzle's dimensions with `×` (U+00D7), never the letter x (`3×3×3`, not `3x3x3`). This goes for code, copy, docs, issues and URLs (`/puzzle/3×3×3/set/PLL`). The ASCII forms are for typing: input accepts them and converts them, `'` to `′`, and an `x` between digits to `×` (only between digits, so Pyraminx keeps its x). Alg page URLs still use an ASCII apostrophe for now (see "Page URLs" in [`docs/design-spec.md`](docs/design-spec.md)); whether they switch is an open question in [`docs/backlog-questions.md`](docs/backlog-questions.md).
+- **Proper primes and multiplication signs.** Write a prime as `′` (U+2032), never an apostrophe or a curly quote (`R′`, not `R'`), and a puzzle's dimensions with `×` (U+00D7), never the letter x (`3×3×3`, not `3x3x3`), in code, copy, docs and issues, and in what the site stores and shows. URLs are the exception, and the two are handled the same way there: a canonical path spells them in ASCII (`/alg/R_U_R'`, `/puzzle/3x3x3/set/PLL`), and other spellings redirect to it (see "Page URLs" in [`docs/design-spec.md`](docs/design-spec.md)). Input accepts the ASCII forms and converts them, `'` to `′`, and an `x` between digits to `×` (only between digits, so Pyraminx keeps its x).
 
 ## Colors and theming
 
