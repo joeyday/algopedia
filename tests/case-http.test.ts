@@ -507,8 +507,8 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       await createAlgFor(SUNE)
       await saveAlgBody('alg first words')
       await saveAlgBody('alg second words')
-      await saveSet('OLL')
-      await saveSet('OLL', ['Orientation'])
+      expect((await edit('/set/OLL', SET_ID.OLL, 'OLL', [], 'set first words')).status).toBe(303)
+      expect((await edit('/set/OLL', SET_ID.OLL, 'OLL', ['Orientation'], 'set second words')).status).toBe(303)
       await saveCase(sune.caseId, 'OLL 27', ['Sune'], 'case first words')
       await saveCase(sune.caseId, 'OLL 27', ['Sune'], 'case second words')
       expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
@@ -517,7 +517,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       await saveMethod(methodId, 'CFOP', 'method second words')
       const cases = [
         { what: 'alg', ids: await algRevisions(), page: algPagePath(), words: 'alg' },
-        { what: 'set', ids: await revisions(SET_ID.OLL), page: '/set/OLL', words: '' },
+        { what: 'set', ids: await revisions(SET_ID.OLL), page: '/set/OLL', words: 'set' },
         { what: 'case', ids: await revisions(sune.caseId), page: '/set/OLL/27', words: 'case' },
         { what: 'method', ids: await methodRevisions(), page: '/method/CFOP', words: 'method' }
       ]
@@ -573,7 +573,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       await saveSet('OLL')
       const [first = 0] = await revisions(SET_ID.OLL)
       expect((await get(`/revision/${first}`)).status).toBe(200)
-      for (const id of [String(first + 1000), '0', '-1', '1.5', 'abc', '1e2', '0' + String(first), '99999999999999999999', '%20']) {
+      for (const id of [String(first + 1000), '0', '-1', '1.5', 'abc', '1e2', '0' + String(first), '99999999999999999999', '%20', '%2531', '%252531']) {
         expect((await get(`/revision/${id}`)).status, `/revision/${id}`).toBe(404)
         expect((await get(`/diff/${id}`)).status, `/diff/${id}`).toBe(404)
       }
@@ -583,9 +583,13 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       await createAlgFor(SUNE)
       await saveAlgBody('alg first words')
       await saveSet('OLL')
+      await saveCase(sune.caseId, 'OLL 27', [], 'case words')
+      expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
       const [algRev = 0] = await algRevisions()
       const [setRev = 0] = await revisions(SET_ID.OLL)
-      for (const [path, id] of [[algPagePath(), algRev], ['/set/OLL', setRev]] as const) {
+      const [caseRev = 0] = await revisions(sune.caseId)
+      const [methodRev = 0] = await methodRevisions()
+      for (const [path, id] of [[algPagePath(), algRev], ['/set/OLL', setRev], ['/set/OLL/27', caseRev], ['/method/CFOP', methodRev]] as const) {
         for (const key of ['oldid', 'diff']) {
           const r = await get(`${path}?${key}=${id}`)
           expect(r.status, path).toBe(200)

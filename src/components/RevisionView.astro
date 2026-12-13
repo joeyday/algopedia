@@ -88,9 +88,9 @@ const crumbs = target.kind === 'case'
     <a href={tab('action=history')} aria-current="page">{copy.tabs.history}</a>
   </nav>
 
-  <section>
+  <div>
     <p class="hint">
-      {copy.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}
+      {copy.revisionInfo(rev.id, formatTime(rev.created_at), rev.summary)}{' '}
       {diff ? <a href={`/revision/${rev.id}`}>{copy.viewThisVersion}</a> : <a href={`/diff/${rev.id}`}>{copy.whatChanged}</a>}
     </p>
     {canEdit && rev.id !== target.latestId && (
@@ -119,7 +119,7 @@ const crumbs = target.kind === 'case'
         {target.rev.body.trim() !== '' ? <div class="prose" set:html={renderMarkdown(target.rev.body)}></div> : <p class="hint">{methodPage.emptyBody}</p>}
       </>
     )}
-  </section>
+  </div>
 </Base>
 
 <style>
