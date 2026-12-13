@@ -99,8 +99,9 @@ export interface PuzzleForSegment { found: FoundPuzzle, byId: boolean }
 export async function puzzleForSegment (sql: Sql, segment: string): Promise<PuzzleForSegment | undefined> {
   const decoded = decodeSegment(segment)
   if (decoded !== undefined && isPageId(decoded)) {
+    // An 8-character segment is an id only if a puzzle has it; otherwise it's a name (`pyraminx`, `10x10x10`, or a puzzle called `abcd1234`).
     const puzzle = await findPuzzleByPageId(sql, decoded)
-    return puzzle !== undefined ? { found: { kind: 'current', puzzle }, byId: true } : undefined
+    if (puzzle !== undefined) return { found: { kind: 'current', puzzle }, byId: true }
   }
   const requested = puzzleNameFromSlug(segment)
   if (requested === undefined || requested === '') return undefined

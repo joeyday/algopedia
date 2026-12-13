@@ -20,8 +20,8 @@ export interface PuzzleRecord {
 
 export const TIMES = '×'
 
-/** Reads an ASCII `x` between two digits as the multiplication sign, and leaves any other x alone, so Pyraminx keeps its x. */
-export const readTimes = (text: string): string => text.replace(/(?<=\p{Nd})x(?=\p{Nd})/gu, TIMES)
+/** Reads an ASCII `x` (or `X`) between two digits as the multiplication sign, and leaves any other x alone, so Pyraminx keeps its x. */
+export const readTimes = (text: string): string => text.replace(/(?<=\p{Nd})[xX](?=\p{Nd})/gu, TIMES)
 
 /** Spells the multiplication signs between digits as an ASCII `x`, as URLs do. */
 export const spellTimes = (text: string): string => text.replace(/(?<=\p{Nd})×(?=\p{Nd})/gu, 'x')

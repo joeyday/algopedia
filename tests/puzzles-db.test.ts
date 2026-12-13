@@ -7,6 +7,7 @@ import { SET_ID, SET_PUZZLE_ID } from '../src/lib/analyzer/sets'
 import { isPageId } from '../src/lib/page-ids'
 import { currentMethods, findMethod, saveMethodRevision } from '../src/lib/server/methods'
 import { findPageById, pageKinds } from '../src/lib/server/page-ids'
+import { assignPageId } from '../src/lib/server/page-ids'
 import { currentPuzzles, findPuzzle, puzzleForSegment, savePuzzleRevision, setsPuzzle } from '../src/lib/server/puzzles'
 import { directTarget, search } from '../src/lib/server/search'
 import { parseQuery } from '../src/lib/search-query'
@@ -82,6 +83,17 @@ describe.skipIf(url === undefined)('puzzles', () => {
       expect(named).toBeGreaterThan(0)
     })
 
+    it('read an 8-character name as a name when no puzzle has that id', async () => {
+      const id = await make('abcd1234')
+      expect((await puzzleForSegment(db.sql, 'abcd1234'))).toMatchObject({ byId: false, found: { kind: 'current', puzzle: { id } } })
+      await make('10×10×10')
+      expect((await puzzleForSegment(db.sql, '10x10x10'))?.found.puzzle.name).toBe('10×10×10')
+      expect((await puzzleForSegment(db.sql, 'pyraminx'))).toBeUndefined()
+      await make('Pyraminx')
+      expect((await puzzleForSegment(db.sql, 'pyraminx'))?.found).toMatchObject({ kind: 'current', puzzle: { name: 'Pyraminx' } })
+      expect((await puzzleForSegment(db.sql, SET_PUZZLE_ID))?.byId).toBe(true)
+    })
+
     it('lead from a name, an alias or a name they had to the page', async () => {
       const id = await make('4×4×4', ['Revenge'])
       const [puzzle] = (await currentPuzzles(db.sql)).filter((p) => p.id === id)
@@ -94,6 +106,22 @@ describe.skipIf(url === undefined)('puzzles', () => {
       // Taken by another puzzle since, an old name is theirs.
       await make('4×4×4')
       expect(await findPuzzle(db.sql, '4x4x4')).toMatchObject({ kind: 'current' })
+    })
+  })
+
+  describe('names and ids that look alike across × and x', () => {
+    it('refuse a × name whose x spelling is a page id', async () => {
+      await db.sql`insert into pages (id, kind) values ('10x10x10', 'alg')`
+      expect(await savePuzzleRevision(db.sql, { baseRevisionId: 0, record: { name: '10×10×10', aliases: [], body: '' }, summary: '', kind: 'create', editor: NOBODY }))
+        .toMatchObject({ ok: false, reason: 'idTaken', id: '10x10x10' })
+      expect(await savePuzzleRevision(db.sql, { baseRevisionId: 0, record: { name: 'Big', aliases: ['10X10X10'], body: '' }, summary: '', kind: 'create', editor: NOBODY }))
+        .toMatchObject({ ok: false, reason: 'idTaken' })
+    })
+
+    it('assign no id that a × name spells with an x', async () => {
+      await make('10×10×10')
+      const ids = ['10x10x10', '10x10x10', 'fresh123']
+      expect(await assignPageId(db.sql, 'alg', () => ids.shift() ?? 'fresh999')).toBe('fresh123')
     })
   })
 
@@ -150,6 +178,8 @@ describe.skipIf(url === undefined)('puzzles', () => {
       await make('Square-1', ['Sq-1'])
       expect((await search(db.sql, 'Sq-1')).puzzles.hits.map((p) => p.name)).toEqual(['Square-1'])
       expect((await search(db.sql, '3x3x3')).puzzles.hits.map((p) => p.name)).toEqual(['3×3×3'])
+      expect((await search(db.sql, '3X3X3')).puzzles.hits.map((p) => p.name)).toEqual(['3×3×3'])
+      expect(await directTarget(db.sql, parseQuery('3X3X3'))).toEqual({ kind: 'puzzle', name: '3×3×3' })
       expect(await directTarget(db.sql, parseQuery('square-1'))).toEqual({ kind: 'puzzle', name: 'Square-1' })
     })
 

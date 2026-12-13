@@ -331,7 +331,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     for (const path of ['S23', '23', 'ZBLL_S23', 'S/ZBLL_S23', 'T/23', 'S/23/x', 'skip/23']) expect((await get(`/puzzle/3x3x3/set/ZBLL/${path}`)).status, path).toBe(404)
     // Its forms post to its id, under its set's id, which never change.
     const form = (await get('/puzzle/3x3x3/set/ZBLL/S/23?action=edit')).html
-    expect(form).toContain(`<form method="post" action="/puzzle/3x3x3/set/${SET_ID.ZBLL}/${inS}"`)
+    expect(form).toContain(`<form method="post" action="/puzzle/${SET_PUZZLE_ID}/set/${SET_ID.ZBLL}/${inS}"`)
     // A group page links to it, and the group's path to the group.
     expect(hrefs((await get('/puzzle/3x3x3/set/ZBLL/S')).html)).toContain('/puzzle/3x3x3/set/ZBLL/S/23')
   })
@@ -963,17 +963,17 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', puzzle: SET_PUZZLE_ID, name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
     const id = await methodPageId('CFOP')
     const form = await get(`/page/${id}?action=edit`)
-    expect(form.html).toContain(`action="/puzzle/3x3x3/method/${id}?action=edit"`)
+    expect(form.html).toContain(`action="/puzzle/${SET_PUZZLE_ID}/method/${id}?action=edit"`)
     const rev = async (): Promise<string> => String((await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where method_id = (select id from methods where page_id = ${id})`)[0]?.id ?? 0)
     expect((await post(`/puzzle/3x3x3/method/${id}?action=edit`, { intent: 'save', base_revision_id: await rev(), puzzle: SET_PUZZLE_ID, name: 'CFOP', aliases: '', set: SET_ID.OLL, body: 'x', summary: '' })).status).toBe(303)
-    expect((await get(`/page/${id}?action=history`)).html).toContain(`action="/puzzle/3x3x3/method/${id}?action=history"`)
+    expect((await get(`/page/${id}?action=history`)).html).toContain(`action="/puzzle/${SET_PUZZLE_ID}/method/${id}?action=history"`)
   })
 
   it('keeps a method\'s forms on the method however it is renamed, and reads a percent-encoded id', async () => {
     expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', puzzle: SET_PUZZLE_ID, name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
     const id = await methodPageId('CFOP')
     const stale = await get('/puzzle/3x3x3/method/CFOP?action=edit')
-    expect(stale.html).toContain(`action="/puzzle/3x3x3/method/${id}?action=edit"`)
+    expect(stale.html).toContain(`action="/puzzle/${SET_PUZZLE_ID}/method/${id}?action=edit"`)
     // Renamed, and another method takes the old name: the stale form still reaches the first.
     const rev = async (): Promise<string> => String((await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where method_id = (select id from methods where page_id = ${id})`)[0]?.id ?? 0)
     expect((await post(`/puzzle/3x3x3/method/${id}?action=edit`, { intent: 'save', base_revision_id: await rev(), puzzle: SET_PUZZLE_ID, name: 'Fridrich', aliases: '', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
@@ -1162,6 +1162,47 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       expect(hrefs(diff.html)).toContain('/puzzle/4x4x4/method/CFOP?action=history')
       expect((await get(`/page/${methodId}`)).status).toBe(200)
       expect(canonical((await get(`/page/${methodId}`)).html)).toBe('/puzzle/4x4x4/method/CFOP')
+    })
+
+    it('reads an 8-character segment as a name when no puzzle has it as an id', async () => {
+      await createPuzzle('10x10x10')
+      await createPuzzle('Pyraminx')
+      await createPuzzle('abcd1234')
+      expect((await get('/puzzle/10x10x10')).status).toBe(200)
+      expect(await get('/puzzle/pyraminx')).toMatchObject({ status: 301, location: '/puzzle/Pyraminx' })
+      expect((await get('/puzzle/Pyraminx')).status).toBe(200)
+      expect((await get('/puzzle/abcd1234')).status).toBe(200)
+      expect((await get('/puzzle/zzzzzzzz')).status).toBe(404)
+    })
+
+    it('reads an X between digits as × too, in the form and in search', async () => {
+      await createPuzzle('4X4X4', ['5X5'])
+      expect(hrefs((await get('/puzzle')).html)).toContain('/puzzle/4x4x4')
+      expect((await get('/puzzle/4x4x4')).html).toContain('4×4×4')
+      expect(await get('/puzzle/4X4X4')).toMatchObject({ status: 301, location: '/puzzle/4x4x4' })
+      for (const q of ['4x4x4', '4X4X4', '4×4×4']) {
+        expect(await get(`/search?q=${encodeURIComponent(q)}`), q).toMatchObject({ status: 302, location: '/puzzle/4x4x4' })
+      }
+      expect(await get('/search?q=5X5')).toMatchObject({ status: 302, location: '/puzzle/4x4x4' })
+    })
+
+    it('posts every form to the puzzle\'s id, which no rename of its name can change', async () => {
+      const action = (html: string, form: string): string | undefined => new RegExp(`<form method="post" action="([^"]*)"[^>]*id="${form}"`).exec(html)?.[1]
+      expect(action((await get('/puzzle/3x3x3/set/OLL?action=edit')).html, 'editor')).toBe(`/puzzle/${SET_PUZZLE_ID}/set/${SET_ID.OLL}?action=edit`)
+      expect((await get('/puzzle/3x3x3/set/OLL?action=history')).status).toBe(200)
+      expect((await createMethod(SET_PUZZLE_ID, 'CFOP')).status).toBe(303)
+      const method = await methodPageId('CFOP')
+      expect(action((await get('/puzzle/3x3x3/method/CFOP?action=edit')).html, 'editor')).toBe(`/puzzle/${SET_PUZZLE_ID}/method/${method}?action=edit`)
+      await createAlgFor(SUNE)
+      await saveSet('Orient')
+      await saveCase(sune.caseId, 'OLL 27')
+      expect(action((await get(`/puzzle/3x3x3/set/OLL/${sune.caseId}?action=edit`)).html, 'editor')).toBe(`/puzzle/${SET_PUZZLE_ID}/set/${SET_ID.OLL}/${sune.caseId}`)
+      // A renamed puzzle and a new one with its old name don't take the edit.
+      const [first = 0] = (await db.sql<Array<{ id: number }>>`select r.id from revisions r join puzzles p on p.id = r.puzzle_id where p.page_id = ${SET_PUZZLE_ID}`).map((r) => r.id)
+      expect((await post(`/puzzle/${SET_PUZZLE_ID}?action=edit`, { intent: 'save', base_revision_id: String(first), name: 'Cube', aliases: '', body: '', summary: '' })).status).toBe(303)
+      await createPuzzle('3×3×3')
+      const rev = (await revisions(SET_ID.OLL)).at(-1) ?? 0
+      expect((await post(`/puzzle/${SET_PUZZLE_ID}/set/${SET_ID.OLL}?action=edit`, { intent: 'save', base_revision_id: String(rev), name: 'Orient again', aliases: '', body: '', summary: '' })).status).toBe(303)
     })
 
     it('lists every method and every set at / and /set, with links to the new paths', async () => {

@@ -15,6 +15,7 @@ import PageHeading from './PageHeading.astro'
 import SetDiff from './SetDiff.astro'
 import { algPath, casePath, setPath } from '../lib/alg-url'
 import { EMPTY_CASE_RECORD } from '../lib/case-names'
+import { SET_PUZZLE_ID } from '../lib/analyzer/sets'
 import { methodPath } from '../lib/method-names'
 import { puzzlePath } from '../lib/puzzle-names'
 import { EMPTY_SET_RECORD, setDescription, setLabel } from '../lib/set-names'
@@ -64,10 +65,10 @@ const tab = (query = ''): string =>
 const postUrl = target.kind === 'alg'
   ? `/alg/${pageId}`
   : target.kind === 'method'
-    ? `${prefix}/method/${pageId}`
+    ? `/puzzle/${puzzles.find((p) => p.id === target.method.puzzleId)?.pageId ?? ''}/method/${pageId}`
     : target.kind === 'puzzle'
       ? `/puzzle/${pageId}`
-      : target.kind === 'set' ? `${prefix}/set/${pageId}` : casePath(prefix, target.set.id, target.caseId)
+      : target.kind === 'set' ? `/puzzle/${SET_PUZZLE_ID}/set/${pageId}` : casePath(`/puzzle/${SET_PUZZLE_ID}`, target.set.id, target.caseId)
 const canEdit = !isProtected(pageId) && !editingDisabled()
 const pageName = target.kind === 'alg'
   ? target.alg.canonical

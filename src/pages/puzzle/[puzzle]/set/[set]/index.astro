@@ -162,7 +162,7 @@ const editView = canEdit && (action === 'edit' || draft !== undefined)
 const name = setLabel(set.id, current.name)
 const tab = (query = '') => setPath(prefix, name, query)
 // What forms post to: the id URL, which doesn't change when the set is renamed.
-const postUrl = (query = ''): string => `${prefix}/set/${set.id}${query !== '' ? `?${query}` : ''}`
+const postUrl = (query = ''): string => `/puzzle/${puzzle.pageId}/set/${set.id}${query !== '' ? `?${query}` : ''}`
 
 // The normal view: what the template shows when it isn't the edit form or history.
 // Not just action === 'view', since ?action=edit without edit rights (or an unknown action) falls

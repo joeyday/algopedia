@@ -201,7 +201,7 @@ const editView = canEdit && (action === 'edit' || draft !== undefined)
 const pageName = current.name ? copy.namedTitle(setName, current.name) : copy.title(setName, caseId)
 const title = site.pageTitle(!card ? copy.notFound : editView ? copy.titleEditing(pageName) : action === 'history' ? copy.titleHistory(pageName) : pageName)
 const tab = (query = '') => canonicalPath(caseId, query)
-const postUrl = casePath(prefix, set.id, caseId) // the id URL, which doesn't change when the case is renamed
+const postUrl = casePath(`/puzzle/${puzzle.pageId}`, set.id, caseId) // the id URL, which doesn't change when the case is renamed
 // What the page shows when read, which an edit page shows as its preview, with a failed save's draft.
 const content: CaseRecord = editView ? draft?.record ?? current : current
 const idLine = { label: copy.idLine(setName), id: caseId }
@@ -242,7 +242,7 @@ const crumbs = [
                     {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                     {r.summary && <> · <span class="summary">{r.summary}</span></>}
                     {i > 0 && canEdit && (
-                      <form method="post" action={casePath(prefix, set.id, caseId, 'action=history')} class="inline">
+                      <form method="post" action={casePath(`/puzzle/${puzzle.pageId}`, set.id, caseId, 'action=history')} class="inline">
                         <input type="hidden" name="intent" value="restore" />
                         <input type="hidden" name="revision_id" value={r.id} />
                         <input type="hidden" name="base_revision_id" value={rows[0]!.id} />

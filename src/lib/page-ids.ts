@@ -39,6 +39,7 @@ export function randomPageId (random: (n: number) => number = randomBelow): stri
  * Undefined when the name can't be an id.
  */
 export function idLookalike (name: string): string | undefined {
-  const key = methodKey(name)
+  // A × is an x in an id, as in a URL (a puzzle called 10×10×10 is /puzzle/10x10x10).
+  const key = methodKey(name).replaceAll('×', 'x')
   return isPageId(key) ? key : undefined
 }

@@ -64,7 +64,7 @@ export function startPreview (document: Document): void {
     if (order === null) return
     // Sets of another puzzle than the one chosen are disabled, and saving drops them.
     const boxes = [...order.querySelectorAll<HTMLInputElement>('input[name="set"]')]
-    const ticked = (box: HTMLInputElement): boolean => box.checked && !box.disabled
+    const ticked = (box: HTMLInputElement): boolean => box.checked && !box.matches(':disabled')
     for (const list of all('sets')) {
       for (const box of boxes) {
         const item = list.querySelector<HTMLElement>(`[data-set="${box.value}"]`)

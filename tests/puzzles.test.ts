@@ -23,6 +23,9 @@ describe('the multiplication sign', () => {
     expect(readTimes('3x')).toBe('3x')
     expect(readTimes('3 x 3')).toBe('3 x 3')
     expect(readTimes('3×3×3')).toBe('3×3×3')
+    expect(readTimes('3X3X3')).toBe('3×3×3')
+    expect(readTimes('4X4x4 XL')).toBe('4×4×4 XL')
+    expect(readTimes('X3 Xmas')).toBe('X3 Xmas')
   })
   it('spells it as an x between digits in a URL, and leaves any other × alone', () => {
     expect(spellTimes('3×3×3')).toBe('3x3x3')
@@ -36,6 +39,8 @@ describe('the multiplication sign', () => {
     form.set('aliases', '4x4\nRevenge\n4×4\n 4x4x4 ')
     form.set('body', 'About')
     expect(readPuzzleForm(form).record).toEqual({ name: '4×4×4', aliases: ['4×4', 'Revenge'], body: 'About' })
+    form.set('name', '5X5X5')
+    expect(readPuzzleForm(form).record.name).toBe('5×5×5')
   })
   it('is read the same in the live preview as in a save', () => {
     expect(previewNames('puzzle', ' 2x2x2 ', '2x2\nPocket cube')).toEqual({ name: '2×2×2', aliases: ['2×2', 'Pocket cube'] })

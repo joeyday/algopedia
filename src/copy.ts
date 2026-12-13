@@ -199,7 +199,7 @@ export const methodPage = {
   // Editing
   nameLabel: 'Name',
   idLine: 'Method id',
-  nameHint: '(also its address; no other method may use it)',
+  nameHint: '(also its address; no other method on the same puzzle may use it)',
   aliasesLabel: 'Also known as',
   aliasesHint: '(other names for it, one per line; each also leads to this page)',
   puzzleLabel: 'Puzzle',
@@ -212,8 +212,7 @@ export const methodPage = {
   /** Field labels in diffs. */
   diffLabels: { name: 'Name', puzzle: 'Puzzle', aliases: 'Also known as', sets: 'Alg sets', body: 'Description' },
   /** Under the heading of a method page, linking to its puzzle. */
-  puzzleLine: 'Puzzle',
-  noPuzzleSets: 'This puzzle has no alg sets yet.'
+  puzzleLine: 'Puzzle'
 }
 
 /** The list of every puzzle, at /puzzle. */
@@ -238,7 +237,6 @@ export const puzzlePage = {
   noMethods: 'No method is on this puzzle yet.',
   /** HTML. Shown instead of noMethods when editing is on; `createUrl` opens the form for a new method. */
   noMethodsInvite: (createUrl: string) => `No method is on this puzzle yet. <a href="${createUrl}">Create one</a>.`,
-  createMethod: 'Create a method',
   setsHeading: 'Alg sets',
   noSets: 'This puzzle has no alg sets yet.',
   aboutHeading: 'About this puzzle',

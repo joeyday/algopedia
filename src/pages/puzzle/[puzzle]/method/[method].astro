@@ -130,7 +130,7 @@ const editView = method !== undefined && canEdit && (action === 'edit' || draft 
 const names = await setNames(sql)
 const tab = (query = ''): string => methodPath(prefix, method?.name ?? '', query)
 // What forms post to: the id URL, which keeps meaning this method however it is renamed or moved.
-const postUrl = (query: string): string => `${prefix}/method/${method?.pageId ?? ''}?${query}`
+const postUrl = (query: string): string => `/puzzle/${puzzle?.pageId ?? ''}/method/${method?.pageId ?? ''}?${query}`
 // What the page shows when read, which an edit page shows as its preview, with a failed save's draft.
 const content: MethodRecord | undefined = editView ? draft?.record ?? method : method
 // The sets of the puzzle it's on, which are the only ones it can use.

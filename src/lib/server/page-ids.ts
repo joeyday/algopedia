@@ -7,6 +7,7 @@
 import type postgres from 'postgres'
 import { ALG_SETS } from '../analyzer/sets'
 import { idLookalike, randomPageId, type PageKind } from '../page-ids'
+import { readTimes } from '../puzzle-names'
 
 type Sql = postgres.Sql | postgres.TransactionSql | postgres.ReservedSql
 
@@ -21,13 +22,13 @@ const MAX_TRIES = 100
  */
 async function idIsAName (sql: Sql, id: string, avoid: ReadonlySet<string>): Promise<boolean> {
   if (avoid.has(id) || ALG_SETS.some((s) => idLookalike(s.name) === id)) return true
-  const [doc] = await sql`select 1 from search_docs where kind in ('case', 'method', 'puzzle') and names @> array[search_fold(${id}::text)] limit 1`
+  const [doc] = await sql`select 1 from search_docs where kind in ('case', 'method', 'puzzle') and names && array[search_fold(${id}::text), search_fold(${readTimes(id)}::text)] limit 1`
   if (doc !== undefined) return true
   const [set] = await sql`
     select 1 from set_pages s
       join lateral (select name, aliases from revisions where set_page_id = s.id order by id desc limit 1) r on true,
       unnest(array[r.name] || r.aliases) as n
-    where n is not null and search_fold(n) = search_fold(${id}::text) limit 1`
+    where n is not null and search_fold(n) in (search_fold(${id}::text), search_fold(${readTimes(id)}::text)) limit 1`
   return set !== undefined
 }
 
