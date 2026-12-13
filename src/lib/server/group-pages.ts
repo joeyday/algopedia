@@ -3,13 +3,14 @@
 // a segment for each group down to it: /set/ZBLL/T. A segment is any address of
 // the grouping case in its own set, or "skip" for the skip group; the cases of
 // a group are below it (see ./case-addresses).
-import { caseGroupIds, enumerateCases } from '../analyzer/cases'
+import { caseGroupIds, listedCases } from './case-ids'
 import type { AlgSetDefinition, AlgSetId } from '../analyzer/sets'
 import { caseKey, decodeSegment } from '../case-urls'
 import { setPath } from '../alg-url'
 import { at } from '../at'
 import { groupLabel, groupNaming, groupingSets, type GroupNaming } from './case-groups'
 import { pagedLevels, resolveGroups } from './case-addresses'
+import { setLabels } from './set-pages'
 import type postgres from 'postgres'
 
 /** A group page on the way to a page, as breadcrumbs show it. */
@@ -31,11 +32,12 @@ export interface FoundGroup {
 /** The crumbs for a chain of groups, given by their grouping cases, outermost first. */
 export function groupCrumbs (
   set: AlgSetDefinition,
+  setName: string,
   caseIds: ReadonlyArray<string | null>,
   naming: ReadonlyMap<AlgSetId, GroupNaming>
 ): GroupCrumb[] {
   const sets = groupingSets(set)
-  let path = setPath(set.id)
+  let path = setPath(setName)
   return caseIds.map((caseId, depth) => {
     const { name, segment } = groupLabel(naming, at(sets, depth), caseId)
     path = `${path}/${segment}`
@@ -50,7 +52,7 @@ export async function caseGroupCrumbs (sql: postgres.Sql, set: AlgSetDefinition,
     if (group === undefined) throw new Error(`${set.id} case ${caseId} has no ${groupSet} group.`)
     return group
   })
-  return caseIds.length > 0 ? groupCrumbs(set, caseIds, await groupNaming(sql, set)) : []
+  return caseIds.length > 0 ? groupCrumbs(set, (await setLabels(sql)).get(set.id) ?? set.name, caseIds, await groupNaming(sql, set)) : []
 }
 
 /**
@@ -65,7 +67,7 @@ export async function caseGroupCrumbs (sql: postgres.Sql, set: AlgSetDefinition,
 export async function findGroup (sql: postgres.Sql, set: AlgSetDefinition, segments: readonly string[]): Promise<FoundGroup | undefined> {
   const levels = pagedLevels(set)
   if (segments.length === 0 || segments.length > levels.length) return undefined
-  const cases = enumerateCases(set.id)?.cases.map((c) => c.id) ?? []
+  const cases = listedCases(set.id)?.map((c) => c.id) ?? []
   if (segments.length === 1 && cases.some((id) => caseKey(id) === caseKey(decodeSegment(at(segments, 0)) ?? ''))) return undefined
   const steps = await resolveGroups(sql, set, segments)
   if (steps === undefined) return undefined
@@ -78,5 +80,5 @@ export async function findGroup (sql: postgres.Sql, set: AlgSetDefinition, segme
     if (members.length === 0) return undefined
   }
   const redirect = steps.some((s) => s.how === 'former') ? 302 : steps.some((s) => s.how === 'respelled') ? 301 : undefined
-  return { caseIds, crumbs: groupCrumbs(set, caseIds, await groupNaming(sql, set)), redirect }
+  return { caseIds, crumbs: groupCrumbs(set, (await setLabels(sql)).get(set.id) ?? set.name, caseIds, await groupNaming(sql, set)), redirect }
 }

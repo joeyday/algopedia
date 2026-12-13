@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { clientIp, hashIp, networkPrefix } from '../src/lib/server/ip'
 import { disallowedLinks, isAllowedLink, renderMarkdown } from '../src/lib/markdown'
 import { algPath, algSlug, casePath, setPath, slugToInput } from '../src/lib/alg-url'
+import { SET_ID } from '../src/lib/analyzer/sets'
+import { methodDiffFields } from '../src/lib/ui/method-diff'
 import { parseSetAliases, sameSetRecord, setIdForName, setLabel, setNameClash, setNameProblem } from '../src/lib/set-names'
 import {
   allMethodNames, isCanonicalSlug, methodKey, methodNameClash, methodNameFromSlug, methodNameProblem, methodPath, methodRoute, methodsUsingSet, parseMethodAliases, parseSetIds, sameMethodRecord
@@ -283,17 +285,19 @@ describe('case addresses', () => {
 })
 
 describe('set names', () => {
+  // The names each set goes by, as `setNameRecords` gives them: its community name and aliases, and the name it was built with.
   const sets: Array<[string, { name: string | null, aliases: string[] }]> = [
-    ['PLL', { name: 'Permute the last layer', aliases: ['Last layer perms'] }],
-    ['CPLL', { name: null, aliases: [] }],
-    ['OLL', { name: null, aliases: [] }]
+    ['PLL', { name: 'Permute the last layer', aliases: ['Last layer perms', 'PLL'] }],
+    ['CPLL', { name: null, aliases: ['CPLL'] }],
+    ['OLL', { name: null, aliases: ['OLL'] }]
   ]
   const mine = (name: string | null, aliases: string[] = []): { name: string | null, aliases: string[] } => ({ name, aliases })
-  it('shows a set by its name, or its id when it has none', () => {
-    expect(setLabel('PLL', 'Permute the last layer')).toBe('Permute the last layer')
-    expect(setLabel('CPLL', undefined)).toBe('CPLL')
+  it('shows a set by its name, or the name it was built with when it has none', () => {
+    expect(setLabel(SET_ID.PLL, 'Permute the last layer')).toBe('Permute the last layer')
+    expect(setLabel(SET_ID.CPLL, undefined)).toBe('CPLL')
+    expect(setLabel(SET_ID.CPLL, null)).toBe('CPLL')
   })
-  it('keeps names unique across sets, ids included', () => {
+  it('keeps names unique across sets, the names sets were built with included', () => {
     expect(setNameClash(mine('permute THE last layer'), 'OLL', sets)).toEqual({ name: 'permute THE last layer', setId: 'PLL' })
     expect(setNameClash(mine('pll'), 'OLL', sets)?.setId).toBe('PLL')
     expect(setNameClash(mine('cpll'), 'OLL', sets)?.setId).toBe('CPLL')
@@ -302,7 +306,7 @@ describe('set names', () => {
     expect(setNameClash(mine('Orient the last layer'), 'OLL', sets)).toBeUndefined()
     expect(setNameClash(mine(null), 'OLL', sets)).toBeUndefined()
   })
-  it('keeps aliases unique across set names, aliases and ids', () => {
+  it('keeps aliases unique across set names and aliases', () => {
     expect(setNameClash(mine('Orient', ['permute the LAST layer']), 'OLL', sets)).toEqual({ name: 'permute the LAST layer', setId: 'PLL' })
     expect(setNameClash(mine('Orient', ['last  layer PERMS']), 'OLL', sets)).toEqual({ name: 'last  layer PERMS', setId: 'PLL' })
     expect(setNameClash(mine('Orient', ['cpll']), 'OLL', sets)).toEqual({ name: 'cpll', setId: 'CPLL' })
@@ -317,13 +321,9 @@ describe('set names', () => {
     expect(setIdForName('permute THE last  layer', sets)).toBe('PLL')
     expect(setIdForName('Last_layer_perms', sets)).toBe('PLL')
     expect(setIdForName('cpll', sets)).toBe('CPLL')
+    expect(setIdForName('pll', sets)).toBe('PLL') // still an address after a rename
     expect(setIdForName('Orient_the_last_layer', sets)).toBeUndefined()
     expect(setIdForName('', sets)).toBeUndefined()
-  })
-  it('lets a set\'s id beat another set\'s name or alias', () => {
-    const clashing: typeof sets = [['A', { name: 'OLL', aliases: ['cpll'] }], ...sets]
-    expect(setIdForName('OLL', clashing)).toBe('OLL')
-    expect(setIdForName('CPLL', clashing)).toBe('CPLL')
   })
   it('counts an underscore as a space in set names, so two sets never share a URL', () => {
     expect(setNameClash(mine('A_B'), 'OLL', [['PLL', mine('X', ['A B'])]])).toEqual({ name: 'A_B', setId: 'PLL' })
@@ -370,6 +370,7 @@ describe('set names', () => {
   it('names set pages by path, with views as a query', () => {
     expect(setPath('PLL')).toBe('/set/PLL')
     expect(setPath('PLL', 'action=history')).toBe('/set/PLL?action=history')
+    expect(setPath('Permute the last layer')).toBe('/set/Permute_the_last_layer')
   })
 })
 
@@ -448,5 +449,17 @@ describe('methods using a set', () => {
   it('is empty for a set no method uses', () => {
     expect(methodsUsingSet(methods, 'COLL')).toEqual([])
     expect(methodsUsingSet([], 'PLL')).toEqual([])
+  })
+})
+
+describe('method diffs', () => {
+  const before = { name: 'CFOP', aliases: [], setIds: [SET_ID.F2L, SET_ID.OLL], body: '' }
+  it('show a method\'s sets by name, not by id', () => {
+    const after = { ...before, setIds: [SET_ID.F2L, SET_ID.PLL] }
+    const [field] = methodDiffFields(before, after, new Map([[SET_ID.PLL, 'Permutation']]))
+    expect(field).toMatchObject({ before: 'F2L\nOLL', after: 'F2L\nPermutation' })
+    expect(JSON.stringify(field)).not.toContain(SET_ID.OLL)
+    expect(methodDiffFields(undefined, after, new Map())[1]?.after).toBe('F2L\nPLL')
+    expect(methodDiffFields(before, { ...before }, new Map())).toEqual([])
   })
 })

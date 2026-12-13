@@ -10,10 +10,15 @@ import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ANALYZER_VERSION, analyze } from '../src/lib/analyzer'
 import { algPath } from '../src/lib/alg-url'
+import { SET_ID } from '../src/lib/analyzer/sets'
 import { createAlg } from '../src/lib/server/algs'
+import { caseIdFor } from '../src/lib/server/case-ids'
 import { reanalyzeStale } from '../src/lib/server/reanalysis'
 import { updating } from '../src/copy'
+import { seedListedCases, useTestCaseIds } from './case-registry'
 import { createTestDb, type TestDb } from './test-db'
+
+useTestCaseIds()
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -41,6 +46,7 @@ describe.skipIf(url === undefined)('pages while analysis is out of date', () => 
   beforeAll(async () => {
     if (url === undefined) return
     db = await createTestDb(url, 'reanalysis_http')
+    await seedListedCases(db.sql)
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(VITE|NODE_ENV$|MODE$|DEV$|PROD$)/.test(k)))
     await promisify(execFile)('npx', ['astro', 'build', '--outDir', outDir], { cwd: root, env: { ...env, ASTRO_TELEMETRY_DISABLED: '1' }, maxBuffer: 1 << 26 })
     const port = await freePort()
@@ -58,7 +64,7 @@ describe.skipIf(url === undefined)('pages while analysis is out of date', () => 
     })
     const result = await analyze(SUNE)
     if (!result.ok) throw new Error(result.error)
-    caseId = result.analysis.sets.find((s) => s.id === 'OLL')?.caseId ?? ''
+    caseId = caseIdFor(SET_ID.OLL, result.analysis.sets.find((s) => s.id === SET_ID.OLL)?.caseKey ?? '')
     sune.canonical = result.analysis.canonical
     await createAlg(db.sql, result.analysis, { ipHash: null, prefixHash: null })
     const second = await analyze("F R U R' U' F'")

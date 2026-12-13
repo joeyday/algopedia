@@ -12,7 +12,7 @@ import { parseErrors } from '../../copy'
 export { AlgSyntaxError, PRIME }
 export type { AlgSetId, CubeState }
 
-/** Bump whenever a change could alter any alg's analysis; cached results are recomputed. */
+/** Bump whenever a change could alter any alg's analysis; cached results are recomputed. (Not for #37: stored analyses have the same shape and content, and migration 010 moved their set ids itself.) */
 export const ANALYZER_VERSION = 8
 
 export interface SetMembership {
@@ -20,7 +20,15 @@ export interface SetMembership {
   name: string
   /** SVG of this alg's exact case state, masked for the set. */
   diagram: string
-  /** The set's case this alg solves (layer 2). */
+  /** The set's case this alg solves (layer 2), by its key. The site gives the case an id when it first exists; the analyzer, which runs in the browser too, can't know it. */
+  caseKey: string
+}
+
+/** What an alg's stored analysis says of a set: as `SetMembership`, with the stored page id of the case in place of its key. */
+export interface StoredMembership {
+  id: AlgSetId
+  name: string
+  diagram: string
   caseId: string
 }
 
@@ -40,6 +48,9 @@ export interface Analysis {
   caseState: CubeState
   sets: SetMembership[]
 }
+
+/** An analysis as stored for an alg: its cases are known by their ids. */
+export type StoredAnalysis = Omit<Analysis, 'sets'> & { sets: StoredMembership[] }
 
 export type AnalyzeResult = { ok: true, analysis: Analysis } | { ok: false, error: string }
 
@@ -77,7 +88,7 @@ export async function analyze (input: string): Promise<AnalyzeResult> {
           id: s.id,
           name: s.name,
           diagram: renderDiagram(caseState, s.mask, s.view, `${s.name} case state of ${canonical}`),
-          caseId: kase.id
+          caseKey: kase.key
         }]
       })
 

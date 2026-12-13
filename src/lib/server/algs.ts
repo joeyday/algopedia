@@ -1,13 +1,15 @@
 // Reading and writing algs and their revisions. Every function takes the SQL
 // client, so admin scripts can reuse them outside Astro.
 import type postgres from 'postgres'
-import { ANALYZER_VERSION, analyze, type Analysis } from '../analyzer'
+import { ANALYZER_VERSION, analyze, type Analysis, type StoredAnalysis } from '../analyzer'
+import { caseIdsOf, storedAnalysis } from './case-ids'
 import { revisionSize } from './case-pages'
+import { assignPageId } from './page-ids'
 import { onlyRow } from './pg'
 
 type Sql = postgres.Sql | postgres.TransactionSql
 
-export interface AlgRow { id: number, canonical: string, created_at: Date, analysis: Analysis, analyzer_version: number }
+export interface AlgRow { id: number, page_id: string, canonical: string, created_at: Date, analysis: StoredAnalysis, analyzer_version: number }
 export interface RevisionRow {
   id: number
   alg_id: number
@@ -40,24 +42,48 @@ export async function algExists (sql: Sql, canonical: string): Promise<boolean> 
 }
 
 export async function findAlg (sql: Sql, canonical: string): Promise<AlgRow | undefined> {
-  const [row] = await sql<AlgRow[]>`select id, canonical, created_at, analysis, analyzer_version from algs where canonical = ${canonical}`
-  if (row == null || row.analyzer_version === ANALYZER_VERSION) return row
+  const [row] = await sql<AlgRow[]>`select id, page_id, canonical, created_at, analysis, analyzer_version from algs where canonical = ${canonical}`
+  return row !== undefined ? await current(sql, row) : undefined
+}
+
+/** The alg with this page id (see ./page-ids), with analysis by the running analyzer. */
+export async function findAlgByPageId (sql: Sql, pageId: string): Promise<AlgRow | undefined> {
+  const [row] = await sql<AlgRow[]>`select id, page_id, canonical, created_at, analysis, analyzer_version from algs where page_id = ${pageId}`
+  return row !== undefined ? await current(sql, row) : undefined
+}
+
+/** A row with analysis by the running analyzer: as it is, reanalyzed if it's older, or recomputed in memory if a newer analyzer wrote it. */
+async function current (sql: Sql, row: AlgRow): Promise<AlgRow> {
+  if (row.analyzer_version === ANALYZER_VERSION) return row
   if (row.analyzer_version < ANALYZER_VERSION) return await reanalyze(sql, row)
   // Written by a newer analyzer than this code (after a rollback, or while a deploy drains).
   // Use fresh analysis without writing it back, so an instance on the old code can't
-  // overwrite what the new code's reanalysis wrote.
-  return { ...row, analysis: await freshAnalysis(row), analyzer_version: ANALYZER_VERSION }
+  // overwrite what the new code's reanalysis wrote. Reading makes no case either.
+  return { ...row, analysis: await inMemory(sql, row, await analyzeStored(row)), analyzer_version: ANALYZER_VERSION }
 }
 
-/** Recompute a cached analysis with the current analyzer. Deterministic, so always safe; the write only moves a row forward, never back over a newer reanalysis. */
+/**
+ * Recompute a cached analysis with the current analyzer. Deterministic, so always safe; the write only moves a
+ * row forward, never back over a newer reanalysis. The row is locked and its version checked again before
+ * anything is written, so the cases it finds are given ids (an unlisted set's first alg) only when the analysis
+ * is stored; a writer that got there first leaves this one's cases uncreated. Inside the caller's transaction if it has one.
+ */
 export async function reanalyze (sql: Sql, row: AlgRow): Promise<AlgRow> {
-  const analysis = await freshAnalysis(row)
-  await sql`update algs set analysis = ${sql.json(analysis)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id} and analyzer_version < ${ANALYZER_VERSION}`
-  return { ...row, analysis, analyzer_version: ANALYZER_VERSION }
+  const analysis = await analyzeStored(row)
+  const write = async (tx: Sql): Promise<AlgRow> => {
+    const [locked] = await tx<Array<{ analyzer_version: number }>>`select analyzer_version from algs where id = ${row.id} for update`
+    if (locked === undefined || locked.analyzer_version >= ANALYZER_VERSION) {
+      return { ...row, analysis: await inMemory(tx, row, analysis), analyzer_version: ANALYZER_VERSION }
+    }
+    const stored = await storedAnalysis(tx, analysis)
+    await tx`update algs set analysis = ${tx.json(stored)}, analyzer_version = ${ANALYZER_VERSION}, analyzed_at = now() where id = ${row.id}`
+    return { ...row, analysis: stored, analyzer_version: ANALYZER_VERSION }
+  }
+  return 'savepoint' in sql ? await write(sql) : await (sql as postgres.Sql).begin(write)
 }
 
-/** An alg's analysis by the current analyzer, in memory only. */
-async function freshAnalysis (row: AlgRow): Promise<Analysis> {
+/** An alg's analysis by the current analyzer, with its cases known by key, in memory only. */
+async function analyzeStored (row: Pick<AlgRow, 'canonical'>): Promise<Analysis> {
   const r = await analyze(row.canonical)
   if (!r.ok) throw new Error(`Stored alg no longer parses: ${row.canonical}: ${r.error}`)
   if (r.analysis.canonical !== row.canonical) {
@@ -67,15 +93,35 @@ async function freshAnalysis (row: AlgRow): Promise<Analysis> {
   return r.analysis
 }
 
+/**
+ * An analysis to show, not store: each case by the id it has, and none made. A case with no row yet keeps the
+ * id the stored analysis gave it (the row it was stored with), and is left out if the stored one never had it.
+ */
+async function inMemory (sql: Sql, row: AlgRow, analysis: Analysis): Promise<StoredAnalysis> {
+  const ids = await caseIdsOf(sql, analysis, false)
+  return {
+    ...analysis,
+    sets: analysis.sets.flatMap(({ caseKey, ...s }) => {
+      const caseId = ids.get(s.id) ?? row.analysis.sets.find((x) => x.id === s.id)?.caseId
+      return caseId !== undefined ? [{ ...s, caseId }] : []
+    })
+  }
+}
+
 /** Add an alg (the server's analysis is the official one). Returns the existing alg if it's already here. */
 export async function createAlg (sql: postgres.Sql, analysis: Analysis, editor: EditorHashes): Promise<{ alg: AlgRow, created: boolean }> {
   return await sql.begin(async (tx) => {
+    // The cases it solves are given their ids if they have none (an unlisted set's cases only exist as algs solve
+    // them), and the alg takes an id; if it turns out to be there already, the id it took was never any page's, and is freed.
+    const stored = await storedAnalysis(tx, analysis)
+    const pageId = await assignPageId(tx, 'alg')
     const [inserted] = await tx<AlgRow[]>`
-      insert into algs (canonical, analysis, analyzer_version)
-      values (${analysis.canonical}, ${tx.json(analysis)}, ${analysis.analyzerVersion})
+      insert into algs (canonical, page_id, analysis, analyzer_version)
+      values (${analysis.canonical}, ${pageId}, ${tx.json(stored)}, ${analysis.analyzerVersion})
       on conflict (canonical) do nothing
-      returning id, canonical, created_at, analysis, analyzer_version`
+      returning id, page_id, canonical, created_at, analysis, analyzer_version`
     if (inserted == null) {
+      await tx`delete from pages where id = ${pageId}`
       const existing = await findAlg(tx, analysis.canonical)
       if (existing === undefined) throw new Error(`Inserting ${analysis.canonical} conflicted, but it can't be found.`)
       return { alg: existing, created: false }

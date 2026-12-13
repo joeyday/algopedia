@@ -1,7 +1,7 @@
 // Reading algs by alg set and case. The case each alg solves is part of its
 // cached analysis, so these are containment queries on that JSON.
 import type postgres from 'postgres'
-import { type AlgSetId, type CubeState, type SetMembership } from '../analyzer'
+import { type AlgSetId, type CubeState, type StoredMembership } from '../analyzer'
 import { awaitCurrentAnalysis } from './reanalysis'
 
 type Sql = postgres.Sql | postgres.TransactionSql
@@ -10,14 +10,14 @@ export interface SetMember {
   canonical: string
   stm: number
   caseState: CubeState
-  membership: SetMembership
+  membership: StoredMembership
 }
 
 /** Every alg on the site in this set, optionally only those solving one case; shortest first. */
 export async function algsInSet (sql: Sql, setId: AlgSetId, caseId?: string): Promise<SetMember[]> {
   await awaitCurrentAnalysis(sql)
   const filter = [caseId !== undefined ? { id: setId, caseId } : { id: setId }]
-  const rows = await sql<Array<{ canonical: string, stm: number, case_state: CubeState, sets: SetMembership[] }>>`
+  const rows = await sql<Array<{ canonical: string, stm: number, case_state: CubeState, sets: StoredMembership[] }>>`
     select canonical, (analysis->>'stm')::int as stm, analysis->'caseState' as case_state, analysis->'sets' as sets
     from algs where analysis->'sets' @> ${sql.json(filter)}
     order by (analysis->>'stm')::int, canonical`

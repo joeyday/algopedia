@@ -15,10 +15,15 @@ export function startSubmit (document: Document): void {
   const actions = find<HTMLElement>('#actions')
   const setNames = JSON.parse(out.dataset.setNames ?? '{}') as Record<string, string>
   const setName = (id: string): string | undefined => setNames[id]
-  const caseNames = JSON.parse(out.dataset.caseNames ?? '{}') as Record<string, string>
-  const caseName = (setId: string, caseId: string): string | undefined => caseNames[`${setId}/${caseId}`]
-  const caseUrls = JSON.parse(out.dataset.caseUrls ?? '{}') as Record<string, string>
-  const caseUrlName = (setId: string, caseId: string): string | undefined => caseUrls[`${setId}/${caseId}`]
+  /** The analysis, with the case links the server's answer about the alg allows. */
+  const show = (result: Awaited<ReturnType<typeof analyze>> | undefined, status: AlgStatus | undefined): void => {
+    out.innerHTML = analysisHtml(result, {
+      setName,
+      caseIds: (setId) => status?.cases?.[setId],
+      caseName: (setId, caseId) => status?.caseNames?.[`${setId}/${caseId}`],
+      caseUrlName: (setId, caseId) => status?.caseUrls?.[`${setId}/${caseId}`]
+    })
+  }
   const known = new Map<string, AlgStatus>() // canonical → status, so retyping doesn't refetch
   let seq = 0
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -33,7 +38,7 @@ export function startSubmit (document: Document): void {
     const text = input.value
     const result = text.trim() !== '' ? await analyze(text) : undefined
     if (mine !== seq) return // a newer keystroke won
-    out.innerHTML = analysisHtml(result, { setName, caseName, caseUrlName })
+    show(result, result?.ok === true ? known.get(result.analysis.canonical) : undefined)
     const url = new URL(location.href)
     if (text.trim() !== '') url.searchParams.set('alg', text)
     else url.searchParams.delete('alg')
@@ -52,6 +57,7 @@ export function startSubmit (document: Document): void {
         if (!res.ok) throw new Error(String(res.status))
         const status = (await res.json()) as AlgStatus
         known.set(canonical, status)
+        if (mine === seq) show(result, status)
         if (mine === seq) showActions(submitActionsHtml(canonical, status))
       } catch {
         if (mine === seq) showActions('')

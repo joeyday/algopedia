@@ -1,0 +1,18 @@
+---
+// /page/<id> loads any page by its id, whatever kind of page it is: the page is
+// served in place, from the id path of its own kind (/alg/<id>, /set/<id>,
+// /set/<set>/<id> or /method/<id>), so the URL stays as it was typed and each
+// page's canonical link points at its name's URL (see "Page ids" in
+// docs/design-spec.md). Only reading is done here; a page's forms post to its
+// own URLs.
+import { isPageId } from '../../lib/page-ids'
+import { sql } from '../../lib/server/db'
+import { findPageById } from '../../lib/server/page-ids'
+
+const id = Astro.params.id ?? ''
+if (Astro.request.method !== 'GET' && Astro.request.method !== 'HEAD') return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } })
+const found = isPageId(id) ? await findPageById(sql, id) : undefined
+if (found === undefined) return new Response(null, { status: 404 })
+const path = found.kind === 'case' ? `/set/${found.setId}/${found.id}` : `/${found.kind}/${found.id}`
+return Astro.rewrite(new Request(new URL(`${path}${Astro.url.search}`, Astro.url), { method: Astro.request.method, headers: Astro.request.headers }))
+---

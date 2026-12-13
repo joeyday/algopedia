@@ -8,13 +8,19 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { analyze } from '../src/lib/analyzer'
+import { SET_ID } from '../src/lib/analyzer/sets'
 import { casePath } from '../src/lib/alg-url'
 import { routable } from '../src/lib/case-urls'
 import { createAlg } from '../src/lib/server/algs'
+import { caseGroupIds, caseIdFor, listedCases } from '../src/lib/server/case-ids'
+import { registerPageIds } from '../src/lib/server/page-ids'
 import { rebuildAddresses, setCaseAddresses } from '../src/lib/server/case-addresses'
 import { findSet } from '../src/lib/server/cases'
 import { startSubmit } from '../src/lib/ui/submit-client'
+import { seedListedCases, useTestCaseIds } from './case-registry'
 import { createTestDb, type TestDb } from './test-db'
+
+useTestCaseIds()
 
 const url = process.env.SEARCH_TEST_DATABASE_URL
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -42,6 +48,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   beforeAll(async () => {
     if (url === undefined) return
     db = await createTestDb(url, 'http')
+    await seedListedCases(db.sql)
     // Vitest's own settings would make this a development build.
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(VITE|NODE_ENV$|MODE$|DEV$|PROD$)/.test(k)))
     await promisify(execFile)('npx', ['astro', 'build', '--outDir', outDir], { cwd: root, env: { ...env, ASTRO_TELEMETRY_DISABLED: '1' }, maxBuffer: 1 << 26 })
@@ -60,14 +67,13 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     })
     const result = await analyze(SUNE)
     if (!result.ok) throw new Error(result.error)
-    const caseId = result.analysis.sets.find((s) => s.id === 'OLL')?.caseId ?? ''
+    const caseId = caseIdFor(SET_ID.OLL, result.analysis.sets.find((s) => s.id === SET_ID.OLL)?.caseKey ?? '')
     sune = { caseId, canonical: result.analysis.canonical }
-    const { enumerateCases } = await import('../src/lib/analyzer/cases')
-    ;[other = '', third = ''] = (enumerateCases('OLL')?.cases ?? []).map((c) => c.id).filter((id) => id !== caseId)
+    ;[other = '', third = ''] = (listedCases(SET_ID.OLL) ?? []).map((c) => c.id).filter((id) => id !== caseId)
   }, 180_000)
 
   beforeEach(async () => {
-    await db.sql`truncate revisions, case_pages, set_pages, algs, case_addresses restart identity cascade`
+    await db.sql`truncate revisions, set_pages, algs, case_addresses restart identity cascade`
   })
 
   afterAll(async () => {
@@ -92,12 +98,18 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   const edit = async (path: string, key: string, name: string, aliases: string[], body: string): ReturnType<typeof post> =>
     await post(path, { intent: 'save', base_revision_id: String((await revisions(key)).at(-1) ?? 0), name, aliases: aliases.join('\n'), body, summary: '' })
   const saveSet = async (name: string, aliases: string[] = []): Promise<void> => {
-    expect((await edit('/set/OLL', 'OLL', name, aliases, '')).status).toBe(303)
+    expect((await edit('/set/OLL', SET_ID.OLL, name, aliases, '')).status).toBe(303)
   }
   const saveCase = async (caseId: string, name: string, aliases: string[] = [], body = ''): Promise<string | null> => {
     const r = await edit(`/set/OLL/${caseId}`, caseId, name, aliases, body)
     expect(r.status, r.html).toBe(303)
     return r.location
+  }
+  /** A case named as saves refuse now (its own id), written straight to the database as data from before would be, with the addresses rebuilt from it. */
+  const saveLegacyName = async (caseId: string, name: string): Promise<void> => {
+    const [page] = await db.sql<Array<{ id: number }>>`select id from case_pages where case_id = ${caseId}`
+    await db.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, ${name}, '{}', '', '', 'edit')`
+    await db.sql.begin(async (tx) => await rebuildAddresses(tx))
   }
   const restore = async (path: string, key: string, revision: number): ReturnType<typeof post> =>
     await post(path, { intent: 'restore', revision_id: String(revision), base_revision_id: String((await revisions(key)).at(-1) ?? 0) })
@@ -163,8 +175,10 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     const data = (name: string): string => unescapeHtml(new RegExp(`data-${name}="([^"]*)"`).exec(served)?.[1] ?? '')
     let typed: () => void = () => {}
     const input = { value: '', form: null, addEventListener: (_: string, listener: () => void) => { typed = listener } }
-    const out = { innerHTML: '', dataset: { setNames: data('set-names'), caseNames: data('case-names'), caseUrls: data('case-urls') } }
+    const out = { innerHTML: '', dataset: { setNames: data('set-names') } }
     const elements: Record<string, object> = { '#alg': input, '#analysis': out, '#actions': { innerHTML: '', hidden: true } }
+    const realFetch = fetch
+    vi.stubGlobal('fetch', async (path: string) => await realFetch(origin + path))
     vi.stubGlobal('location', new URL(`${origin}/submit`))
     vi.stubGlobal('history', { replaceState: () => {} })
     try {
@@ -172,7 +186,9 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
       input.value = SUNE
       typed()
       await vi.waitFor(() => { expect(out.innerHTML).toContain('class="sets"') }, { timeout: 10_000 })
-      expect(caseLinks(out.innerHTML, ...everyForm())).toEqual(['/set/OLL/27'])
+      // The analyzer knows a case only by its key, so no case is linked until the server has said which it is.
+      expect(out.innerHTML).not.toContain('class="case"')
+      await vi.waitFor(() => { expect(caseLinks(out.innerHTML, ...everyForm())).toEqual(['/set/OLL/27']) }, { timeout: 10_000 })
       input.value = '' // drops the pending question to the server
       typed()
       await vi.waitFor(() => { expect(out.innerHTML).not.toContain('class="sets"') })
@@ -207,7 +223,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   const ocllSune = async (): Promise<string> => {
     const r = await analyze(SUNE)
     if (!r.ok) throw new Error(r.error)
-    return r.analysis.sets.find((s) => s.id === 'OCLL')?.caseId ?? ''
+    return caseIdFor(SET_ID.OCLL, r.analysis.sets.find((s) => s.id === SET_ID.OCLL)?.caseKey ?? '')
   }
   const saveOcll = async (caseId: string, name: string, aliases: string[] = []): Promise<void> => {
     const r = await edit(`/set/OCLL/${caseId}`, caseId, name, aliases, '')
@@ -239,7 +255,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
 
   it('opens a group at anything that opens its grouping case, with that case\'s canonical links and redirects', async () => {
     const sune = await ocllSune()
-    expect((await edit('/set/OCLL', 'OCLL', 'OCLL', [], '')).status).toBe(303)
+    expect((await edit('/set/OCLL', SET_ID.OCLL, 'OCLL', [], '')).status).toBe(303)
     await saveOcll(sune, 'OCLL S', ['Sune'])
     expect(canonical((await get('/set/OCLL/S')).html)).toBe('/set/OCLL/S')
     for (const form of ['S', sune, 'Sune']) {
@@ -278,12 +294,11 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
 
   /** A ZBLL case in OCLL's Sune (S) group, and the T-perm's ZBLL case, which is in the skip group. */
   const zbllCases = async (): Promise<{ inS: string, skipped: string, tperm: string, tpermCanonical: string }> => {
-    const { caseGroupIds } = await import('../src/lib/analyzer/cases')
     const sune = await ocllSune()
-    const inS = [...caseGroupIds('ZBLL', 'OCLL')].find(([, g]) => g === sune)?.[0] ?? ''
+    const inS = [...caseGroupIds(SET_ID.ZBLL, SET_ID.OCLL)].find(([, g]) => g === sune)?.[0] ?? ''
     const r = await analyze("R U R' U' R' F R2 U' R' U' R U R' F'")
     if (!r.ok) throw new Error(r.error)
-    const skipped = r.analysis.sets.find((x) => x.id === 'ZBLL')?.caseId ?? ''
+    const skipped = caseIdFor(SET_ID.ZBLL, r.analysis.sets.find((x) => x.id === SET_ID.ZBLL)?.caseKey ?? '')
     return { inS, skipped, tperm: SUNE, tpermCanonical: r.analysis.canonical }
   }
   const saveZbll = async (caseId: string, name: string, aliases: string[] = [], body = ''): Promise<{ status: number, location: string | null, html: string }> =>
@@ -291,8 +306,8 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
 
   it('puts a case below its groups: the canonical path, its aliases and its id, each with its redirects', async () => {
     const { inS } = await zbllCases()
-    expect((await edit('/set/OCLL', 'OCLL', 'OCLL', [], '')).status).toBe(303)
-    expect((await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')).status).toBe(303)
+    expect((await edit('/set/OCLL', SET_ID.OCLL, 'OCLL', [], '')).status).toBe(303)
+    expect((await edit('/set/ZBLL', SET_ID.ZBLL, 'ZBLL', [], '')).status).toBe(303)
     await saveOcll(await ocllSune(), 'OCLL S', ['Sune'])
     const saved = await saveZbll(inS, 'ZBLL S23', ['Sune 24'])
     expect(saved.status, saved.html).toBe(303)
@@ -313,9 +328,9 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(await get('/set/Zbll/S/23')).toMatchObject({ status: 301, location: '/set/ZBLL/S/23' })
     // Nothing else reaches it: not its full name, nor a flat path, nor another group.
     for (const path of ['S23', '23', 'ZBLL_S23', 'S/ZBLL_S23', 'T/23', 'S/23/x', 'skip/23']) expect((await get(`/set/ZBLL/${path}`)).status, path).toBe(404)
-    // Its forms post to its id, which never changes.
+    // Its forms post to its id, under its set's id, which never change.
     const form = (await get('/set/ZBLL/S/23?action=edit')).html
-    expect(form).toContain(`<form method="post" action="/set/ZBLL/${inS}"`)
+    expect(form).toContain(`<form method="post" action="/set/${SET_ID.ZBLL}/${inS}"`)
     // A group page links to it, and the group's path to the group.
     expect(hrefs((await get('/set/ZBLL/S')).html)).toContain('/set/ZBLL/S/23')
   })
@@ -323,8 +338,8 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   it('renames the paths below a group along with its grouping case, and redirects the old ones for a while', async () => {
     const { inS } = await zbllCases()
     const sune = await ocllSune()
-    await edit('/set/OCLL', 'OCLL', 'OCLL', [], '')
-    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
+    await edit('/set/OCLL', SET_ID.OCLL, 'OCLL', [], '')
+    await edit('/set/ZBLL', SET_ID.ZBLL, 'ZBLL', [], '')
     await saveOcll(sune, 'OCLL S')
     await saveZbll(inS, 'ZBLL S23')
     expect((await get('/set/ZBLL/S/23')).status).toBe(200)
@@ -338,9 +353,8 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   it('refuses a rename of a grouping case that would clash, and keeps every path as it was', async () => {
     const { inS } = await zbllCases()
     const sune = await ocllSune()
-    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
-    const { caseGroupIds, enumerateCases } = await import('../src/lib/analyzer/cases')
-    const second = (enumerateCases('ZBLL')?.cases ?? []).map((c) => c.id).filter((id) => caseGroupIds('ZBLL', 'OCLL').get(id) === sune && id !== inS)[0] ?? ''
+    await edit('/set/ZBLL', SET_ID.ZBLL, 'ZBLL', [], '')
+    const second = (listedCases(SET_ID.ZBLL) ?? []).map((c) => c.id).filter((id) => caseGroupIds(SET_ID.ZBLL, SET_ID.OCLL).get(id) === sune && id !== inS)[0] ?? ''
     await saveOcll(sune, 'S')
     await saveZbll(inS, 'S 5')
     await saveZbll(second, 'Z 5')
@@ -356,8 +370,8 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   it('links the canonical path from group, case, search, recent changes and alg pages', async () => {
     const { inS, skipped, tpermCanonical } = await zbllCases()
     await createAlgFor("R U R' U' R' F R2 U' R' U' R U R' F'")
-    await edit('/set/OCLL', 'OCLL', 'OCLL', [], '')
-    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
+    await edit('/set/OCLL', SET_ID.OCLL, 'OCLL', [], '')
+    await edit('/set/ZBLL', SET_ID.ZBLL, 'ZBLL', [], '')
     await saveOcll(await ocllSune(), 'OCLL S')
     await saveZbll(inS, 'ZBLL S23', [], 'zamboni')
     await saveZbll(skipped, 'ZBLL T7')
@@ -375,7 +389,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
 
   it('routes the names it calls routable below a group too', async () => {
     const { skipped } = await zbllCases()
-    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
+    await edit('/set/ZBLL', SET_ID.ZBLL, 'ZBLL', [], '')
     const opens = async (path: string): Promise<boolean> => {
       const r = await get(path)
       return r.status === 200 && new RegExp(`<code[^>]*>${skipped}</code>`).test(r.html) && canonical(r.html) !== undefined
@@ -383,8 +397,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     const results: string[] = []
     for (const awkward of AWKWARD) {
       await db.sql`delete from revisions where case_page_id is not null`
-      await db.sql`truncate case_pages cascade`
-      const [casePage] = await db.sql<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values ('ZBLL', ${skipped}) returning id`
+      const [casePage] = await db.sql<Array<{ id: number }>>`select id from case_pages where case_id = ${skipped}`
       await db.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${casePage?.id ?? 0}, ${awkward}, '{}', '', '', 'edit')`
       await db.sql.begin(async (tx) => await rebuildAddresses(tx))
       if (await opens(casePath('ZBLL', skipped, '', `skip/${awkward}`)) !== routable(awkward)) results.push(awkward)
@@ -398,8 +411,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(headings(skip.html, 1)).toEqual(['ZBLL: OCLL skip'])
     expect(groupHeadings(skip.html)).toHaveLength(3)
     expect(await get('/set/ZBLL/Skip')).toMatchObject({ status: 301, location: '/set/ZBLL/skip' })
-    const { enumerateCases } = await import('../src/lib/analyzer/cases')
-    const [zbllCase = ''] = enumerateCases('ZBLL')?.cases.map((c) => c.id) ?? []
+    const [zbllCase = ''] = listedCases(SET_ID.ZBLL)?.map((c) => c.id) ?? []
     const r = await get(`/set/ZBLL/${zbllCase}`)
     expect(r.status).toBe(200)
     expect(headings(r.html, 1)[0]).toContain(zbllCase)
@@ -409,8 +421,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     const sune = await ocllSune()
     await saveOcll(sune, 'S')
     expect(crumbs((await get('/set/ZBLL/S')).html)).toBe('|ZBLL|S|')
-    const { caseGroupIds } = await import('../src/lib/analyzer/cases')
-    const inS = [...caseGroupIds('ZBLL', 'OCLL')].find(([, g]) => g === sune)?.[0] ?? ''
+    const inS = [...caseGroupIds(SET_ID.ZBLL, SET_ID.OCLL)].find(([, g]) => g === sune)?.[0] ?? ''
     const r = await get(`/set/ZBLL/${inS}`)
     expect(crumbs(r.html)).toBe(`|ZBLL|S|ZBLLcase${inS}|`)
     expect(hrefs(r.html)).toContain('/set/ZBLL/S')
@@ -447,8 +458,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   ]
 
   it('routes exactly the names it calls routable, and every canonical URL back to its case', async () => {
-    const [page] = await db.sql<Array<{ id: number }>>`insert into set_pages (set_id) values ('OLL') returning id`
-    await db.sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, 'OLL', '{}', '', '', 'edit')`
+    // The set has no name here, so a case's whole name is its address.
     const showsCase = (html: string): boolean => new RegExp(`<code[^>]*>${other}</code>`).test(html)
     const opens = async (path: string): Promise<boolean> => {
       const r = await get(path)
@@ -457,15 +467,14 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     }
     for (const awkward of AWKWARD) {
       for (const name of [awkward, `OLL ${awkward}`]) {
-        await db.sql`truncate case_pages cascade`
         await db.sql`delete from revisions where case_page_id is not null`
         // Written straight to the database, so that names the site refuses are tried too.
-        const [casePage] = await db.sql<Array<{ id: number }>>`insert into case_pages (set_id, case_id) values ('OLL', ${other}) returning id`
+        const [casePage] = await db.sql<Array<{ id: number }>>`select id from case_pages where case_id = ${other}`
         await db.sql`insert into revisions (case_page_id, name, aliases, body, summary, kind) values (${casePage?.id ?? 0}, ${name}, '{}', '', '', 'edit')`
         await db.sql.begin(async (tx) => await rebuildAddresses(tx))
         expect(await opens(casePath('OLL', other, '', name)), `full name ${name}`).toBe(routable(name))
         if (!routable(name)) continue
-        const canonicalUrl = casePath('OLL', other, '', (await setCaseAddresses(db.sql, findSet('OLL') ?? (() => { throw new Error('No OLL.') })())).get(other))
+        const canonicalUrl = casePath('OLL', other, '', (await setCaseAddresses(db.sql, findSet(SET_ID.OLL) ?? (() => { throw new Error('No OLL.') })())).get(other))
         const r = await get(canonicalUrl)
         expect(r.status, canonicalUrl).toBe(200)
         expect(unescapeHtml(canonical(r.html) ?? ''), name).toBe(canonicalUrl)
@@ -513,23 +522,23 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     await saveSet('OLL')
     await saveCase(other, 'OLL 1')
     await saveCase(third, 'Orient 1')
-    const before = await revisions('OLL')
-    const r = await restore('/set/OLL?action=history', 'OLL', before[0] ?? 0)
+    const before = await revisions(SET_ID.OLL)
+    const r = await restore('/set/OLL?action=history', SET_ID.OLL, before[0] ?? 0)
     expect(r.status).toBe(400)
     expect(r.html).toContain('<a href="/set/OLL/1">OLL 1</a>')
     expect(r.html).toContain('<a href="/set/OLL/Orient_1">Orient 1</a>')
-    expect(await revisions('OLL')).toEqual(before)
+    expect(await revisions(SET_ID.OLL)).toEqual(before)
   })
 
   it('refuses set names that would hide a short form behind another case\'s name or id', async () => {
     await saveCase(other, 'OLL 1', [`New ${third}`])
     await saveCase(third, '1')
     for (const name of ['OLL', 'New']) {
-      const r = await edit('/set/OLL', 'OLL', name, [], '')
+      const r = await edit('/set/OLL', SET_ID.OLL, name, [], '')
       expect(r.status, name).toBe(400)
       expect(r.html, name).toContain('role="alert"')
     }
-    expect(await revisions('OLL')).toEqual([])
+    expect(await revisions(SET_ID.OLL)).toEqual([])
   })
 
   it('serves a short form to the case a set\'s new name gives it, straight after a swap', async () => {
@@ -539,7 +548,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     await saveSet('Orient')
     const r = await get('/set/OLL/1')
     expect(r.status).toBe(200)
-    expect(canonical(r.html)).toBe('/set/OLL/1')
+    expect(canonical(r.html)).toBe('/set/Orient/1') // the set is called Orient now, and its old name still gets here
     expect(r.html).toMatch(/<h1[^>]*>Orient 1<\/h1>/)
   })
 
@@ -562,21 +571,22 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
 
   it('opens the case with an id however it is capitalized, over a short form left from before', async () => {
     await saveCase(other, `Fresh ${third.toUpperCase()}`)
-    const [page] = await db.sql<Array<{ id: number }>>`insert into set_pages (set_id) values ('OLL') returning id`
+    await registerPageIds(db.sql, 'set', [SET_ID.OLL])
+    const [page] = await db.sql<Array<{ id: number }>>`insert into set_pages (set_id) values (${SET_ID.OLL}) returning id`
     await db.sql`insert into revisions (set_page_id, name, aliases, body, summary, kind) values (${page?.id ?? 0}, 'Fresh', '{}', '', '', 'edit')`
     // The row an older save would have left: the other case's address is the third's id.
     await db.sql`delete from case_addresses`
-    await db.sql`insert into case_addresses (set_id, key, case_id, spelling, is_current, is_canonical) values ('OLL', ${third}, ${other}, ${third.toUpperCase()}, true, true)`
+    await db.sql`insert into case_addresses (set_id, key, case_id, spelling, is_current, is_canonical) values (${SET_ID.OLL}, ${third}, ${other}, ${third.toUpperCase()}, true, true)`
     for (const spelling of [third, third.toUpperCase()]) {
       const r = await get(`/set/OLL/${spelling}`)
       expect(r.status, spelling).toBe(200)
-      expect(canonical(r.html), spelling).toBe(`/set/OLL/${third}`)
+      expect(canonical(r.html), spelling).toBe(`/set/Fresh/${third}`)
     }
   })
 
   it('opens a case by its own id after it was named that and the name cleared, with no redirect (F3)', async () => {
     await saveSet('OLL')
-    await saveCase(other, other)
+    await saveLegacyName(other, other)
     expect((await get(`/set/OLL/${other}`)).status).toBe(200)
     await saveCase(other, '')
     for (const spelling of [other, other.toUpperCase()]) {
@@ -590,7 +600,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
   it('links every case under a group with no name, or one named Skip, to a page that loads (F1)', async () => {
     const { inS } = await zbllCases()
     const sune = await ocllSune()
-    await edit('/set/ZBLL', 'ZBLL', 'ZBLL', [], '')
+    await edit('/set/ZBLL', SET_ID.ZBLL, 'ZBLL', [], '')
     for (const grouping of [null, 'Skip']) {
       if (grouping !== null) await saveOcll(sune, grouping)
       const page = await get(`/set/ZBLL/${sune}`)
@@ -635,7 +645,7 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
 
   it('previews each kind of page between its fields and the summary, and only edit pages get the renderer', async () => {
     await createAlgFor(SUNE)
-    const created = await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: 'OLL', body: '', summary: '' })
+    const created = await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })
     expect(created.status, created.html).toBe(303)
     for (const path of [algPagePath(), '/set/OLL', `/set/OLL/${sune.caseId}`, '/method/CFOP']) {
       const view = await get(path)
@@ -667,8 +677,8 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(prose(preview)).toBe(saved)
   })
 
-  it('keeps the id line under a case named its own id, and drops a set\'s', async () => {
-    await saveCase(sune.caseId, sune.caseId)
+  it('keeps the id line under a case named its own id, and a set\'s always', async () => {
+    await saveLegacyName(sune.caseId, sune.caseId)
     await saveSet('OLL')
     const idLine = (html: string): string | undefined => /<p class="id-line"[^>]*>.*?<\/p>/.exec(html)?.[0]
     const view = idLine((await get(`/set/OLL/${sune.caseId}`)).html)
@@ -678,8 +688,9 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(preview).toContain(sune.caseId)
     expect(preview).not.toContain('hidden')
     expect(preview).not.toContain('data-same-as')
-    expect(idLine((await get('/set/OLL')).html)).toBeUndefined()
-    expect(idLine(previewOf((await get('/set/OLL?action=edit')).html))).toContain('data-same-as="OLL"')
+    // A set's page always says its id, which is a random one that is nobody's name.
+    expect(idLine((await get('/set/OLL')).html)).toContain(`<code data-astro-cid-s7fn5vct>${SET_ID.OLL}</code>`)
+    expect(idLine(previewOf((await get('/set/OLL?action=edit')).html))).toContain('data-always')
   })
 
   it('previews a case\'s breadcrumbs as no second landmark or current page', async () => {
@@ -709,5 +720,166 @@ describe.skipIf(url === undefined)('case pages over HTTP', () => {
     expect(preview.match(/<a [^>]*data-current[^>]*>1<\/a>/g)).toHaveLength(2)
     expect(preview).not.toContain('<nav')
     expect(preview).not.toContain('aria-current')
+  })
+  // ---- Page ids (#37) ----
+
+  /** The page id of the alg, as the database holds it. */
+  const algPageId = async (): Promise<string> => (await db.sql<Array<{ page_id: string }>>`select page_id from algs where canonical = ${sune.canonical}`)[0]?.page_id ?? ''
+  const methodPageId = async (name: string): Promise<string> => (await db.sql<Array<{ page_id: string }>>`
+    select m.page_id from methods m join revisions r on r.method_id = m.id where r.name = ${name} limit 1`)[0]?.page_id ?? ''
+
+  it('loads any page in place by its id: /page/<id> and the id path of each kind, with the canonical link to its name', async () => {
+    await createAlgFor(SUNE)
+    await saveSet('Orient')
+    await saveCase(sune.caseId, 'OLL 27', ['Sune'])
+    expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
+    const alg = await algPageId()
+    const method = await methodPageId('CFOP')
+    expect(alg).toMatch(/^[a-z0-9]{8}$/)
+    expect(method).toMatch(/^[a-z0-9]{8}$/)
+    const pages: Array<{ what: string, id: string, paths: string[], canonical: string, text: string }> = [
+      { what: 'alg', id: alg, paths: [`/page/${alg}`, `/alg/${alg}`], canonical: algPagePath(), text: 'R U R′ U R U2 R′' },
+      { what: 'set', id: SET_ID.OLL, paths: [`/page/${SET_ID.OLL}`, `/set/${SET_ID.OLL}`], canonical: '/set/Orient', text: '<h1' },
+      { what: 'case', id: sune.caseId, paths: [`/page/${sune.caseId}`, `/set/${SET_ID.OLL}/${sune.caseId}`, `/set/OLL/${sune.caseId}`], canonical: '/set/Orient/OLL_27', text: 'OLL 27' },
+      { what: 'method', id: method, paths: [`/page/${method}`, `/method/${method}`], canonical: '/method/CFOP', text: 'CFOP' }
+    ]
+    for (const page of pages) {
+      for (const path of page.paths) {
+        const r = await get(path)
+        expect(r.status, path).toBe(200) // in place: no redirect
+        expect(canonical(r.html), path).toBe(page.canonical)
+        expect(r.html, path).toContain(page.text)
+        expect(r.html, path).toContain(page.id) // the page says its id
+      }
+    }
+    // Views and queries carry over.
+    expect((await get(`/page/${SET_ID.OLL}?action=history`)).html).toContain('class="history"')
+    expect((await get(`/page/${alg}?action=history`)).status).toBe(200)
+  })
+
+  it('answers 404 for an id that no page has, or that is not one, and only reads at /page', async () => {
+    for (const path of ['/page/aaaaaaaa', '/page/ABCD1234', '/page/abc', '/page/R_U_R%27', '/alg/aaaaaaaa', '/method/aaaaaaaa']) {
+      expect((await get(path)).status, path).toBe(404)
+    }
+    expect((await post(`/page/${SET_ID.OLL}`, { intent: 'save' })).status).toBe(405)
+    // A case id the engine lists is a page even before it has a record, and so is a set before its first edit.
+    expect((await get(`/page/${other}`)).status).toBe(200)
+    expect((await get(`/page/${SET_ID.PLL}`)).status).toBe(200)
+  })
+
+  it('keeps the name URL canonical, and an id URL canonical only for a page with no name', async () => {
+    // A case with no name has its id as its address; naming it makes the name's the canonical.
+    expect(canonical((await get(`/page/${other}`)).html)).toBe(`/set/OLL/${other}`)
+    await saveCase(other, 'OLL 7')
+    expect(canonical((await get(`/page/${other}`)).html)).toBe('/set/OLL/OLL_7')
+    // A set is at its name, whatever it is reached by, and its built-in name stays an address after a rename.
+    expect(canonical((await get(`/set/${SET_ID.OLL}`)).html)).toBe('/set/OLL')
+    await saveSet('Orient')
+    for (const path of [`/set/${SET_ID.OLL}`, '/set/OLL', '/set/Orient']) expect(canonical((await get(path)).html), path).toBe('/set/Orient')
+    expect(await get('/set/orient')).toMatchObject({ status: 301, location: '/set/Orient' }) // another spelling of its name
+    expect((await get('/set/oll')).status).toBe(200) // the name it was built with, in any case, is an alias
+    expect(canonical((await get(`/set/${SET_ID.OLL}/${other}`)).html)).toBe('/set/Orient/OLL_7')
+  })
+
+  it('refuses a name or alias that is the id of any page, on saves and restores alike', async () => {
+    await createAlgFor(SUNE)
+    const alg = await algPageId()
+    const taken = [alg, SET_ID.PLL, third, other.toUpperCase()]
+    // A set and a case, by form.
+    for (const id of taken) {
+      const set = await edit('/set/OLL', SET_ID.OLL, 'Fine', [id], '')
+      expect(set.status, id).toBe(400)
+      expect(set.html, id).toMatch(/is the id of/)
+      const named = await edit(`/set/OLL/${sune.caseId}`, sune.caseId, id, [], '')
+      expect(named.status, id).toBe(400)
+      expect(named.html, id).toMatch(/is the id of/)
+    }
+    // A method, by form.
+    for (const id of taken) {
+      const r = await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'Roux', aliases: id, body: '', summary: '' })
+      expect(r.status, id).toBe(400)
+      expect(r.html, id).toMatch(/is the id of/)
+    }
+    expect(await revisions(SET_ID.OLL)).toEqual([])
+    expect(await revisions(sune.caseId)).toEqual([])
+    // A restore of a revision that was written before the id existed: set one by hand.
+    await saveSet('Orient')
+    const [first = 0] = await revisions(SET_ID.OLL)
+    await db.sql`update revisions set name = ${alg} where id = ${first}`
+    await saveSet('Orient again')
+    const restored = await restore('/set/OLL?action=history', SET_ID.OLL, first)
+    expect(restored.status).toBe(400)
+    expect(restored.html).toMatch(/is the id of/)
+  })
+
+  it('shows each page its id, and links the page ids of protected pages as the protected-pages file lists them', async () => {
+    await createAlgFor(SUNE)
+    expect((await get(algPagePath())).html).toMatch(new RegExp(`<p class="id-line"[^>]*>Alg id <code[^>]*>${await algPageId()}</code></p>`))
+    expect((await get('/set/OLL')).html).toContain(SET_ID.OLL)
+  })
+
+  it('posts the edit and restore forms of a page loaded at /page/<id> to its own id URL, and they work', async () => {
+    await createAlgFor(SUNE)
+    const alg = await algPageId()
+    // Alg: edit, then restore.
+    const edit1 = await get(`/page/${alg}?action=edit`)
+    expect(edit1.status).toBe(200)
+    expect(edit1.html).toContain(`action="/alg/${alg}?action=edit"`)
+    const base = (await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where alg_id = (select id from algs where page_id = ${alg})`)[0]?.id ?? 0
+    const saved = await post(`/alg/${alg}?action=edit`, { intent: 'save', base_revision_id: String(base), body: 'First words.', summary: '' })
+    expect(saved.status, saved.html).toBe(303)
+    const again = await post(`/alg/${alg}?action=edit`, { intent: 'save', base_revision_id: String((await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where alg_id = (select id from algs where page_id = ${alg})`)[0]?.id ?? 0), body: 'Second words.', summary: '' })
+    expect(again.status).toBe(303)
+    const history = await get(`/page/${alg}?action=history`)
+    expect(history.html).toContain(`action="/alg/${alg}?action=history"`)
+    // Method: both forms.
+    expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
+    const id = await methodPageId('CFOP')
+    const form = await get(`/page/${id}?action=edit`)
+    expect(form.html).toContain(`action="/method/${id}?action=edit"`)
+    const rev = async (): Promise<string> => String((await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where method_id = (select id from methods where page_id = ${id})`)[0]?.id ?? 0)
+    expect((await post(`/method/${id}?action=edit`, { intent: 'save', base_revision_id: await rev(), name: 'CFOP', aliases: '', set: SET_ID.OLL, body: 'x', summary: '' })).status).toBe(303)
+    expect((await get(`/page/${id}?action=history`)).html).toContain(`action="/method/${id}?action=history"`)
+  })
+
+  it('keeps a method\'s forms on the method however it is renamed, and reads a percent-encoded id', async () => {
+    expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
+    const id = await methodPageId('CFOP')
+    const stale = await get('/method/CFOP?action=edit')
+    expect(stale.html).toContain(`action="/method/${id}?action=edit"`)
+    // Renamed, and another method takes the old name: the stale form still reaches the first.
+    const rev = async (): Promise<string> => String((await db.sql<Array<{ id: number }>>`select max(id) as id from revisions where method_id = (select id from methods where page_id = ${id})`)[0]?.id ?? 0)
+    expect((await post(`/method/${id}?action=edit`, { intent: 'save', base_revision_id: await rev(), name: 'Fridrich', aliases: '', set: SET_ID.OLL, body: '', summary: '' })).status).toBe(303)
+    expect((await post('/?action=create', { intent: 'create', base_revision_id: '0', name: 'CFOP', set: SET_ID.PLL, body: '', summary: '' })).status).toBe(303)
+    expect((await post(`/method/${id}?action=edit`, { intent: 'save', base_revision_id: await rev(), name: 'Fridrich', aliases: '', set: SET_ID.OLL, body: 'more', summary: '' })).status).toBe(303)
+    expect((await db.sql<Array<{ body: string }>>`select body from revisions where method_id = (select id from methods where page_id = ${id}) order by id desc limit 1`)[0]?.body).toBe('more')
+    // The id with a character percent-encoded is still the id.
+    const encoded = `%${id.charCodeAt(0).toString(16).padStart(2, '0')}${id.slice(1)}`
+    const r = await get(`/method/${encoded}`)
+    expect(r.status).toBe(200)
+    expect(canonical(r.html)).toBe('/method/Fridrich')
+  })
+
+  it('labels a set\'s checkbox on a method form by its name, with the name it was built with beside a new one, and never its id', async () => {
+    const boxes = (html: string): string[] => [...html.matchAll(/<label[^>]*><input type="checkbox" name="set"[^>]*>(.*?)<\/label>/g)].map((m) => (m[1] ?? '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim())
+    const plain = boxes((await get('/?action=create')).html)
+    expect(plain).toContain('OLL')
+    expect(plain.some((t) => (Object.values(SET_ID) as string[]).some((id) => t.includes(id)))).toBe(false)
+    await saveSet('Orient')
+    const renamed = boxes((await get('/?action=create')).html)
+    expect(renamed).toContain('Orient OLL')
+    expect(renamed.some((t) => t.includes(SET_ID.OLL))).toBe(false)
+  })
+
+  it('answers a create for an alg that already exists, reached by its id, with a redirect to it', async () => {
+    await createAlgFor(SUNE)
+    const alg = await algPageId()
+    const before = (await db.sql<Array<{ n: number }>>`select count(*)::int as n from algs`)[0]?.n
+    for (const path of [`/alg/${alg}`, algPagePath()]) {
+      const r = await post(path, { intent: 'create' })
+      expect(r.status, path).toBe(303)
+      expect(r.location, path).toBe(algPagePath())
+    }
+    expect((await db.sql<Array<{ n: number }>>`select count(*)::int as n from algs`)[0]?.n).toBe(before)
   })
 })
