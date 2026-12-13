@@ -1,0 +1,27 @@
+---
+// The end of an edit form: the edit summary, license notice and Save/Cancel.
+// They come after the preview, so they sit outside the <form id="editor"> they
+// belong to. The slot follows the buttons.
+import { LIMITS } from '../lib/server/policy'
+import { algPage as copy } from '../copy'
+
+interface Props {
+  summary: string
+  cancelUrl: string
+}
+
+const { summary, cancelUrl } = Astro.props
+---
+<div class="save-fields">
+  <label for="summary">{copy.summaryLabel} <span class="hint">{copy.summaryHint}</span></label>
+  <input form="editor" id="summary" name="summary" maxlength={LIMITS.summaryMaxChars} value={summary} autocomplete="off" />
+  <p class="hint" set:html={copy.licenseNotice}></p>
+  <div class="buttons"><button form="editor" type="submit">{copy.save}</button><a href={cancelUrl}>{copy.cancel}</a></div>
+  <slot />
+</div>
+
+<style>
+  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  input { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
+  .buttons { display: flex; align-items: center; gap: 16px; }
+</style>

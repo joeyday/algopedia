@@ -1,6 +1,6 @@
 // A set's case groups: its cases sorted into the groups its grouping defines
 // (see "Case groups" in docs/design-spec.md), named and ordered.
-import { caseGroupIds, enumerateCases } from '../analyzer/cases'
+import { caseGroupIds, listedCases } from './case-ids'
 import type { AlgSetDefinition, AlgSetId } from '../analyzer/sets'
 import { cleanName, sortByName } from '../case-names'
 import { nameSlug } from '../method-names'
@@ -115,7 +115,7 @@ export function groupCases<T extends { id: string }> (
       return list === undefined ? [] : [{ caseId, ...groupLabel(naming, groupSet, caseId), cases: list, groups: level(list, depth + 1) }]
     }
     const canonical = (caseId: string): string => cleanName(names.caseNames.get(caseId) ?? '')
-    const ids = enumerateCases(groupSet)?.cases.map((c) => c.id) ?? []
+    const ids = listedCases(groupSet)?.map((c) => c.id) ?? []
     return [...sortByName(ids, canonical).flatMap(group), ...group(null)]
   }
 

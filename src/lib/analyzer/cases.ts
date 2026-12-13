@@ -96,21 +96,6 @@ export function caseKeyFromVariants (variants: readonly CubeState[], mask: Mask)
   return best
 }
 
-/** Short, stable id derived from the set and key (cyrb53, base 36). Same rules, same id. */
-export function caseIdOf (setId: AlgSetId, key: string): string {
-  const s = `${setId}:${key}`
-  let h1 = 0xdeadbeef; let h2 = 0x41c6ce57
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i)
-    h1 = Math.imul(h1 ^ c, 2654435761)
-    h2 = Math.imul(h2 ^ c, 1597334677)
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
-  const n = 4294967296 * (2097151 & h2) + (h1 >>> 0)
-  return n.toString(36).padStart(8, '0').slice(-8)
-}
-
 /** The solved state as a set's diagrams draw it: the canonical AUF of what a skip looks like. */
 export function skipState (set: AlgSetDefinition): CubeState {
   return caseKeyFromVariants(aufVariants(IDENTITY), set.mask).representative
@@ -127,15 +112,15 @@ export function matchesUpToAuf (set: AlgSetDefinition, variants: readonly CubeSt
  * masked diagram isn't already solved up to AUF. So a Z-perm that ends a U
  * turn away from solved is an EPLL, and an H-perm followed by U2 isn't a CPLL.
  */
-export function memberCase (set: AlgSetDefinition, variants: readonly CubeState[]): { id: string, key: string } | null {
+export function memberCase (set: AlgSetDefinition, variants: readonly CubeState[]): { key: string } | null {
   return matchesUpToAuf(set, variants) ? identifyCase(set, variants) : null
 }
 
 /** Which case of `set` this case state is, or null when the masked diagram is solved up to AUF. */
-export function identifyCase (set: AlgSetDefinition, variants: readonly CubeState[]): { id: string, key: string } | null {
+export function identifyCase (set: AlgSetDefinition, variants: readonly CubeState[]): { key: string } | null {
   const { key } = caseKeyFromVariants(variants, set.mask)
   if (key === solvedKey(set)) return null
-  return { id: caseIdOf(set.id, key), key }
+  return { key }
 }
 
 const solvedKeys = new Map<AlgSetId, string>()
@@ -148,7 +133,7 @@ function solvedKey (set: AlgSetDefinition): string {
 // ---- Enumerating every case of a last-layer set ----
 
 export interface CaseInfo {
-  id: string
+  /** What defines the case: the smallest masked view over its AUF variants. The site knows a case by the page id it was assigned, which is stored with this key. */
   key: string
   representative: CubeState
   /** States in this case: last-layer states, or last-slot and last-layer states. */
@@ -308,7 +293,7 @@ export function enumerateCases (setId: AlgSetId): SetCases | null {
   const members = [...byKey].filter(([key, e]) => e.member && key !== skip)
   const total = skipStates + members.reduce((n, [, e]) => n + e.states, 0)
   const cases = members
-    .map(([key, e]) => ({ id: caseIdOf(setId, key), key, representative: e.representative, states: e.states, probability: e.states / total }))
+    .map(([key, e]) => ({ key, representative: e.representative, states: e.states, probability: e.states / total }))
     .sort((a, b) => b.states !== a.states ? b.states - a.states : a.key < b.key ? -1 : 1)
   const result = { setId, cases, total, skipProbability: skipStates / total }
   setCaseCache.set(setId, result)
@@ -320,13 +305,15 @@ export function enumerateCases (setId: AlgSetId): SetCases | null {
 const groupCache = new Map<string, ReadonlyMap<string, string | null>>()
 
 /**
- * Which case of `groupSetId` each case of `setId` makes, by case id; null when
- * it's the grouping set's skip. Only the states the grouping set can face (its
- * cases and its skip) say which: CMLL ignores edges that OCLL needs oriented,
- * so a CMLL case's group is read from its states that have them oriented.
- * Throws unless every case lands in exactly one group.
+ * Which case of `groupSetId` each case of `setId` makes, by case key; null when
+ * it's the grouping set's skip, and otherwise the grouping case's key. Only the
+ * states the grouping set can face (its cases and its skip) say which: CMLL
+ * ignores edges that OCLL needs oriented, so a CMLL case's group is read from
+ * its states that have them oriented. Throws unless every case lands in exactly
+ * one group. (Cases are known by their page ids on the site: see
+ * src/lib/server/case-ids.ts, which gives the same map by id.)
  */
-export function caseGroupIds (setId: AlgSetId, groupSetId: AlgSetId): ReadonlyMap<string, string | null> {
+export function caseGroupKeys (setId: AlgSetId, groupSetId: AlgSetId): ReadonlyMap<string, string | null> {
   const cacheKey = `${setId}/${groupSetId}`
   const cached = groupCache.get(cacheKey)
   if (cached != null) return cached
@@ -335,20 +322,20 @@ export function caseGroupIds (setId: AlgSetId, groupSetId: AlgSetId): ReadonlyMa
   const groupSet = ALG_SETS.find((s) => s.id === groupSetId)
   const all = enumerateCases(setId)
   if (set?.space == null || groupSet == null || all == null) throw new Error(`${setId} can't be grouped by ${groupSetId}.`)
-  const caseIds = new Map(all.cases.map((c) => [c.key, c.id]))
+  const known = new Set(all.cases.map((c) => c.key))
   const skip = solvedKey(groupSet)
   const found = new Map<string, string | null>()
   for (const o of orbitsOf(set.space)) {
     const { key: groupKey } = caseKeyFromVariants(o.variants, groupSet.mask)
     if (groupKey !== skip && !matchesUpToAuf(groupSet, o.variants)) continue
-    const id = caseIds.get(caseKeyFromVariants(o.variants, set.mask).key)
-    if (id === undefined) continue
-    const group = groupKey === skip ? null : caseIdOf(groupSetId, groupKey)
-    if (found.has(id) && found.get(id) !== group) throw new Error(`${setId} case ${id} is in two ${groupSetId} groups.`)
-    found.set(id, group)
+    const key = caseKeyFromVariants(o.variants, set.mask).key
+    if (!known.has(key)) continue
+    const group = groupKey === skip ? null : groupKey
+    if (found.has(key) && found.get(key) !== group) throw new Error(`${setId} case ${key} is in two ${groupSetId} groups.`)
+    found.set(key, group)
   }
-  const missing = all.cases.find((c) => !found.has(c.id))
-  if (missing !== undefined) throw new Error(`${setId} case ${missing.id} is in no ${groupSetId} group.`)
+  const missing = all.cases.find((c) => !found.has(c.key))
+  if (missing !== undefined) throw new Error(`${setId} case ${missing.key} is in no ${groupSetId} group.`)
   groupCache.set(cacheKey, found)
   return found
 }

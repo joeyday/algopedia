@@ -1,0 +1,16 @@
+---
+// /revision/<id>: revision <id> as an old version of its page, found from the id alone, so the link
+// reaches that revision whatever its page is called now. These are the only
+// revision URLs; a page's own URL has no ?oldid or ?diff.
+import RevisionView from '../../components/RevisionView.astro'
+import { sql } from '../../lib/server/db'
+import { decodeSegment } from '../../lib/case-urls'
+import { findRevisionTarget, parseRevisionId } from '../../lib/server/revision-target'
+
+// The raw path segment, decoded exactly once: Astro.params comes back decoded repeatedly, so a doubly encoded 1 would read as 1.
+const segment = new URL(Astro.request.url).pathname.replace(/^\/revision\//, '').replace(/\/$/, '')
+const id = parseRevisionId(decodeSegment(segment))
+const target = id !== undefined ? await findRevisionTarget(sql, id, false) : undefined
+if (target === undefined) return new Response(null, { status: 404 })
+---
+<RevisionView target={target} mode="revision" />

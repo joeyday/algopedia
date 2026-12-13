@@ -16,6 +16,7 @@ import { hashIp } from '../src/lib/server/ip'
 import { saveCaseRevision } from '../src/lib/server/case-pages'
 import type { SetAddressClash } from '../src/lib/server/case-addresses'
 import { EMPTY_CASE_RECORD, sameRecord, type CaseRecord } from '../src/lib/case-names'
+import { loadCaseIds } from '../src/lib/server/case-ids'
 import { saveSetRevision } from '../src/lib/server/set-pages'
 import { EMPTY_SET_RECORD, sameSetRecord, type SetRecord } from '../src/lib/set-names'
 import { saveMethodRevision } from '../src/lib/server/methods'
@@ -40,6 +41,7 @@ const until = a.until !== undefined ? new Date(a.until) : null
 const url = process.env.DATABASE_URL_DIRECT ?? process.env.DATABASE_URL
 if (url === undefined) throw new Error('Set DATABASE_URL_DIRECT or DATABASE_URL.')
 const sql = connect(url, { max: 1 })
+await loadCaseIds(sql) // cases are known by the ids they were assigned
 interface Rev { id: number, body: string, ip_hash: Buffer | null, ip_prefix_hash: Buffer | null, created_at: Date }
 const matches = (r: Rev): boolean =>
   (ipHash == null || r.ip_hash?.equals(ipHash) === true) &&

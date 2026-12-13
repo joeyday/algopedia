@@ -1,0 +1,19 @@
+---
+// A page's community text, or the slot's note that there is none yet. A live one
+// (the preview's) renders both, hiding one, for the preview script to swap.
+import { renderMarkdown } from '../lib/markdown'
+
+interface Props {
+  body: string
+  live?: boolean
+}
+
+const { body, live = false } = Astro.props
+const written = body.trim() !== ''
+---
+{(written || live) && <div class="prose" data-preview="body" hidden={!written} set:html={renderMarkdown(body)}></div>}
+{(!written || live) && <p class="hint" data-preview="empty-body" hidden={written}><slot /></p>}
+
+<style>
+  .prose { max-width: 65ch; }
+</style>

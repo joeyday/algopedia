@@ -1,7 +1,9 @@
-# Pages whose community text can't be edited, one per line:
-# - an alg by its canonical sequence, exactly as shown on the page
-#   (for example: R U R′ U′ R′ F R2 U′ R′ U′ R U R′ F′);
-# - a set by its path (for example: /set/PLL);
-# - a case by its path, set id then case id (for example: /set/PLL/1x2y3z4w);
-# - a method by the path of its current name (for example: /method/CFOP).
+# Pages whose community text can't be edited, one page id per line. Every alg,
+# set, case and method has an id, which is assigned when the page is created and
+# never changes, so renaming a page can't unprotect it. Find a page's id on the
+# page itself (its ID line, or the /page/<id> link), or for a built-in set in
+# src/lib/analyzer/sets.ts. Put a note after a # to say which page it is:
+#
+#   ae2csdvv  # PLL
+#
 # Changing this file takes a deploy, and git keeps its history.

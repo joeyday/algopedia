@@ -6,18 +6,21 @@ interface Props {
   count: number
   current: number
   href: (page: number) => string
+  /** In an edit preview: a picture of the saved page's links, so no navigation landmark and no current page. */
+  live?: boolean
 }
 
-const { count, current, href } = Astro.props
+const { count, current, href, live = false } = Astro.props
+const Links = live ? 'div' : 'nav'
 const pages = Array.from({ length: count }, (_, i) => i + 1)
 ---
-<nav class="pages" aria-label={copy.pagesLabel}>
+<Links class="pages" aria-label={live ? undefined : copy.pagesLabel}>
   <span class="hint" aria-hidden="true">{copy.pagesLabel}:</span>
-  {pages.map((n) => <a href={href(n)} aria-current={n === current ? 'page' : undefined}>{n}</a>)}
-</nav>
+  {pages.map((n) => <a href={href(n)} aria-current={!live && n === current ? 'page' : undefined} data-current={live && n === current ? true : undefined}>{n}</a>)}
+</Links>
 
 <style>
   .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
   a { min-width: 32px; padding: 2px 8px; text-align: center; border: 1px solid var(--border); border-radius: 8px; text-decoration: none; }
-  a[aria-current="page"] { color: var(--text); border-color: var(--accent); font-weight: 600; }
+  a:is([aria-current="page"], [data-current]) { color: var(--text); border-color: var(--accent); font-weight: 600; }
 </style>

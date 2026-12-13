@@ -3,7 +3,7 @@ import { ALG_SETS } from '../analyzer/sets'
 import { NAME_LIMITS, cleanName } from '../case-names'
 import { methodNameProblem, methodPath, parseMethodAliases, parseSetIds, type MethodRecord } from '../method-names'
 import type { SaveMethodResult } from './methods'
-import { disallowedLinks } from './markdown'
+import { disallowedLinks } from '../markdown'
 import { LIMITS } from './policy'
 import { escapeHtml } from '../ui/format'
 import { writeErrors } from '../../copy'
@@ -40,6 +40,7 @@ export function methodFormError (record: MethodRecord, summary: string): string 
 /** The message for a refused save, create or restore: plain text, or HTML for a name clash. */
 export function methodRefusal (r: Exclude<SaveMethodResult, { ok: true }>, restoring: boolean): { error?: string, errorHtml?: string } {
   if (r.reason === 'nameTaken') return { errorHtml: writeErrors.methodNameTaken(escapeHtml(r.name), escapeHtml(r.otherName), methodPath(r.otherName)) }
+  if (r.reason === 'idTaken') return { error: writeErrors.nameIsId(r.name, r.id) }
   if (r.reason === 'conflict') return { error: restoring ? writeErrors.historyConflict : writeErrors.editConflict }
   return { error: restoring ? writeErrors.alreadyCurrent : writeErrors.noChange }
 }
