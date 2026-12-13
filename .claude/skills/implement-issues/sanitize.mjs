@@ -6,12 +6,13 @@
 // reading this text.
 //
 // Usage:
-//   sanitize.mjs issue N     Title, body, labels, state and every comment.
+//   sanitize.mjs issue N     Title, body, labels, milestone, state and every
+//                            comment.
 //   sanitize.mjs pr N        Title, body, comments, reviews, inline comments.
-//   sanitize.mjs list [--label L] [--state open|closed|all]
-//                            Numbers, authors and titles of issues.
-//   sanitize.mjs check N     State, labels, open blockers and open PRs for an
-//                            issue: no free text.
+//   sanitize.mjs list [--label L] [--milestone M] [--state open|closed|all]
+//                            Numbers, authors, milestones and titles of issues.
+//   sanitize.mjs check N     State, labels, milestone, open blockers and open
+//                            PRs for an issue: no free text.
 //   sanitize.mjs title       Clean a title read from standard input.
 //   sanitize.mjs html        Clean rendered HTML read from standard input.
 //
@@ -362,6 +363,8 @@ function bodyOf (item) {
 }
 
 const labelNames = labels => labels.map(({ name }) => sanitizeLine(name)).join(', ')
+// Only people with triage or write access can create or set a milestone.
+const milestoneOf = milestone => milestone === undefined || milestone === null ? 'none' : sanitizeLine(milestone.title)
 const stateOf = data => data.merged_at === undefined || data.merged_at === null ? data.state.toUpperCase() : 'MERGED'
 
 function render (heading, data, sections) {
@@ -370,8 +373,8 @@ function render (heading, data, sections) {
     section('Body', data.user, bodyOf(data)),
     ...sections
   ]
-  const labels = labelNames(data.labels)
-  return [heading, summary(), note, `state: ${stateOf(data)}\nlabels: ${labels}`, ...parts].join('\n\n')
+  const meta = `state: ${stateOf(data)}\nlabels: ${labelNames(data.labels)}\nmilestone: ${milestoneOf(data.milestone)}`
+  return [heading, summary(), note, meta, ...parts].join('\n\n')
 }
 
 const comments = number => everyPage(`issues/${number}/comments`).map((comment, i) =>
@@ -396,19 +399,22 @@ function pullRequest (number) {
 }
 
 function list (args) {
-  const options = { '--label': undefined, '--state': 'open' }
+  const options = { '--label': undefined, '--milestone': undefined, '--state': 'open' }
   for (let i = 0; i < args.length; i += 2) {
     if (!(args[i] in options) || args[i + 1] === undefined) usage()
     options[args[i]] = args[i + 1]
   }
   const label = options['--label'] === undefined ? [] : ['--label', options['--label']]
+  const milestone = options['--milestone'] === undefined ? [] : ['--milestone', options['--milestone']]
   const issues = gh(['issue', 'list', '--repo', repo, '--state', options['--state'], '--limit', '200', ...label,
-    '--json', 'number,title,author'])
-  const rows = issues.map(({ number, title, author }) => `#${number} by ${byline(author)}\n${quote(sanitizeLine(title))}`)
+    ...milestone, '--json', 'number,title,author,milestone'])
+  const rows = issues.map(({ number, title, author, milestone }) =>
+    `#${number} by ${byline(author)}\nmilestone: ${milestoneOf(milestone)}\n${quote(sanitizeLine(title))}`)
   return [`SANITIZED ISSUE LIST (${repo}): ${rows.length}`, summary(), note, ...rows].join('\n\n')
 }
 
-// Everything the order-of-operations check needs, with no free text.
+// Everything the order-of-operations check needs, with no free text: the only
+// names in it are labels and the milestone, which an outsider can't set.
 function check (number) {
   const [repoOwner, name] = repo.split('/')
   const query = `query($owner: String!, $name: String!, $number: Int!) {
@@ -417,6 +423,7 @@ function check (number) {
         number
         state
         labels(first: 50) { nodes { name } }
+        milestone { title }
         blockedBy(first: 50) { nodes { number state } }
         closedByPullRequestsReferences(first: 20, includeClosedPrs: false) { nodes { number state } }
       }
@@ -433,13 +440,14 @@ function check (number) {
     `issue: #${data.number}`,
     `state: ${data.state}`,
     `labels: ${labelNames(data.labels.nodes)}`,
+    `milestone: ${milestoneOf(data.milestone)}`,
     `open blockers: ${numbers(open(data.blockedBy.nodes))}`,
     `open PRs: ${numbers([...prs])}`
   ].join('\n')
 }
 
 function usage () {
-  console.error('usage: sanitize.mjs issue N | pr N | list [--label L] [--state S] | check N | title | html')
+  console.error('usage: sanitize.mjs issue N | pr N | list [--label L] [--milestone M] [--state S] | check N | title | html')
   process.exit(2)
 }
 
