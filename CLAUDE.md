@@ -8,6 +8,10 @@ Joey is the owner. He's a long-time software engineer and is opinionated about c
 - **Keep `npm run lint` passing.** CI runs it alongside `test` and `check`. `npx eslint --fix` handles most style errors, but check its type-assertion and `async` fixes by hand, since those can change behavior.
 - **Valid HTML and CSS.** Pages should pass the W3C validators (the [Nu HTML Checker](https://validator.w3.org/nu/) and the [CSS validator](https://jigsaw.w3.org/css-validator/)). Joey isn't always diligent about checking this himself, so do it for him where practical.
 
+## Typography
+
+- **Proper primes and multiplication signs.** Write a prime as `′` (U+2032), never an apostrophe or a curly quote (`R′`, not `R'`), and a puzzle's dimensions with `×` (U+00D7), never the letter x (`3×3×3`, not `3x3x3`). This goes for code, copy, docs, issues and URLs (`/puzzle/3×3×3/set/PLL`). The ASCII forms are for typing: input accepts them and converts them, `'` to `′`, and an `x` between digits to `×` (only between digits, so Pyraminx keeps its x). Alg page URLs still use an ASCII apostrophe for now (see "Page URLs" in [`docs/design-spec.md`](docs/design-spec.md)); whether they switch is an open question in [`docs/backlog-questions.md`](docs/backlog-questions.md).
+
 ## Colors and theming
 
 - **OKLCH.** Write CSS colors as `oklch(L C H)`, not hex, `rgb()` or `hsl()`. Use it for any new or changed color; `src/styles/global.css` still has hex values that can be converted when you're working there (some may need to stay hex if they must match the official cube sticker colors exactly, so check).
