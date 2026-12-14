@@ -5,6 +5,10 @@ import { NO_MASK, renderDiagram } from '../analyzer/diagram'
 import { analysis as copy, submitPage } from '../../copy'
 import { algPath, casePath, setPath } from '../alg-url'
 import { setLabel as labelOf } from '../set-names'
+import { puzzlePath } from '../puzzle-names'
+
+/** The built-in puzzle's name until a caller knows what it is called now: its path leads to it by its former name too. */
+export const DEFAULT_SET_PUZZLE_NAME = '3×3×3'
 
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -27,6 +31,8 @@ export interface AnalysisHtmlOptions {
   caseUrlName?: ((setId: string, caseId: string) => string | undefined) | undefined
   /** The community name of a set; without one the set is shown by the name it was built with. */
   setName?: ((setId: string) => string | undefined) | undefined
+  /** The name of the puzzle the sets are on, which their URLs are under; without it, the one the site starts with. */
+  puzzleName?: string | undefined
 }
 
 export function analysisHtml (result: AnalysisInput | undefined, opts: AnalysisHtmlOptions = {}): string {
@@ -34,15 +40,16 @@ export function analysisHtml (result: AnalysisInput | undefined, opts: AnalysisH
   if (!result.ok) return `<p class="error" role="alert">${esc(result.error)}</p>`
   const a = result.analysis
   const setLabel = (id: string): string => labelOf(id, opts.setName?.(id))
+  const prefix = puzzlePath(opts.puzzleName ?? DEFAULT_SET_PUZZLE_NAME)
   const closing = a.closingRotation !== '' ? ` <span class="closing">[${esc(a.closingRotation)}]</span>` : ''
   const sets = (a.sets.length > 0)
     ? `<ul class="sets">${a.sets
         .map((s) => {
           const caseId = s.caseId ?? opts.caseIds?.(s.id)
           const name = caseId !== undefined ? opts.caseName?.(s.id, caseId) : undefined
-          const href = caseId !== undefined ? casePath(setLabel(s.id), caseId, '', opts.caseUrlName?.(s.id, caseId)) : undefined
+          const href = caseId !== undefined ? casePath(prefix, setLabel(s.id), caseId, '', opts.caseUrlName?.(s.id, caseId)) : undefined
           const kase = caseId !== undefined ? `<p class="case"><a href="${href ?? ''}">${esc(copy.caseLink(caseId, name))}</a></p>` : ''
-          return `<li class="set"><h2><a href="${setPath(setLabel(s.id))}">${esc(setLabel(s.id))}</a></h2><div class="diagram">${s.diagram}</div>${kase}</li>`
+          return `<li class="set"><h2><a href="${setPath(prefix, setLabel(s.id))}">${esc(setLabel(s.id))}</a></h2><div class="diagram">${s.diagram}</div>${kase}</li>`
         })
         .join('')}</ul>`
     : `<p class="hint">${a.stm < 3 ? copy.tooShort : copy.noMatch}</p>`
@@ -55,7 +62,7 @@ export function analysisHtml (result: AnalysisInput | undefined, opts: AnalysisH
     ${head}
     <dl class="facts">
       <div><dt>${copy.lengthLabel}</dt><dd>${copy.length(a.stm)}</dd></div>
-      <div><dt>${copy.setsLabel}</dt><dd>${(a.sets.length > 0) ? a.sets.map((s) => `<a href="${setPath(setLabel(s.id))}">${esc(setLabel(s.id))}</a>`).join(', ') : copy.noSets}</dd></div>
+      <div><dt>${copy.setsLabel}</dt><dd>${(a.sets.length > 0) ? a.sets.map((s) => `<a href="${setPath(prefix, setLabel(s.id))}">${esc(setLabel(s.id))}</a>`).join(', ') : copy.noSets}</dd></div>
       <div><dt>${copy.analyzerLabel}</dt><dd>${copy.analyzerVersion(a.analyzerVersion)}</dd></div>
     </dl>
     ${

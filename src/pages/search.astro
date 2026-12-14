@@ -5,38 +5,46 @@ import Base from '../layouts/Base.astro'
 import { NO_MASK, renderDiagram } from '../lib/analyzer/diagram'
 import { algPath, casePath, setPath } from '../lib/alg-url'
 import { methodPath } from '../lib/method-names'
+import { puzzlePath } from '../lib/puzzle-names'
 import { setLabel } from '../lib/set-names'
 import { sql } from '../lib/server/db'
 import { caseDiagram, findSet } from '../lib/server/cases'
 import { directTarget, search, type CaseHit } from '../lib/server/search'
 import { parseQuery } from '../lib/search-query'
 import { setNames } from '../lib/server/set-pages'
+import { currentPuzzles, setsPuzzle } from '../lib/server/puzzles'
 import { caseNaming } from '../lib/server/case-pages'
 import { analysis, casePage, searchPage as copy, site } from '../copy'
 
 const q = Astro.url.searchParams.get('q') ?? ''
 const names = await setNames(sql)
 const setName = (id: string): string => setLabel(id, names.get(id))
+const puzzles = await currentPuzzles(sql)
+const puzzleName = (id: number): string => puzzles.find((p) => p.id === id)?.name ?? ''
+// The sets, and so their cases, are all on the one puzzle until sets are user-defined (#7).
+const setsPrefix = puzzlePath((await setsPuzzle(sql)).name)
 const target = await directTarget(sql, parseQuery(q))
 if (target !== undefined) {
   const to = target.kind === 'set'
-    ? setPath(setName(target.id))
+    ? setPath(setsPrefix, setName(target.id))
     : target.kind === 'case'
-      ? casePath(setName(target.setId), target.caseId, '', (await caseNaming(sql, [target.setId])).urlNames.get(`${target.setId}/${target.caseId}`))
-      : methodPath(target.name)
+      ? casePath(setsPrefix, setName(target.setId), target.caseId, '', (await caseNaming(sql, [target.setId])).urlNames.get(`${target.setId}/${target.caseId}`))
+      : target.kind === 'puzzle'
+        ? puzzlePath(target.name)
+        : methodPath(puzzlePath(puzzleName(target.puzzleId)), target.name)
   return Astro.redirect(to, 302)
 }
 
 const results = await search(sql, q)
 const text = results.query.text
 const { urlNames } = await caseNaming(sql, results.cases.hits.map((c) => c.setId))
-const caseHref = (c: CaseHit): string => casePath(setName(c.setId), c.caseId, '', urlNames.get(`${c.setId}/${c.caseId}`))
+const caseHref = (c: CaseHit): string => casePath(setsPrefix, setName(c.setId), c.caseId, '', urlNames.get(`${c.setId}/${c.caseId}`))
 const caseTitle = (c: CaseHit): string => c.name ?? casePage.title(setName(c.setId), c.caseId)
 const caseDiagrams = await Promise.all(results.cases.hits.map(async (c) => {
   const set = findSet(c.setId)
   return set !== undefined ? await caseDiagram(sql, set, c.caseId, caseTitle(c)) : null
 }))
-const sections = [results.sets, results.cases, results.methods, results.algs]
+const sections = [results.puzzles, results.sets, results.cases, results.methods, results.algs]
 const empty = sections.every((s) => s.hits.length === 0)
 ---
 <Base title={site.pageTitle(copy.title(text))} searchQuery={text}>
@@ -44,13 +52,28 @@ const empty = sections.every((s) => s.hits.length === 0)
   {text === '' && <p class="hint">{copy.prompt}</p>}
   {text !== '' && empty && <p class="empty">{copy.noResults(text)}</p>}
 
+  {results.puzzles.hits.length > 0 && (
+    <section>
+      <h2>{copy.kinds.puzzles}</h2>
+      <ul class="hits">
+        {results.puzzles.hits.map((p) => (
+          <li>
+            <p class="title"><span class="kind">{copy.kindLabels.puzzle}</span> <a href={puzzlePath(p.name)}>{p.name}</a></p>
+            {p.aliases.length > 0 && <p class="hint">{p.aliases.join(', ')}</p>}
+          </li>
+        ))}
+      </ul>
+      {results.puzzles.total > results.puzzles.hits.length && <p class="hint">{copy.showing(results.puzzles.hits.length, results.puzzles.total)}</p>}
+    </section>
+  )}
+
   {results.sets.hits.length > 0 && (
     <section>
       <h2>{copy.kinds.sets}</h2>
       <ul class="hits">
         {results.sets.hits.map((s) => (
           <li>
-            <p class="title"><span class="kind">{copy.kindLabels.set}</span> <a href={setPath(setName(s.id))}>{setLabel(s.id, s.name)}</a></p>
+            <p class="title"><span class="kind">{copy.kindLabels.set}</span> <a href={setPath(setsPrefix, setName(s.id))}>{setLabel(s.id, s.name)}</a></p>
             {s.aliases.length > 0 && <p class="hint">{s.aliases.join(', ')}</p>}
           </li>
         ))}
@@ -82,8 +105,8 @@ const empty = sections.every((s) => s.hits.length === 0)
       <ul class="hits">
         {results.methods.hits.map((m) => (
           <li>
-            <p class="title"><span class="kind">{copy.kindLabels.method}</span> <a href={methodPath(m.name)}>{m.name}</a></p>
-            {m.aliases.length > 0 && <p class="hint">{m.aliases.join(', ')}</p>}
+            <p class="title"><span class="kind">{copy.kindLabels.method}</span> <a href={methodPath(puzzlePath(puzzleName(m.puzzleId)), m.name)}>{m.name}</a></p>
+            <p class="hint">{puzzleName(m.puzzleId)}{m.aliases.length > 0 && <> · {m.aliases.join(', ')}</>}</p>
           </li>
         ))}
       </ul>

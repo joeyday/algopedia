@@ -1,6 +1,6 @@
 // Group pages and their URLs (see "Group pages" in docs/design-spec.md). A case
 // group that divides into more groups has its own page, at its set's page plus
-// a segment for each group down to it: /set/ZBLL/T. A segment is any address of
+// a segment for each group down to it: /puzzle/3x3x3/set/ZBLL/T. A segment is any address of
 // the grouping case in its own set, or "skip" for the skip group; the cases of
 // a group are below it (see ./case-addresses).
 import { caseGroupIds, listedCases } from './case-ids'
@@ -11,6 +11,7 @@ import { at } from '../at'
 import { groupLabel, groupNaming, groupingSets, type GroupNaming } from './case-groups'
 import { pagedLevels, resolveGroups } from './case-addresses'
 import { setLabels } from './set-pages'
+import { setsPuzzlePath } from './puzzles'
 import type postgres from 'postgres'
 
 /** A group page on the way to a page, as breadcrumbs show it. */
@@ -31,13 +32,14 @@ export interface FoundGroup {
 
 /** The crumbs for a chain of groups, given by their grouping cases, outermost first. */
 export function groupCrumbs (
+  puzzlePrefix: string,
   set: AlgSetDefinition,
   setName: string,
   caseIds: ReadonlyArray<string | null>,
   naming: ReadonlyMap<AlgSetId, GroupNaming>
 ): GroupCrumb[] {
   const sets = groupingSets(set)
-  let path = setPath(setName)
+  let path = setPath(puzzlePrefix, setName)
   return caseIds.map((caseId, depth) => {
     const { name, segment } = groupLabel(naming, at(sets, depth), caseId)
     path = `${path}/${segment}`
@@ -52,11 +54,11 @@ export async function caseGroupCrumbs (sql: postgres.Sql, set: AlgSetDefinition,
     if (group === undefined) throw new Error(`${set.id} case ${caseId} has no ${groupSet} group.`)
     return group
   })
-  return caseIds.length > 0 ? groupCrumbs(set, (await setLabels(sql)).get(set.id) ?? set.name, caseIds, await groupNaming(sql, set)) : []
+  return caseIds.length > 0 ? groupCrumbs(await setsPuzzlePath(sql), set, (await setLabels(sql)).get(set.id) ?? set.name, caseIds, await groupNaming(sql, set)) : []
 }
 
 /**
- * The group page that the raw path segments after `/set/<set>/` lead to, if
+ * The group page that the raw path segments after `/puzzle/<puzzle>/set/<set>/` lead to, if
  * any. Each segment leads to a grouping case the way a path to that case would
  * in its own set (see `resolveGroups`), or is "skip". A single segment that is
  * the id of one of the set's own cases is that case's, not a group's. The page
@@ -80,5 +82,5 @@ export async function findGroup (sql: postgres.Sql, set: AlgSetDefinition, segme
     if (members.length === 0) return undefined
   }
   const redirect = steps.some((s) => s.how === 'former') ? 302 : steps.some((s) => s.how === 'respelled') ? 301 : undefined
-  return { caseIds, crumbs: groupCrumbs(set, (await setLabels(sql)).get(set.id) ?? set.name, caseIds, await groupNaming(sql, set)), redirect }
+  return { caseIds, crumbs: groupCrumbs(await setsPuzzlePath(sql), set, (await setLabels(sql)).get(set.id) ?? set.name, caseIds, await groupNaming(sql, set)), redirect }
 }

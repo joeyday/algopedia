@@ -1,13 +1,13 @@
 ---
-// What changed between two versions of a method's record: its name, its
+// What changed between two versions of a method's record: its puzzle, its name, its
 // aliases, its alg sets (one name per line, in order) and its community text,
 // each shown only when it changed.
 import Diff from './Diff.astro'
 import type { MethodRecord } from '../lib/method-names'
 import { methodDiffFields } from '../lib/ui/method-diff'
-interface Props { before: MethodRecord | undefined, after: MethodRecord, setNames: ReadonlyMap<string, string> }
-const { before, after, setNames } = Astro.props
-const fields = methodDiffFields(before, after, setNames)
+interface Props { before: MethodRecord | undefined, after: MethodRecord, setNames: ReadonlyMap<string, string>, puzzleNames: ReadonlyMap<number, string> }
+const { before, after, setNames, puzzleNames } = Astro.props
+const fields = methodDiffFields(before, after, setNames, puzzleNames)
 ---
 {fields.map((f) => (
   <section class="field">

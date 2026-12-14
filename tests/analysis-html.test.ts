@@ -21,8 +21,8 @@ describe('analysisHtml Sets row', () => {
     const html = analysisHtml(result, { setName: (id) => (id === SET_ID.OLL ? 'Orient & <Last> Layer' : undefined) })
     const row = sets
       .map((s) => s.id === SET_ID.OLL
-        ? `<a href="/set/${nameSlug('Orient & <Last> Layer')}">Orient &amp; &lt;Last&gt; Layer</a>`
-        : `<a href="/set/${s.name}">${s.name}</a>`)
+        ? `<a href="/puzzle/3x3x3/set/${nameSlug('Orient & <Last> Layer')}">Orient &amp; &lt;Last&gt; Layer</a>`
+        : `<a href="/puzzle/3x3x3/set/${s.name}">${s.name}</a>`)
       .join(', ')
     expect(facts(html)).toContain(`<dt>${copy.setsLabel}</dt><dd>${row}</dd>`)
   })
@@ -43,7 +43,18 @@ describe('analysisHtml case links', () => {
     if (first === undefined) throw new Error('no set')
     const caseId = caseIdFor(first.id, first.caseKey)
     const html = analysisHtml(result, { caseIds: (setId) => (setId === first.id ? caseId : undefined), caseName: () => 'OLL 27', caseUrlName: () => '27' })
-    expect(html).toContain(`<a href="/set/${first.name}/27">${copy.caseLink(caseId, 'OLL 27')}</a>`)
+    expect(html).toContain(`<a href="/puzzle/3x3x3/set/${first.name}/27">${copy.caseLink(caseId, 'OLL 27')}</a>`)
+  })
+
+  it('puts the links below the puzzle the sets are on, spelled as a URL spells it', async () => {
+    const result = await analyze("R U R' U R U2 R'")
+    if (!result.ok) throw new Error(result.error)
+    const [first] = result.analysis.sets
+    if (first === undefined) throw new Error('no set')
+    const caseId = caseIdFor(first.id, first.caseKey)
+    const html = analysisHtml(result, { puzzleName: '3×3×3 cube', caseIds: () => caseId, caseUrlName: () => '27' })
+    expect(html).toContain(`<a href="/puzzle/3x3x3_cube/set/${first.name}">${first.name}</a>`)
+    expect(html).toContain(`<a href="/puzzle/3x3x3_cube/set/${first.name}/27">`)
   })
 
   it('links no case until the server has said which it is, since the analyzer knows a case only by its key', async () => {
@@ -51,7 +62,7 @@ describe('analysisHtml case links', () => {
     if (!result.ok) throw new Error(result.error)
     const html = analysisHtml(result)
     expect(html).not.toContain('class="case"')
-    expect(html).not.toContain('/set/OLL/')
+    expect(html).not.toContain('/puzzle/3x3x3/set/OLL/')
     expect(html).toContain('<ul class="sets">')
   })
 })

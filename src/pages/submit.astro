@@ -6,6 +6,7 @@ import { sql } from '../lib/server/db'
 import { algExists } from '../lib/server/algs'
 import { editingDisabled } from '../lib/server/policy'
 import { setNames } from '../lib/server/set-pages'
+import { setsPuzzle } from '../lib/server/puzzles'
 import { caseNaming } from '../lib/server/case-pages'
 import { caseIdsOf } from '../lib/server/case-ids'
 import { submitPage, site } from '../copy'
@@ -17,6 +18,7 @@ const names = Object.fromEntries(await setNames(sql))
 // The browser asks the server about the cases an alg is in (their ids, names and URLs) as it asks whether the alg has a page, so none are sent here but the ones of the alg this page was opened with.
 const ids = result?.ok ? await caseIdsOf(sql, result.analysis, false) : new Map<string, string>()
 const naming = await caseNaming(sql, ids.keys())
+const puzzleName = (await setsPuzzle(sql)).name
 let actions = ''
 if (result?.ok) {
   const canonical = result.analysis.canonical
@@ -37,9 +39,10 @@ if (result?.ok) {
     <noscript><button type="submit">{submitPage.submit}</button></noscript>
   </form>
   <div id="actions" class="submit-actions" aria-live="polite" hidden={!actions} set:html={actions}></div>
-  <div id="analysis" data-set-names={JSON.stringify(names)}
+  <div id="analysis" data-set-names={JSON.stringify(names)} data-puzzle-name={puzzleName}
     set:html={analysisHtml(result, {
       setName: (id) => names[id],
+      puzzleName,
       caseIds: (setId) => ids.get(setId),
       caseName: (setId, caseId) => naming.names.get(`${setId}/${caseId}`),
       caseUrlName: (setId, caseId) => naming.urlNames.get(`${setId}/${caseId}`)

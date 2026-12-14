@@ -5,6 +5,8 @@ import { setNames } from '../lib/server/set-pages'
 import { setLabel } from '../lib/set-names'
 import { currentMethods } from '../lib/server/methods'
 import { methodPath } from '../lib/method-names'
+import { puzzlePath } from '../lib/puzzle-names'
+import { currentPuzzles, setsPuzzle } from '../lib/server/puzzles'
 import { recentChanges } from '../lib/server/algs'
 import { caseNaming } from '../lib/server/case-pages'
 import { sql } from '../lib/server/db'
@@ -12,19 +14,28 @@ import { formatTime, sizeDelta } from '../lib/ui/format'
 import { casePage, changeKinds, recentChanges as copy, site } from '../copy'
 const LIMIT = 100
 const names = await setNames(sql)
-const methodNames = new Map((await currentMethods(sql)).map((m) => [m.id, m.name]))
+const puzzles = await currentPuzzles(sql)
+const puzzleNames = new Map(puzzles.map((p) => [p.id, p.name]))
+const methods = new Map((await currentMethods(sql)).map((m) => [m.id, m]))
+// The sets, and so their cases, are all on the one puzzle until sets are user-defined (#7).
+const setsPrefix = puzzlePath((await setsPuzzle(sql)).name)
 const changes = await recentChanges(sql, LIMIT)
 // A case is linked by the name it has now, which may not be the one it had in the revision.
 const { urlNames: caseUrlNames } = await caseNaming(sql, changes.flatMap((r) => r.case_id !== null ? [r.set_id!] : []))
 const rows = changes.map((r) => {
   if (r.canonical !== null) return { ...r, path: (q = '') => algPath(r.canonical!, q), isAlg: true, label: r.canonical }
-  // A method is shown by the name it had in this revision, and linked by its name now.
-  if (r.method_id !== null) return { ...r, path: (q = '') => methodPath(methodNames.get(r.method_id!) ?? r.name!, q), isAlg: false, label: r.name! }
+  // A puzzle is shown by the name it had in this revision, and linked by its name now.
+  if (r.puzzle_id !== null) return { ...r, path: (q = '') => puzzlePath(puzzleNames.get(r.puzzle_id!) ?? r.name!, q), isAlg: false, label: r.name! }
+  // A method is shown by the name it had in this revision, and linked by its puzzle and name now.
+  if (r.method_id !== null) {
+    const method = methods.get(r.method_id)
+    return { ...r, path: (q = '') => methodPath(puzzlePath(puzzleNames.get(method?.puzzleId ?? 0) ?? ''), method?.name ?? r.name!, q), isAlg: false, label: r.name! }
+  }
   // A set is shown by the name it had in this revision, or by the name it was built with, and linked by its name now.
-  if (r.case_id === null) return { ...r, path: (q = '') => setPath(setLabel(r.set_id!, names.get(r.set_id!)), q), isAlg: false, label: setLabel(r.set_id!, r.name) }
+  if (r.case_id === null) return { ...r, path: (q = '') => setPath(setsPrefix, setLabel(r.set_id!, names.get(r.set_id!)), q), isAlg: false, label: setLabel(r.set_id!, r.name) }
   const setName = setLabel(r.set_id!, names.get(r.set_id!))
   // A case is shown by the name it had in this revision, or by its id.
-  return { ...r, path: (q = '') => casePath(setName, r.case_id!, q, caseUrlNames.get(`${r.set_id!}/${r.case_id!}`)), isAlg: false, label: r.name ?? casePage.title(setName, r.case_id!) }
+  return { ...r, path: (q = '') => casePath(setsPrefix, setName, r.case_id!, q, caseUrlNames.get(`${r.set_id!}/${r.case_id!}`)), isAlg: false, label: r.name ?? casePage.title(setName, r.case_id!) }
 })
 ---
 <Base title={site.pageTitle(copy.heading)}>

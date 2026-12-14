@@ -7,6 +7,7 @@
 import type postgres from 'postgres'
 import { ALG_SETS } from '../analyzer/sets'
 import { idLookalike, randomPageId, type PageKind } from '../page-ids'
+import { readTimes } from '../puzzle-names'
 
 type Sql = postgres.Sql | postgres.TransactionSql | postgres.ReservedSql
 
@@ -21,13 +22,13 @@ const MAX_TRIES = 100
  */
 async function idIsAName (sql: Sql, id: string, avoid: ReadonlySet<string>): Promise<boolean> {
   if (avoid.has(id) || ALG_SETS.some((s) => idLookalike(s.name) === id)) return true
-  const [doc] = await sql`select 1 from search_docs where kind in ('case', 'method') and names @> array[search_fold(${id}::text)] limit 1`
+  const [doc] = await sql`select 1 from search_docs where kind in ('case', 'method', 'puzzle') and names && array[search_fold(${id}::text), search_fold(${readTimes(id)}::text)] limit 1`
   if (doc !== undefined) return true
   const [set] = await sql`
     select 1 from set_pages s
       join lateral (select name, aliases from revisions where set_page_id = s.id order by id desc limit 1) r on true,
       unnest(array[r.name] || r.aliases) as n
-    where n is not null and search_fold(n) = search_fold(${id}::text) limit 1`
+    where n is not null and search_fold(n) in (search_fold(${id}::text), search_fold(${readTimes(id)}::text)) limit 1`
   return set !== undefined
 }
 
@@ -75,17 +76,26 @@ export async function pageKinds (sql: Sql, ids: readonly string[]): Promise<Map<
 
 /** What a page id leads to, in the terms of the id URLs. */
 export type FoundPage =
-  | { kind: 'alg' | 'set' | 'method', id: string }
+  | { kind: 'alg' | 'set' | 'puzzle', id: string }
+  | { kind: 'method', id: string, puzzleId: string }
   | { kind: 'case', id: string, setId: string }
 
 /** What the code itself says an id is: a built-in set's. (Cases are rows, made when they first exist.) */
 const builtInKind = (id: string): PageKind | undefined => ALG_SETS.some((s) => s.id === id) ? 'set' : undefined
 
-/** The page an id belongs to, or undefined if it belongs to none. A case's page is under its set. */
+/** The page an id belongs to, or undefined if it belongs to none. A case's page is under its set, and a method's under its puzzle. */
 export async function findPageById (sql: Sql, id: string): Promise<FoundPage | undefined> {
   const [row] = await sql<Array<{ id: string, kind: PageKind }>>`select id, kind from pages where id = ${id}`
   const kind = row?.kind ?? builtInKind(id)
   if (kind === undefined) return undefined
+  if (kind === 'method') {
+    const [method] = await sql<Array<{ puzzle_id: string }>>`
+      select p.page_id as puzzle_id from methods m
+        join lateral (select method_puzzle_id from revisions where method_id = m.id order by id desc limit 1) r on true
+        join puzzles p on p.id = r.method_puzzle_id
+      where m.page_id = ${id}`
+    return method !== undefined ? { kind: 'method', id, puzzleId: method.puzzle_id } : undefined
+  }
   if (kind !== 'case') return { kind, id }
   const [kase] = await sql<Array<{ set_id: string }>>`select set_id from case_pages where case_id = ${id}`
   return kase !== undefined ? { kind: 'case', id, setId: kase.set_id } : undefined

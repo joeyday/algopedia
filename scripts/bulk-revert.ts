@@ -20,7 +20,9 @@ import { loadCaseIds } from '../src/lib/server/case-ids'
 import { saveSetRevision } from '../src/lib/server/set-pages'
 import { EMPTY_SET_RECORD, sameSetRecord, type SetRecord } from '../src/lib/set-names'
 import { saveMethodRevision } from '../src/lib/server/methods'
+import { savePuzzleRevision } from '../src/lib/server/puzzles'
 import { sameMethodRecord, type MethodRecord } from '../src/lib/method-names'
+import { samePuzzleRecord, type PuzzleRecord } from '../src/lib/puzzle-names'
 
 /** Why a restore was refused for an address. */
 const addressWhy = (c: SetAddressClash): string => c.kind === 'id'
@@ -63,6 +65,8 @@ const setPages = await sql<Array<{ set_page_id: number, set_id: string }>>`
   select distinct r.set_page_id, s.set_id from revisions r join set_pages s on s.id = r.set_page_id where ${filtered('r')}`
 const methodIds = await sql<Array<{ method_id: number }>>`
   select distinct r.method_id from revisions r where r.method_id is not null and ${filtered('r')}`
+const puzzleIds = await sql<Array<{ puzzle_id: number }>>`
+  select distinct r.puzzle_id from revisions r where r.puzzle_id is not null and ${filtered('r')}`
 
 let reverted = 0
 for (const { alg_id: algId, canonical } of algIds) {
@@ -154,15 +158,15 @@ for (const { set_page_id: setPageId, set_id: setId } of setPages) {
 // name and has its aliases, sets and text blanked, like an alg's.
 for (const { method_id: methodId } of methodIds) {
   const revs = await sql<Array<Rev & MethodRecord>>`
-    select id, body, name, aliases, set_ids as "setIds", ip_hash, ip_prefix_hash, created_at from revisions where method_id = ${methodId} order by id desc`
+    select id, body, name, aliases, set_ids as "setIds", method_puzzle_id as "puzzleId", ip_hash, ip_prefix_hash, created_at from revisions where method_id = ${methodId} order by id desc`
   const [latest] = revs
   if (latest === undefined) continue
   const page = `method ${latest.name} (id ${methodId})`
   if (!matches(latest)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue }
   const good = revs.find((r) => !matches(r))
   const record: MethodRecord = (good != null)
-    ? { name: good.name, aliases: good.aliases, setIds: good.setIds, body: good.body }
-    : { name: latest.name, aliases: [], setIds: [], body: '' }
+    ? { puzzleId: good.puzzleId, name: good.name, aliases: good.aliases, setIds: good.setIds, body: good.body }
+    : { puzzleId: latest.puzzleId, name: latest.name, aliases: [], setIds: [], body: '' }
   const target = (good != null) ? `revision ${good.id}` : 'no aliases, sets or text (the matched edits created it; delete it by hand if need be)'
   if (sameMethodRecord(record, latest)) { console.log(`same   ${page}: already matches ${target}`); continue }
   if (a.apply) {
@@ -184,6 +188,39 @@ for (const { method_id: methodId } of methodIds) {
   console.log(`${a.apply ? 'revert' : 'would revert'} ${page} → ${target}`)
   reverted++
 }
-const pages = algIds.length + casePages.length + setPages.length + methodIds.length
+// Puzzles restore their whole record too: name, aliases and text. Like methods they can't be deleted yet.
+for (const { puzzle_id: puzzleId } of puzzleIds) {
+  const revs = await sql<Array<Rev & PuzzleRecord>>`
+    select id, body, name, aliases, ip_hash, ip_prefix_hash, created_at from revisions where puzzle_id = ${puzzleId} order by id desc`
+  const [latest] = revs
+  if (latest === undefined) continue
+  const page = `puzzle ${latest.name} (id ${puzzleId})`
+  if (!matches(latest)) { console.log(`skip   ${page}: someone else edited after; check its history by hand`); continue }
+  const good = revs.find((r) => !matches(r))
+  const record: PuzzleRecord = (good != null)
+    ? { name: good.name, aliases: good.aliases, body: good.body }
+    : { name: latest.name, aliases: [], body: '' }
+  const target = (good != null) ? `revision ${good.id}` : 'no aliases or text (the matched edits created it; delete it by hand if need be)'
+  if (samePuzzleRecord(record, latest)) { console.log(`same   ${page}: already matches ${target}`); continue }
+  if (a.apply) {
+    const r = await savePuzzleRevision(sql, {
+      puzzleId,
+      baseRevisionId: latest.id,
+      record,
+      kind: 'revert',
+      restoresRevisionId: good?.id,
+      summary: 'Bulk revert by an administrator',
+      editor: { ipHash: null, prefixHash: null }
+    })
+    if (!r.ok) {
+      const why = r.reason === 'nameTaken' ? `“${r.name}” is now used by puzzle ${r.otherName}` : r.reason
+      console.log(`skip   ${page}: can't restore ${target} (${why}); check its history by hand`)
+      continue
+    }
+  }
+  console.log(`${a.apply ? 'revert' : 'would revert'} ${page} → ${target}`)
+  reverted++
+}
+const pages = algIds.length + casePages.length + setPages.length + methodIds.length + puzzleIds.length
 console.log(`${pages} page(s) matched; ${a.apply ? 'reverted' : 'would revert'} ${reverted}.${a.apply ? '' : ' Add --apply to write.'}`)
 await sql.end()

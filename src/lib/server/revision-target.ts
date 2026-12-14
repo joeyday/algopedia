@@ -17,6 +17,9 @@ import {
 import {
   currentMethods, getMethodRevision, previousMethodRevision, type CurrentMethod, type MethodRevisionRow
 } from './methods'
+import {
+  currentPuzzles, getPuzzleRevision, previousPuzzleRevision, type CurrentPuzzle, type PuzzleRevisionRow
+} from './puzzles'
 
 type Sql = postgres.Sql | postgres.TransactionSql
 
@@ -26,6 +29,7 @@ export type RevisionTarget =
   | { kind: 'set', set: AlgSetDefinition, current: SetRecord, rev: SetRevisionRow, prev: SetRevisionRow | undefined, latestId: number }
   | { kind: 'case', set: AlgSetDefinition, caseId: string, current: CaseRecord, rev: CaseRevisionRow, prev: CaseRevisionRow | undefined, latestId: number }
   | { kind: 'method', method: CurrentMethod, rev: MethodRevisionRow, prev: MethodRevisionRow | undefined, latestId: number }
+  | { kind: 'puzzle', puzzle: CurrentPuzzle, rev: PuzzleRevisionRow, prev: PuzzleRevisionRow | undefined, latestId: number }
 
 /** A revision id as a URL spells it: digits, with no leading zero, that make a safe integer. Anything else names no revision. */
 export function parseRevisionId (segment: string | undefined): number | undefined {
@@ -34,12 +38,12 @@ export function parseRevisionId (segment: string | undefined): number | undefine
   return Number.isSafeInteger(id) ? id : undefined
 }
 
-interface Owner { alg_id: number | null, case_page_id: number | null, set_page_id: number | null, method_id: number | null, case_set_id: string | null, case_id: string | null, set_id: string | null }
+interface Owner { alg_id: number | null, case_page_id: number | null, set_page_id: number | null, method_id: number | null, puzzle_id: number | null, case_set_id: string | null, case_id: string | null, set_id: string | null }
 
 /** The revision with this id and what it belongs to, or nothing if there's no such revision. `withPrevious` also loads the revision before it, for a diff. */
 export async function findRevisionTarget (sql: Sql, id: number, withPrevious: boolean): Promise<RevisionTarget | undefined> {
   const [owner] = await sql<Owner[]>`
-    select r.alg_id, r.case_page_id, r.set_page_id, r.method_id, c.set_id as case_set_id, c.case_id, s.set_id
+    select r.alg_id, r.case_page_id, r.set_page_id, r.method_id, r.puzzle_id, c.set_id as case_set_id, c.case_id, s.set_id
     from revisions r left join case_pages c on c.id = r.case_page_id left join set_pages s on s.id = r.set_page_id
     where r.id = ${id}`
   if (owner === undefined) return undefined
@@ -84,6 +88,13 @@ export async function findRevisionTarget (sql: Sql, id: number, withPrevious: bo
     const rev = await getMethodRevision(sql, method.id, id)
     if (rev === undefined) return undefined
     return { kind: 'method', method, rev, latestId: method.revisionId, prev: withPrevious ? await previousMethodRevision(sql, method.id, id) : undefined }
+  }
+  if (owner.puzzle_id !== null) {
+    const puzzle = (await currentPuzzles(sql)).find((p) => p.id === owner.puzzle_id)
+    if (puzzle === undefined) return undefined
+    const rev = await getPuzzleRevision(sql, puzzle.id, id)
+    if (rev === undefined) return undefined
+    return { kind: 'puzzle', puzzle, rev, latestId: puzzle.revisionId, prev: withPrevious ? await previousPuzzleRevision(sql, puzzle.id, id) : undefined }
   }
   return undefined
 }

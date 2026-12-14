@@ -1,5 +1,5 @@
 ---
-// One revision of any kind of page (alg, set, case or method), whatever the page
+// One revision of any kind of page (alg, set, case, method or puzzle), whatever the page
 // is called now: an old version of it, or what the revision changed. It is the
 // page's own view with its heading and tabs, which link to its current version and
 // its history, and it serves /revision/<id> and /diff/<id> (see
@@ -10,21 +10,25 @@ import Breadcrumbs from './Breadcrumbs.astro'
 import CaseDiff from './CaseDiff.astro'
 import Diff from './Diff.astro'
 import MethodDiff from './MethodDiff.astro'
+import PuzzleDiff from './PuzzleDiff.astro'
 import PageHeading from './PageHeading.astro'
 import SetDiff from './SetDiff.astro'
 import { algPath, casePath, setPath } from '../lib/alg-url'
 import { EMPTY_CASE_RECORD } from '../lib/case-names'
+import { SET_PUZZLE_ID } from '../lib/analyzer/sets'
 import { methodPath } from '../lib/method-names'
+import { puzzlePath } from '../lib/puzzle-names'
 import { EMPTY_SET_RECORD, setDescription, setLabel } from '../lib/set-names'
 import { renderMarkdown } from '../lib/markdown'
 import { sql } from '../lib/server/db'
 import { setCaseAddresses } from '../lib/server/case-addresses'
 import { caseGroupCrumbs } from '../lib/server/group-pages'
 import { setLabels, setNames } from '../lib/server/set-pages'
+import { currentPuzzles, setsPuzzle } from '../lib/server/puzzles'
 import type { RevisionTarget } from '../lib/server/revision-target'
 import { editingDisabled, isProtected } from '../lib/server/policy'
 import { formatTime } from '../lib/ui/format'
-import { algPage as copy, casePage, methodPage, setPage, site } from '../copy'
+import { algPage as copy, casePage, methodPage, puzzlePage, setPage, site } from '../copy'
 
 interface Props {
   target: RevisionTarget
@@ -39,18 +43,32 @@ const labels = target.kind === 'case' || target.kind === 'set' ? await setLabels
 const setName = target.kind === 'case' || target.kind === 'set' ? labels.get(target.set.id) ?? target.set.name : ''
 const addresses = target.kind === 'case' ? await setCaseAddresses(sql, target.set) : new Map<string, string>()
 const names = target.kind === 'method' ? await setNames(sql) : new Map<string, string>()
+const puzzles = target.kind === 'method' ? await currentPuzzles(sql) : []
+const puzzleNames = new Map(puzzles.map((p) => [p.id, p.name]))
+// The path of the puzzle the page is below: the one the sets are on for a set or case, or the one the method is on now.
+const prefix = target.kind === 'method'
+  ? puzzlePath(puzzleNames.get(target.method.puzzleId) ?? '')
+  : target.kind === 'set' || target.kind === 'case' ? puzzlePath((await setsPuzzle(sql)).name) : ''
 
 // The page as it is now: its URL, the id URL that forms post to, its name and whether it can be edited.
-const pageId = target.kind === 'alg' ? target.alg.page_id : target.kind === 'method' ? target.method.pageId : target.kind === 'set' ? target.set.id : target.caseId
+const pageId = target.kind === 'alg' ? target.alg.page_id : target.kind === 'method' ? target.method.pageId : target.kind === 'puzzle' ? target.puzzle.pageId : target.kind === 'set' ? target.set.id : target.caseId
 const tab = (query = ''): string =>
   target.kind === 'alg'
     ? algPath(target.alg.canonical, query)
     : target.kind === 'set'
-      ? setPath(setName, query)
+      ? setPath(prefix, setName, query)
       : target.kind === 'case'
-        ? casePath(setName, target.caseId, query, addresses.get(target.caseId))
-        : methodPath(target.method.name, query)
-const postUrl = target.kind === 'alg' ? `/alg/${pageId}` : target.kind === 'method' ? `/method/${pageId}` : target.kind === 'set' ? `/set/${pageId}` : casePath(target.set.id, target.caseId)
+        ? casePath(prefix, setName, target.caseId, query, addresses.get(target.caseId))
+        : target.kind === 'puzzle'
+          ? puzzlePath(target.puzzle.name, query)
+          : methodPath(prefix, target.method.name, query)
+const postUrl = target.kind === 'alg'
+  ? `/alg/${pageId}`
+  : target.kind === 'method'
+    ? `/puzzle/${puzzles.find((p) => p.id === target.method.puzzleId)?.pageId ?? ''}/method/${pageId}`
+    : target.kind === 'puzzle'
+      ? `/puzzle/${pageId}`
+      : target.kind === 'set' ? `/puzzle/${SET_PUZZLE_ID}/set/${pageId}` : casePath(`/puzzle/${SET_PUZZLE_ID}`, target.set.id, target.caseId)
 const canEdit = !isProtected(pageId) && !editingDisabled()
 const pageName = target.kind === 'alg'
   ? target.alg.canonical
@@ -58,12 +76,14 @@ const pageName = target.kind === 'alg'
     ? setName
     : target.kind === 'case'
       ? target.current.name ? casePage.namedTitle(setName, target.current.name) : casePage.title(setName, target.caseId)
-      : target.method.name
+      : target.kind === 'puzzle' ? target.puzzle.name : target.method.name
 const title = site.pageTitle(diff ? copy.titleDiff(pageName, rev.id) : copy.titleRevision(pageName, rev.id))
 const self = diff ? `/diff/${rev.id}` : `/revision/${rev.id}`
+const setsPuzzleName = target.kind === 'case' ? (await setsPuzzle(sql)).name : ''
 const crumbs = target.kind === 'case'
   ? [
-      { label: setName, href: setPath(setName) },
+      { label: setsPuzzleName, href: prefix },
+      { label: setName, href: setPath(prefix, setName) },
       ...(await caseGroupCrumbs(sql, target.set, target.caseId)).map((c) => ({ label: c.name, href: c.path })),
       { label: target.current.name ?? casePage.title(setName, target.caseId) }
     ]
@@ -79,11 +99,13 @@ const crumbs = target.kind === 'case'
   ) : target.kind === 'case' ? (
     <Breadcrumbs items={crumbs} />
     <PageHeading name={diff ? target.current.name : target.rev.name} idLine={{ label: casePage.idLine(setName), id: target.caseId }} aliases={diff ? target.current.aliases : target.rev.aliases} aliasesLabel={casePage.aliasesLabel}>{setName} case <code>{target.caseId}</code></PageHeading>
+  ) : target.kind === 'puzzle' ? (
+    <PageHeading name={diff ? target.puzzle.name : target.rev.name} idLine={{ label: puzzlePage.idLine, id: target.puzzle.pageId }} aliases={diff ? target.puzzle.aliases : target.rev.aliases} aliasesLabel={puzzlePage.aliasesLabel} />
   ) : (
     <PageHeading name={diff ? target.method.name : target.rev.name} idLine={{ label: methodPage.idLine, id: target.method.pageId }} aliases={diff ? target.method.aliases : target.rev.aliases} aliasesLabel={methodPage.aliasesLabel} />
   )}
   <nav class="tabs" aria-label="Page">
-    <a href={tab()}>{target.kind === 'alg' ? copy.tabs.alg : target.kind === 'set' ? setPage.tabs.set : target.kind === 'case' ? casePage.tabs.case : methodPage.tabs.method}</a>
+    <a href={tab()}>{target.kind === 'alg' ? copy.tabs.alg : target.kind === 'set' ? setPage.tabs.set : target.kind === 'case' ? casePage.tabs.case : target.kind === 'puzzle' ? puzzlePage.tabs.puzzle : methodPage.tabs.method}</a>
     {canEdit && <a href={tab('action=edit')}>{copy.tabs.edit}</a>}
     <a href={tab('action=history')} aria-current="page">{copy.tabs.history}</a>
   </nav>
@@ -111,8 +133,13 @@ const crumbs = target.kind === 'case'
       diff ? <CaseDiff before={target.prev ?? EMPTY_CASE_RECORD} after={target.rev} /> : (
         target.rev.body.trim() ? <div class="prose" set:html={renderMarkdown(target.rev.body)}></div> : <p class="hint">{casePage.emptyBody}</p>
       )
-    ) : diff ? <MethodDiff before={target.prev} after={target.rev} setNames={names} /> : (
+    ) : target.kind === 'puzzle' ? (
+      diff ? <PuzzleDiff before={target.prev} after={target.rev} /> : (
+        target.rev.body.trim() ? <div class="prose" set:html={renderMarkdown(target.rev.body)}></div> : <p class="hint">{puzzlePage.emptyBody}</p>
+      )
+    ) : diff ? <MethodDiff before={target.prev} after={target.rev} setNames={names} puzzleNames={puzzleNames} /> : (
       <>
+        <p><span class="hint">{methodPage.puzzleLine}:</span> {puzzleNames.get(target.rev.puzzleId)}</p>
         <h2>{methodPage.setsHeading}</h2>
         <p>{target.rev.setIds.length === 0 ? <span class="hint">{methodPage.noSets}</span> : target.rev.setIds.map((id, i) => <>{i > 0 && ' → '}{setLabel(id, names.get(id))}</>)}</p>
         <h2>{methodPage.aboutHeading}</h2>

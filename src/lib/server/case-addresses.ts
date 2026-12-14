@@ -110,7 +110,7 @@ export interface FoundCase {
 }
 
 /**
- * The case that the raw path segments after `/set/<set>/` lead to, if any: with
+ * The case that the raw path segments after `/puzzle/<puzzle>/set/<set>/` lead to, if any: with
  * one segment for each level of group pages and then the case's own. It's one
  * query on the set's table when the path is an address as written. Otherwise
  * the path may go through a group by another name, or end in a case's id (in
@@ -191,7 +191,7 @@ export async function groupSpellings (sql: Sql, set: AlgSetDefinition, groupIds:
 
 /**
  * What every case of a set that has one goes by in its canonical URL below
- * `/set/<set>/`, by case id, spaces not yet underscores (see `casePath`): the
+ * `/puzzle/<puzzle>/set/<set>/`, by case id, spaces not yet underscores (see `casePath`): the
  * canonical address of a named case, and for a case in a set with group pages
  * the path through its groups to its id. A case in neither has none, and its
  * URL is its id.

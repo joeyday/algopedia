@@ -1,6 +1,6 @@
-// Case pages live at their names, such as /set/PLL/T-perm, the way method pages
+// Case pages live at their names, such as /puzzle/3x3x3/set/PLL/T-perm, the way method pages
 // do, and without the set's name where a name starts with it: "OLL 1" is at
-// /set/OLL/1 (see "Case names" and "Case addresses" in docs/design-spec.md). A
+// /puzzle/3x3x3/set/OLL/1 (see "Case names" and "Case addresses" in docs/design-spec.md). A
 // name is looked up the way names are compared for uniqueness within a set,
 // with an underscore counting as a space, so the same key serves both. What
 // addresses a case has is worked out in ./case-addresses.
@@ -46,7 +46,7 @@ function decodedAsAstroDoes (path: string): string | undefined {
  */
 export function routable (name: string): boolean {
   if (/^\.+$/.test(name)) return false
-  return decodedAsAstroDoes(`/set/x/${nameSlug(name)}`) !== undefined
+  return decodedAsAstroDoes(`/puzzle/x/set/x/${nameSlug(name)}`) !== undefined
 }
 
 /** A path segment decoded exactly once, or undefined if it isn't valid percent-encoding. */

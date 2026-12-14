@@ -1,14 +1,18 @@
 ---
-// The fields for creating or editing a method: its name and aliases, the alg
-// sets it uses and its community text. Every set is listed, the method's own first and in
+// The fields for creating or editing a method: its puzzle, its name and aliases,
+// the alg sets it uses and its community text. The sets are those of the puzzle
+// the form is for (`offeredFor`: the puzzle the method is on now, or when it's
+// being created the one that has sets); changing the puzzle to another hides
+// them, and saving it clears them. Every set is listed, the method's own first and in
 // order; a set is used when it's ticked. Without JavaScript the ticks still
 // work, and with it the list can be reordered by dragging or with the arrow
 // buttons, since the form sends the ticked sets in list order. SaveFields ends
 // the form.
-import { ALG_SETS } from '../lib/analyzer/sets'
+import { setsOfPuzzle } from '../lib/analyzer/sets'
 import { NAME_LIMITS } from '../lib/case-names'
 import { setLabel } from '../lib/set-names'
 import type { MethodRecord } from '../lib/method-names'
+import type { CurrentPuzzle } from '../lib/server/puzzles'
 import { LIMITS } from '../lib/server/policy'
 import { algPage, methodPage as copy } from '../copy'
 interface Props {
@@ -18,40 +22,65 @@ interface Props {
   /** Where the form posts; omitted, it posts to the page it's on. */
   action?: string | undefined
   setNames: Map<string, string>
+  puzzles: readonly CurrentPuzzle[]
+  /** The page id of the puzzle whose sets are listed, if it has any. */
+  offeredFor: string | undefined
 }
-const { intent, record, baseRevisionId, action, setNames } = Astro.props
+const { intent, record, baseRevisionId, action, setNames, puzzles, offeredFor } = Astro.props
+const offered = setsOfPuzzle(offeredFor ?? '')
 const rows = [
-  ...record.setIds.filter((id) => ALG_SETS.some((s) => s.id === id)).map((id) => ({ id, used: true })),
-  ...ALG_SETS.filter((s) => !record.setIds.includes(s.id)).map((s) => ({ id: s.id, used: false }))
-].map((r) => ({ ...r, label: setLabel(r.id, setNames.get(r.id)), builtIn: ALG_SETS.find((s) => s.id === r.id)?.name }))
+  ...record.setIds.filter((id) => offered.some((s) => s.id === id)).map((id) => ({ id, used: true })),
+  ...offered.filter((s) => !record.setIds.includes(s.id)).map((s) => ({ id: s.id, used: false }))
+].map((r) => ({ ...r, label: setLabel(r.id, setNames.get(r.id)), builtIn: offered.find((s) => s.id === r.id)?.name }))
+const selected = puzzles.find((p) => p.id === record.puzzleId)
 ---
 <form method="post" action={action} id="editor" class="editor">
   <input type="hidden" name="intent" value={intent} />
   <input type="hidden" name="base_revision_id" value={baseRevisionId} />
+  <label for="puzzle">{copy.puzzleLabel} <span class="hint">{copy.puzzleHint}</span></label>
+  <select id="puzzle" name="puzzle" required>
+    <option value="" selected={selected === undefined} disabled>{copy.puzzleChoose}</option>
+    {puzzles.map((p) => <option value={p.pageId} selected={p.id === record.puzzleId}>{p.name}</option>)}
+  </select>
   <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint}</span></label>
   <input id="name" name="name" required maxlength={NAME_LIMITS.nameMaxChars} value={record.name} autocomplete="off" />
   <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
   <textarea id="aliases" name="aliases" rows="3">{record.aliases.join('\n')}</textarea>
-  <fieldset>
-    <legend>{copy.setsLabel} <span class="hint">{copy.setsHint}</span></legend>
-    <ol class="set-order">
-      {rows.map((r) => (
-        <li data-set={r.id}>
-          <span class="handle" hidden>⠿</span>
-          <label><input type="checkbox" name="set" value={r.id} checked={r.used} /> {r.label}{r.label !== r.builtIn && <> <code class="hint">{r.builtIn}</code></>}</label>
-          <span class="move" hidden>
-            <button type="button" class="link" data-move="up" aria-label={copy.moveUp(r.label)}>↑</button>
-            <button type="button" class="link" data-move="down" aria-label={copy.moveDown(r.label)}>↓</button>
-          </span>
-        </li>
-      ))}
-    </ol>
-  </fieldset>
+  {offered.length > 0 && (
+    <fieldset data-puzzle={offeredFor}>
+      <legend>{copy.setsLabel} <span class="hint">{copy.setsHint}</span></legend>
+      <ol class="set-order">
+        {rows.map((r) => (
+          <li data-set={r.id}>
+            <span class="handle" hidden>⠿</span>
+            <label><input type="checkbox" name="set" value={r.id} checked={r.used} /> {r.label}{r.label !== r.builtIn && <> <code class="hint">{r.builtIn}</code></>}</label>
+            <span class="move" hidden>
+              <button type="button" class="link" data-move="up" aria-label={copy.moveUp(r.label)}>↑</button>
+              <button type="button" class="link" data-move="down" aria-label={copy.moveDown(r.label)}>↓</button>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </fieldset>
+  )}
   <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
   <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{record.body}</textarea>
 </form>
 
 <script>
+  // The sets belong to a puzzle: while another puzzle is chosen they're hidden, and saving clears them.
+  for (const select of document.querySelectorAll<HTMLSelectElement>('select#puzzle')) {
+    const fieldset = select.form?.querySelector<HTMLFieldSetElement>('fieldset[data-puzzle]')
+    if (fieldset == null) continue
+    const sync = (): void => {
+      const other = select.value !== fieldset.dataset.puzzle
+      fieldset.hidden = other
+      fieldset.disabled = other
+    }
+    select.addEventListener('change', sync)
+    sync()
+  }
+
   // Reordering: drag a row by its handle (mouse, pen or touch alike, through
   // pointer events), or use its arrow buttons from the keyboard.
   for (const list of document.querySelectorAll<HTMLOListElement>('.set-order')) {
@@ -102,7 +131,7 @@ const rows = [
 
 <style>
   .editor > label, .editor legend { display: block; font-weight: 600; margin: 16px 0 6px; padding: 0; }
-  .editor textarea, .editor input:not([type="checkbox"]) { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
+  .editor textarea, .editor select, .editor input:not([type="checkbox"]) { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
   .set-order { list-style: none; padding: 0; margin: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
   .set-order li { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--border); }

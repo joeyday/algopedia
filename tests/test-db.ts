@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import type postgres from 'postgres'
+import { SET_PUZZLE_ID } from '../src/lib/analyzer/sets'
 import { connect } from '../src/lib/server/pg'
 
 export interface TestDb {
@@ -46,4 +47,20 @@ export async function createTestDb (url: string, suite: string, before?: string)
     await admin.end()
   }
   return { schema, sql, admin, drop }
+}
+
+/** The row of the 3×3×3 in `puzzles`: migration 012 inserts it first in the schema's own sequence, and the tests never truncate that table. */
+export const THREE_PUZZLE = 1
+
+/**
+ * The 3×3×3 as migration 012 leaves it, put back: a test that truncates `revisions` (or `pages`) takes the
+ * puzzle's record with it, and every page below a set needs the puzzle's name for its URL. Safe to call when it's there.
+ */
+export async function seedSetsPuzzle (sql: postgres.Sql<{ bigint: number }>): Promise<void> {
+  await sql`insert into pages (id, kind) values (${SET_PUZZLE_ID}, 'puzzle') on conflict (id) do nothing`
+  await sql`insert into puzzles (page_id) values (${SET_PUZZLE_ID}) on conflict (page_id) do nothing`
+  await sql`
+    insert into revisions (puzzle_id, name, aliases, body, summary, kind)
+    select p.id, '3×3×3', '{}', '', '', 'create' from puzzles p
+    where p.page_id = ${SET_PUZZLE_ID} and not exists (select 1 from revisions r where r.puzzle_id = p.id)`
 }
