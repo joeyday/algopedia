@@ -1,7 +1,7 @@
 ---
-// The home page: every method, by name, with the alg sets each uses.
-// ?action=create is the form for a new method (?name=… fills in its name, as
-// from a method page that doesn't exist yet).
+// The home page: every method, by name, with its puzzle and the alg sets it
+// uses. ?action=create is the form for a new method (?name=… fills in its name
+// and ?puzzle=<puzzle id> the puzzle it's on, as from a page that doesn't exist yet).
 import Base from '../layouts/Base.astro'
 import MethodForm from '../components/MethodForm.astro'
 import SaveFields from '../components/SaveFields.astro'
@@ -9,28 +9,33 @@ import { setPath } from '../lib/alg-url'
 import { cleanName } from '../lib/case-names'
 import { setLabel } from '../lib/set-names'
 import { methodPath, type MethodRecord } from '../lib/method-names'
+import { puzzlePath } from '../lib/puzzle-names'
+import { SET_PUZZLE_ID, setsOfPuzzle } from '../lib/analyzer/sets'
 import { sql } from '../lib/server/db'
 import { purgeOldIpHashes } from '../lib/server/algs'
 import { setNames } from '../lib/server/set-pages'
 import { currentMethods, saveMethodRevision } from '../lib/server/methods'
+import { currentPuzzles } from '../lib/server/puzzles'
 import { methodFormError, methodRefusal, readMethodForm } from '../lib/server/method-form'
 import { editingDisabled, editorHashes, writeRefusal } from '../lib/server/policy'
 import { methodsIndex as copy, site, SITE_NAME } from '../copy'
 
 const canEdit = !editingDisabled()
+const puzzles = await currentPuzzles(sql)
+const puzzleName = (id: number): string => puzzles.find((p) => p.id === id)?.name ?? ''
 let error: string | undefined
 let errorHtml: string | undefined // only for messages built from escaped community text
 let draft: { record: MethodRecord, summary: string } | undefined
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData()
-  draft = readMethodForm(form)
+  draft = readMethodForm(form, puzzles)
   const editor = editorHashes(Astro.request, Astro.clientAddress)
   error = (await writeRefusal(editor, 'create')) ?? methodFormError(draft.record, draft.summary)
   if (error === undefined) {
     const r = await saveMethodRevision(sql, { baseRevisionId: 0, record: draft.record, summary: draft.summary, kind: 'create', editor })
-    if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(methodPath(draft.record.name), 303) }
-    const refusal = methodRefusal(r, false)
+    if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(methodPath(puzzlePath(puzzleName(draft.record.puzzleId)), draft.record.name), 303) }
+    const refusal = methodRefusal(r, false, puzzleName(draft.record.puzzleId))
     error = refusal.error
     errorHtml = refusal.errorHtml
   }
@@ -41,7 +46,13 @@ const creating = canEdit && (Astro.url.searchParams.get('action') === 'create' |
 const methods = creating ? [] : await currentMethods(sql)
 const names = await setNames(sql)
 const label = (id: string): string => setLabel(id, names.get(id))
-const record: MethodRecord = draft?.record ?? { name: cleanName(Astro.url.searchParams.get('name') ?? ''), aliases: [], setIds: [], body: '' }
+const record: MethodRecord = draft?.record ?? {
+  puzzleId: puzzles.find((p) => p.pageId === Astro.url.searchParams.get('puzzle'))?.id ?? 0,
+  name: cleanName(Astro.url.searchParams.get('name') ?? ''),
+  aliases: [],
+  setIds: [],
+  body: ''
+}
 ---
 <Base title={creating ? site.pageTitle(copy.titleCreate) : SITE_NAME}>
   <h1>{creating ? copy.createHeading : copy.heading}</h1>
@@ -49,7 +60,7 @@ const record: MethodRecord = draft?.record ?? { name: cleanName(Astro.url.search
   {errorHtml !== undefined && <p class="error" role="alert" set:html={errorHtml}></p>}
   {creating ? (
     <>
-      <MethodForm intent="create" record={record} baseRevisionId={0} setNames={names} />
+      <MethodForm intent="create" record={record} baseRevisionId={0} setNames={names} puzzles={puzzles} offeredFor={setsOfPuzzle(SET_PUZZLE_ID).length > 0 ? SET_PUZZLE_ID : undefined} />
       <SaveFields summary={draft?.summary ?? ''} cancelUrl="/" />
     </>
   ) : (
@@ -60,10 +71,10 @@ const record: MethodRecord = draft?.record ?? { name: cleanName(Astro.url.search
         <ul class="method-list">
           {methods.map((m) => (
             <li>
-              <h2><a href={methodPath(m.name)}>{m.name}</a></h2>
+              <h2><a href={methodPath(puzzlePath(puzzleName(m.puzzleId)), m.name)}>{m.name}</a> <span class="hint on-puzzle">{copy.onPuzzle(puzzleName(m.puzzleId))}</span></h2>
               {m.aliases.length > 0 && <p class="aliases">{copy.aliases(m.aliases.join(', '))}</p>}
               <p class="hint">
-                {m.setIds.length === 0 ? copy.noSets : m.setIds.map((id, i) => <>{i > 0 && ' → '}<a href={setPath(label(id))}>{label(id)}</a></>)}
+                {m.setIds.length === 0 ? copy.noSets : m.setIds.map((id, i) => <>{i > 0 && ' → '}<a href={setPath(puzzlePath(puzzleName(m.puzzleId)), label(id))}>{label(id)}</a></>)}
               </p>
             </li>
           ))}
@@ -79,5 +90,6 @@ const record: MethodRecord = draft?.record ?? { name: cleanName(Astro.url.search
   .method-list li { padding: 12px 0; border-bottom: 1px solid var(--border); }
   .method-list h2 { font: 600 20px var(--serif); margin: 0 0 4px; overflow-wrap: anywhere; }
   .method-list p { margin: 0; }
+  .method-list .on-puzzle { font: 400 14px var(--sans); }
   .method-list .aliases { margin: 0 0 4px; overflow-wrap: anywhere; }
 </style>

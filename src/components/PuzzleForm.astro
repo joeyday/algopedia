@@ -1,0 +1,31 @@
+---
+// The fields for creating or editing a puzzle: its name and aliases and its
+// community text. SaveFields ends the form.
+import { NAME_LIMITS } from '../lib/case-names'
+import type { PuzzleRecord } from '../lib/puzzle-names'
+import { LIMITS } from '../lib/server/policy'
+import { algPage, puzzlePage as copy } from '../copy'
+interface Props {
+  intent: 'create' | 'save'
+  record: PuzzleRecord
+  baseRevisionId: number
+  /** Where the form posts; omitted, it posts to the page it's on. */
+  action?: string | undefined
+}
+const { intent, record, baseRevisionId, action } = Astro.props
+---
+<form method="post" action={action} id="editor" class="editor">
+  <input type="hidden" name="intent" value={intent} />
+  <input type="hidden" name="base_revision_id" value={baseRevisionId} />
+  <label for="name">{copy.nameLabel} <span class="hint">{copy.nameHint}</span></label>
+  <input id="name" name="name" required maxlength={NAME_LIMITS.nameMaxChars} value={record.name} autocomplete="off" />
+  <label for="aliases">{copy.aliasesLabel} <span class="hint">{copy.aliasesHint}</span></label>
+  <textarea id="aliases" name="aliases" rows="3">{record.aliases.join('\n')}</textarea>
+  <label for="body">{algPage.bodyLabel} <span class="hint">{algPage.bodyHint}</span></label>
+  <textarea id="body" name="body" rows="14" maxlength={LIMITS.bodyMaxChars}>{record.body}</textarea>
+</form>
+
+<style>
+  .editor > label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  .editor textarea, .editor input { width: 100%; font: 15px/1.5 var(--mono); padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
+</style>

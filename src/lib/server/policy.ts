@@ -5,17 +5,13 @@ import protectedText from '../../../config/protected-pages.txt?raw'
 import { recentWritesFrom } from './algs'
 import { sql } from './db'
 import { writeErrors } from '../../copy'
+import { LIMITS } from '../limits'
 import { parseProtectedPages } from '../protected-pages'
 import { clientIp, hashIp, type IpHashes } from './ip'
 
 const PROTECTED = parseProtectedPages(protectedText)
 
-export const LIMITS = {
-  editsPer10Min: 60,
-  newAlgsPerHour: 120,
-  bodyMaxChars: 50_000,
-  summaryMaxChars: 200
-}
+export { LIMITS }
 
 export const editingDisabled = (): boolean => EDITING_DISABLED
 /** Whether a page is protected, by its id: an alg's, a set's, a case's or a method's, the one id for the page whatever its names. */

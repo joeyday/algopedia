@@ -12,7 +12,7 @@ import { findGroup } from '../src/lib/server/group-pages'
 import { connect } from '../src/lib/server/pg'
 import { caseGroupIds, listedCases } from '../src/lib/server/case-ids'
 import { seedListedCases, useTestCaseIds } from './case-registry'
-import { createTestDb, type TestDb } from './test-db'
+import { createTestDb, seedSetsPuzzle, type TestDb } from './test-db'
 
 useTestCaseIds()
 
@@ -43,6 +43,7 @@ describe.skipIf(url === undefined)('case addresses through group pages', () => {
 
   beforeEach(async () => {
     await sql`truncate revisions, set_pages, case_addresses restart identity cascade`
+    await seedSetsPuzzle(sql)
   })
 
   afterAll(async () => {
@@ -243,7 +244,7 @@ describe.skipIf(url === undefined)('case addresses through group pages', () => {
     await saveSet(SET_ID.ZBLL, 'ZBLL')
     await save(SET_ID.OCLL, ocllS, 'S')
     for (const segment of [ocllS, ocllS.toUpperCase()]) {
-      expect(await findGroup(sql, ZBLL, [segment]), segment).toMatchObject({ caseIds: [ocllS], redirect: undefined, crumbs: [{ path: '/set/ZBLL/S' }] })
+      expect(await findGroup(sql, ZBLL, [segment]), segment).toMatchObject({ caseIds: [ocllS], redirect: undefined, crumbs: [{ path: '/puzzle/3x3x3/set/ZBLL/S' }] })
     }
     await save(SET_ID.ZBLL, s1, 'ZBLL S23')
     expect(await find(`${ocllS.toUpperCase()}/23`)).toEqual({ caseId: s1, redirect: 301 })
@@ -276,7 +277,7 @@ describe.skipIf(url === undefined)('case addresses through group pages', () => {
     expect(await find('OCLL_Sune/S23')).toEqual({ caseId: s1, redirect: undefined })
     expect(await find('ocll_sune/S23')).toEqual({ caseId: s1, redirect: 301 })
     // The group's own page follows the same table.
-    expect(await findGroup(sql, ZBLL, ['S'])).toMatchObject({ redirect: 302, crumbs: [{ name: 'OCLL Sune', path: '/set/ZBLL/OCLL_Sune' }] })
+    expect(await findGroup(sql, ZBLL, ['S'])).toMatchObject({ redirect: 302, crumbs: [{ name: 'OCLL Sune', path: '/puzzle/3x3x3/set/ZBLL/OCLL_Sune' }] })
   })
 
   it('moves the cases when the set of the grouping case is renamed, the grouping case\'s short form changing', async () => {

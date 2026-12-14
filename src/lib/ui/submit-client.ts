@@ -15,10 +15,12 @@ export function startSubmit (document: Document): void {
   const actions = find<HTMLElement>('#actions')
   const setNames = JSON.parse(out.dataset.setNames ?? '{}') as Record<string, string>
   const setName = (id: string): string | undefined => setNames[id]
+  const puzzleName = out.dataset.puzzleName
   /** The analysis, with the case links the server's answer about the alg allows. */
   const show = (result: Awaited<ReturnType<typeof analyze>> | undefined, status: AlgStatus | undefined): void => {
     out.innerHTML = analysisHtml(result, {
       setName,
+      puzzleName,
       caseIds: (setId) => status?.cases?.[setId],
       caseName: (setId, caseId) => status?.caseNames?.[`${setId}/${caseId}`],
       caseUrlName: (setId, caseId) => status?.caseUrls?.[`${setId}/${caseId}`]

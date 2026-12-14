@@ -1,5 +1,5 @@
 # Pages whose community text can't be edited, one page id per line. Every alg,
-# set, case and method has an id, which is assigned when the page is created and
+# set, case, method and puzzle has an id, which is assigned when the page is created and
 # never changes, so renaming a page can't unprotect it. Find a page's id on the
 # page itself (its ID line, or the /page/<id> link), or for a built-in set in
 # src/lib/analyzer/sets.ts. Put a note after a # to say which page it is:

@@ -1,0 +1,219 @@
+---
+// A puzzle page lives at its current name: /puzzle/3x3x3. Its aliases and its id
+// load the same page in place, with a canonical link to the name. Other spellings
+// of the name redirect there (301), and so do its old names and aliases (302),
+// unless another puzzle has taken them since. It lists the methods and alg sets
+// that belong to it. Views follow the other pages: ?action=edit and
+// ?action=history (a revision has its own URLs, /revision/<id> and /diff/<id>).
+// An edit revises the whole record (name, aliases and community text) at once.
+import Base from '../../../layouts/Base.astro'
+import PuzzleForm from '../../../components/PuzzleForm.astro'
+import Preview from '../../../components/Preview.astro'
+import PageHeading from '../../../components/PageHeading.astro'
+import Body from '../../../components/Body.astro'
+import SaveFields from '../../../components/SaveFields.astro'
+import PuzzleDiff from '../../../components/PuzzleDiff.astro'
+import { setPath } from '../../../lib/alg-url'
+import { setsOfPuzzle } from '../../../lib/analyzer/sets'
+import { setDescription, setLabel } from '../../../lib/set-names'
+import { methodPath } from '../../../lib/method-names'
+import { puzzleNameFromSlug, puzzlePath, puzzleRoute, type PuzzleRecord } from '../../../lib/puzzle-names'
+import { sql } from '../../../lib/server/db'
+import { purgeOldIpHashes } from '../../../lib/server/algs'
+import { setNames } from '../../../lib/server/set-pages'
+import { currentMethods, methodsOfPuzzle } from '../../../lib/server/methods'
+import { getPuzzleRevision, puzzleForSegment, puzzleHistory, savePuzzleRevision } from '../../../lib/server/puzzles'
+import { puzzleFormError, puzzleRefusal, readPuzzleForm } from '../../../lib/server/puzzle-form'
+import { editingDisabled, editorHashes, isProtected, writeRefusal } from '../../../lib/server/policy'
+import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
+import { algPage, changeKinds, puzzlePage as copy, site, writeErrors } from '../../../copy'
+
+// The raw path segment, so a percent-encoded name decodes exactly once. Not
+// Astro.url, whose pathname comes partly decoded (%25 turns into %).
+const slug = new URL(Astro.request.url).pathname.replace(/^\/puzzle\//, '').replace(/\/$/, '')
+const reached = await puzzleForSegment(sql, slug)
+
+if (reached === undefined) {
+  Astro.response.status = 404
+} else if (Astro.request.method === 'GET' && !reached.byId) {
+  const route = puzzleRoute(reached.found, slug)
+  // Another spelling of the name, such as /puzzle/3×3×3 (compared decoded, since clients encode differently), gets a 301. A former name or alias gets a 302, since another puzzle may take it later.
+  if (route.action === 'redirect') return Astro.redirect(`${puzzlePath(reached.found.puzzle.name)}${Astro.url.search}`, route.status)
+}
+
+const puzzle = reached?.found.puzzle
+const requested = puzzleNameFromSlug(slug) ?? ''
+const protectedPage = puzzle !== undefined && isProtected(puzzle.pageId)
+const canEdit = !protectedPage && !editingDisabled()
+
+let error: string | undefined
+let errorHtml: string | undefined // only for messages built from escaped community text
+let draft: { record: PuzzleRecord, summary: string, base: number } | undefined
+let conflict = false // someone else saved while this person was editing
+
+// ---- Writes ----
+if (Astro.request.method === 'POST' && puzzle !== undefined) {
+  const form = await Astro.request.formData()
+  const intent = String(form.get('intent') ?? '')
+  const editor = editorHashes(Astro.request, Astro.clientAddress)
+  const refusal = await writeRefusal(editor, 'edit')
+  const base = Number(form.get('base_revision_id'))
+  const refuse = (r: Parameters<typeof puzzleRefusal>[0], restoring: boolean): void => {
+    const m = puzzleRefusal(r, restoring)
+    error = m.error
+    errorHtml = m.errorHtml
+  }
+
+  if (refusal !== undefined) {
+    error = refusal
+  } else if (protectedPage) {
+    error = writeErrors.protected
+  } else if (intent === 'save') {
+    const { record, summary } = readPuzzleForm(form)
+    error = puzzleFormError(record, summary)
+    if (error === undefined) {
+      const r = await savePuzzleRevision(sql, { puzzleId: puzzle.id, baseRevisionId: base, record, summary, kind: 'edit', editor })
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(puzzlePath(record.name), 303) }
+      conflict = r.reason === 'conflict'
+      refuse(r, false)
+    }
+    draft = { record, summary, base: conflict ? puzzle.revisionId : base }
+  } else if (intent === 'restore') {
+    const target = await getPuzzleRevision(sql, puzzle.id, Number(form.get('revision_id')))
+    if (target === undefined) {
+      error = writeErrors.revisionMissing
+    } else {
+      const record: PuzzleRecord = { name: target.name, aliases: target.aliases, body: target.body }
+      const r = await savePuzzleRevision(sql, {
+        puzzleId: puzzle.id,
+        baseRevisionId: base,
+        kind: 'revert',
+        restoresRevisionId: target.id,
+        record,
+        summary: algPage.restoredSummary(target.id),
+        editor
+      })
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(puzzlePath(record.name, 'action=history'), 303) }
+      refuse(r, true)
+    }
+  }
+  if (error !== undefined || errorHtml !== undefined) Astro.response.status = 400
+}
+
+// ---- Reads ----
+const q = Astro.url.searchParams
+const action = q.get('action') ?? 'view'
+const rows = puzzle !== undefined && action === 'history' ? await puzzleHistory(sql, puzzle.id) : []
+const editView = puzzle !== undefined && canEdit && (action === 'edit' || draft !== undefined)
+const names = await setNames(sql)
+const methods = puzzle !== undefined ? methodsOfPuzzle(await currentMethods(sql), puzzle.id) : []
+const sets = puzzle !== undefined ? setsOfPuzzle(puzzle.pageId) : []
+const prefix = puzzlePath(puzzle?.name ?? '')
+const tab = (query = ''): string => puzzlePath(puzzle?.name ?? '', query)
+// What forms post to: the id URL, which keeps meaning this puzzle however it is renamed.
+const postUrl = (query: string): string => `/puzzle/${puzzle?.pageId ?? ''}?${query}`
+// What the page shows when read, which an edit page shows as its preview, with a failed save's draft.
+const content: PuzzleRecord | undefined = editView ? draft?.record ?? puzzle : puzzle
+const title = puzzle === undefined
+  ? copy.notFound
+  : editView ? copy.titleEditing(puzzle.name) : action === 'history' ? copy.titleHistory(puzzle.name) : puzzle.name
+const createUrl = editingDisabled() || requested === '' ? null : `/puzzle?action=create&name=${encodeURIComponent(requested)}`
+const createMethodUrl = puzzle !== undefined ? `/?action=create&puzzle=${puzzle.pageId}` : ''
+---
+<Base title={site.pageTitle(title)} canonical={puzzle !== undefined ? puzzlePath(puzzle.name) : undefined}>
+  {puzzle === undefined ? (
+    <>
+      <h1>{copy.notFound}</h1>
+      <p set:html={copy.notFoundBody(escapeHtml(requested), createUrl)}></p>
+      <p><a href="/puzzle">{copy.allPuzzles}</a></p>
+    </>
+  ) : (
+    <>
+      <PageHeading name={puzzle.name} idLine={{ label: copy.idLine, id: puzzle.pageId }} aliases={puzzle.aliases} aliasesLabel={copy.aliasesLabel} />
+      <nav class="tabs" aria-label="Page">
+        <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.puzzle}</a>
+        {canEdit && <a href={tab('action=edit')} aria-current={editView ? 'page' : undefined}>{copy.tabs.edit}</a>}
+        <a href={tab('action=history')} aria-current={action === 'history' ? 'page' : undefined}>{copy.tabs.history}</a>
+      </nav>
+      {error !== undefined && <p class="error" role="alert">{error}</p>}
+      {errorHtml !== undefined && <p class="error" role="alert" set:html={errorHtml}></p>}
+
+      {!editView && action === 'history' ? (
+        <section>
+          <h2 class="visually-hidden">{algPage.historyHeading}</h2>
+          <ol class="history">
+            {rows.map((r, i) => (
+              <li>
+                <time datetime={r.created_at.toISOString()}>{formatTime(r.created_at)}</time>
+                {' · '}<a href={`/diff/${r.id}`}>{changeKinds[r.kind]}</a>
+                {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
+                {r.summary !== '' && <> · <span class="summary">{r.summary}</span></>}
+                {i > 0 && canEdit && (
+                  <form method="post" action={postUrl('action=history')} class="inline">
+                    <input type="hidden" name="intent" value="restore" />
+                    <input type="hidden" name="revision_id" value={r.id} />
+                    <input type="hidden" name="base_revision_id" value={rows[0]!.id} />
+                    <button type="submit" class="link">{algPage.restoreButton}</button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : (
+        <>
+          {editView && <PuzzleForm intent="save" record={content!} baseRevisionId={draft?.base ?? puzzle.revisionId} action={postUrl('action=edit')} />}
+          <Preview active={editView} kind="puzzle">
+            {editView && <PageHeading level="h2" live name={content!.name} aliases={content!.aliases} aliasesLabel={copy.aliasesLabel}>{copy.unnamed}</PageHeading>}
+            <h2>{copy.aboutHeading}</h2>
+            <Body body={content!.body} live={editView}>{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</Body>
+            <h2>{copy.methodsHeading}</h2>
+            {methods.length > 0 ? (
+              <ul class="page-list">
+                {methods.map((m) => <li><a href={methodPath(prefix, m.name)}>{m.name}</a></li>)}
+              </ul>
+            ) : (
+              <p class="hint">{!editingDisabled() ? <Fragment set:html={copy.noMethodsInvite(createMethodUrl)} /> : copy.noMethods}</p>
+            )}
+            <h2>{copy.setsHeading}</h2>
+            {sets.length > 0 ? (
+              <ul class="page-list">
+                {sets.map((s) => (
+                  <li>
+                    <a href={setPath(prefix, setLabel(s.id, names.get(s.id)))}>{setLabel(s.id, names.get(s.id))}</a>
+                    {setDescription(s.id) !== undefined && <span class="hint"> {setDescription(s.id)}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : <p class="hint">{copy.noSets}</p>}
+            {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
+            <p><a href="/puzzle">{copy.allPuzzles}</a></p>
+          </Preview>
+          {editView && (
+            <SaveFields summary={draft?.summary ?? ''} cancelUrl={tab()}>
+              {draft !== undefined && conflict && (<><h2>{algPage.currentVersionHeading}</h2><PuzzleDiff before={puzzle} after={draft.record} /></>)}
+            </SaveFields>
+          )}
+        </>
+      )}
+    </>
+  )}
+</Base>
+
+<style>
+  h1 { overflow-wrap: anywhere; }
+  h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }
+  .tabs a { padding: 6px 12px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .page-list { padding-left: 24px; max-width: 65ch; overflow-wrap: anywhere; }
+  .page-list li { margin: 6px 0; }
+  .page-list a { font-weight: 600; }
+  .history { list-style: none; padding: 0; margin: 0; }
+  .history li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .history .size { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .summary { font-style: italic; }
+  form.inline { display: inline; margin-left: 8px; }
+  .prose { max-width: 65ch; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>

@@ -62,12 +62,12 @@ describe.skipIf(url === undefined)('group pages through several levels', () => {
 
   it('finds a group at each level, its crumbs adding up the path', async () => {
     const one = await findGroup(db.sql, zbll, ['S'])
-    expect(one).toMatchObject({ caseIds: [ocllS], redirect: undefined, crumbs: [{ name: 'S', path: '/set/ZBLL/S' }] })
+    expect(one).toMatchObject({ caseIds: [ocllS], redirect: undefined, crumbs: [{ name: 'S', path: '/puzzle/3x3x3/set/ZBLL/S' }] })
     const two = await findGroup(db.sql, zbll, ['S', 'C1'])
     expect(two).toMatchObject({
       caseIds: [ocllS, collS],
       redirect: undefined,
-      crumbs: [{ name: 'S', path: '/set/ZBLL/S' }, { name: 'C1', path: '/set/ZBLL/S/C1' }]
+      crumbs: [{ name: 'S', path: '/puzzle/3x3x3/set/ZBLL/S' }, { name: 'C1', path: '/puzzle/3x3x3/set/ZBLL/S/C1' }]
     })
     expect(await findGroup(db.sql, zbll, ['S', collS])).toMatchObject({ caseIds: [ocllS, collS], redirect: undefined })
   })
@@ -91,17 +91,17 @@ describe.skipIf(url === undefined)('group pages through several levels', () => {
 
   it('redirects a path with 301 for a respelling in any segment and 302 once a segment is a former name', async () => {
     expect(await findGroup(db.sql, zbll, ['s', 'C1'])).toMatchObject({ redirect: 301 })
-    expect(await findGroup(db.sql, zbll, ['S', 'c1'])).toMatchObject({ redirect: 301, crumbs: [{}, { path: '/set/ZBLL/S/C1' }] })
+    expect(await findGroup(db.sql, zbll, ['S', 'c1'])).toMatchObject({ redirect: 301, crumbs: [{}, { path: '/puzzle/3x3x3/set/ZBLL/S/C1' }] })
     await rename(SET_ID.COLL, collS, 'C1b')
-    expect(await findGroup(db.sql, zbll, ['s', 'C1'])).toMatchObject({ redirect: 302, crumbs: [{}, { path: '/set/ZBLL/S/C1b' }] })
+    expect(await findGroup(db.sql, zbll, ['s', 'C1'])).toMatchObject({ redirect: 302, crumbs: [{}, { path: '/puzzle/3x3x3/set/ZBLL/S/C1b' }] })
     expect(await findGroup(db.sql, zbll, ['S', 'C1b'])).toMatchObject({ redirect: undefined })
   })
 
   it('gives a case the group pages above it as breadcrumbs, with the paths adding up', async () => {
     const crumbs = await caseGroupCrumbs(db.sql, zbll, deepCase)
-    expect(crumbs).toEqual([{ name: 'S', path: '/set/ZBLL/S' }, { name: 'C1b', path: '/set/ZBLL/S/C1b' }])
+    expect(crumbs).toEqual([{ name: 'S', path: '/puzzle/3x3x3/set/ZBLL/S' }, { name: 'C1b', path: '/puzzle/3x3x3/set/ZBLL/S/C1b' }])
     // The real ZBLL has one level with pages.
-    expect(await caseGroupCrumbs(db.sql, base, deepCase)).toEqual([{ name: 'S', path: '/set/ZBLL/S' }])
+    expect(await caseGroupCrumbs(db.sql, base, deepCase)).toEqual([{ name: 'S', path: '/puzzle/3x3x3/set/ZBLL/S' }])
   })
 
   it('walks a tree of groups by the same chain a group page is found by', async () => {

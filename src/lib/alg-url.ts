@@ -18,22 +18,23 @@ export function slugToInput (slug: string): string {
 }
 
 /**
- * A set page's URL: its name with spaces as underscores, like /set/PLL, which is
- * its canonical URL (pass the name it's shown by, `setLabel`). /set/<id> and
- * /page/<id> reach it too, in place, and `idPath` builds those.
+ * A set page's URL: below its puzzle's, by its name with spaces as underscores, like
+ * /puzzle/3x3x3/set/PLL, which is its canonical URL (pass the puzzle's path, `puzzlePath`,
+ * and the name the set is shown by, `setLabel`). The set's id reaches it too, in place,
+ * and `idPath` builds a page's id URL.
  */
-export const setPath = (setName: string, query = ''): string => `/set/${nameSlug(setName)}${query !== '' ? `?${query}` : ''}`
+export const setPath = (puzzlePrefix: string, setName: string, query = ''): string => `${puzzlePrefix}/set/${nameSlug(setName)}${query !== '' ? `?${query}` : ''}`
 /** The URL that loads any page by its id, in place: /page/<id>. */
 export const idPath = (pageId: string, query = ''): string => `/page/${pageId}${query !== '' ? `?${query}` : ''}`
 
 /**
  * A case page's URL. `address` is its canonical address below the set's page
- * (see `setCaseAddresses`): `/set/PLL/T-perm` for a named case, spelled like a
- * method's (spaces as underscores), or `/set/ZBLL/S/23` through the groups of a
- * set with group pages. Without one it's `/set/PLL/<case id>`, which always
- * reaches the case, and is its canonical URL while it has no name. Pass the
- * name its set is shown by (`setLabel`) and the case's canonical address; every
- * link to a case should.
+ * (see `setCaseAddresses`): `/puzzle/3x3x3/set/PLL/T-perm` for a named case,
+ * spelled like a method's (spaces as underscores), or `/puzzle/3x3x3/set/ZBLL/S/23`
+ * through the groups of a set with group pages. Without one it's
+ * `…/set/PLL/<case id>`, which always reaches the case, and is its canonical URL
+ * while it has no name. Pass the puzzle's path, the name its set is shown by
+ * (`setLabel`) and the case's canonical address; every link to a case should.
  */
-export const casePath = (setName: string, caseId: string, query = '', address?: string | null): string =>
-  `/set/${nameSlug(setName)}/${address != null && address !== '' ? address.split('/').map(nameSlug).join('/') : caseId}${query !== '' ? `?${query}` : ''}`
+export const casePath = (puzzlePrefix: string, setName: string, caseId: string, query = '', address?: string | null): string =>
+  `${setPath(puzzlePrefix, setName)}/${address != null && address !== '' ? address.split('/').map(nameSlug).join('/') : caseId}${query !== '' ? `?${query}` : ''}`

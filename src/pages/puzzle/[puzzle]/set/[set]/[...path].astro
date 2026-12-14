@@ -5,8 +5,8 @@
 // (canonical name, aliases and community text) at once.
 //
 // A case lives at an address that goes through the groups of its set that have
-// pages (see "Case addresses" in docs/design-spec.md): /set/PLL/T-perm, or
-// /set/ZBLL/S/23. The name's short form is the canonical address (the set's name
+// pages (see "Case addresses" in docs/design-spec.md): /puzzle/3x3x3/set/PLL/T-perm, or
+// /puzzle/3x3x3/set/ZBLL/S/23. The name's short form is the canonical address (the set's name
 // and each group's name cut from the front), and any alias has an address the
 // same way; all of them are looked up in the set's table of addresses (see
 // src/lib/server/case-addresses.ts). The canonical address spelled exactly and
@@ -15,45 +15,54 @@
 // of (302), unless another case has taken it since. The case's id loads it in
 // place too, and its forms post there, since an id never changes.
 //
-// A group page, such as /set/ZBLL/S, has a URL of the same shape, so this route
+// A group page, such as /puzzle/3x3x3/set/ZBLL/S, has a URL of the same shape, so this route
 // serves those too (see src/lib/server/group-pages.ts).
-import Breadcrumbs from '../../../components/Breadcrumbs.astro'
-import GroupView from '../../../components/GroupView.astro'
-import Base from '../../../layouts/Base.astro'
-import CaseDiff from '../../../components/CaseDiff.astro'
-import Preview from '../../../components/Preview.astro'
-import PageHeading from '../../../components/PageHeading.astro'
-import Body from '../../../components/Body.astro'
-import SaveFields from '../../../components/SaveFields.astro'
-import { algPath, casePath, setPath } from '../../../lib/alg-url'
-import { sql } from '../../../lib/server/db'
-import { algsInSet } from '../../../lib/server/sets'
-import { caseCards, findSet } from '../../../lib/server/cases'
-import { purgeOldIpHashes } from '../../../lib/server/algs'
+import Breadcrumbs from '../../../../../components/Breadcrumbs.astro'
+import GroupView from '../../../../../components/GroupView.astro'
+import Base from '../../../../../layouts/Base.astro'
+import CaseDiff from '../../../../../components/CaseDiff.astro'
+import Preview from '../../../../../components/Preview.astro'
+import PageHeading from '../../../../../components/PageHeading.astro'
+import Body from '../../../../../components/Body.astro'
+import SaveFields from '../../../../../components/SaveFields.astro'
+import { algPath, casePath, setPath } from '../../../../../lib/alg-url'
+import { sql } from '../../../../../lib/server/db'
+import { nestedPuzzle } from '../../../../../lib/server/puzzle-route'
+import { puzzlePath } from '../../../../../lib/puzzle-names'
+import { SET_PUZZLE_ID } from '../../../../../lib/analyzer/sets'
+import { algsInSet } from '../../../../../lib/server/sets'
+import { caseCards, findSet } from '../../../../../lib/server/cases'
+import { purgeOldIpHashes } from '../../../../../lib/server/algs'
 import {
   caseHistory, caseRecords, findCasePage, getCaseRevision, latestCaseRevision, saveCaseRevision,
   type SaveCaseResult
-} from '../../../lib/server/case-pages'
-import { findCase, setCaseAddresses, type FoundCase } from '../../../lib/server/case-addresses'
-import { setForSegment, setLabels } from '../../../lib/server/set-pages'
-import { caseGroupCrumbs, findGroup } from '../../../lib/server/group-pages'
-import { at } from '../../../lib/at'
-import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, type CaseRecord } from '../../../lib/case-names'
-import { caseNameProblem, decodeSegment, parseCaseAliases, type CaseNameProblem } from '../../../lib/case-urls'
-import { disallowedLinks } from '../../../lib/markdown'
-import { editingDisabled, editorHashes, isProtected, LIMITS, writeRefusal } from '../../../lib/server/policy'
-import { escapeHtml, formatTime, sizeDelta } from '../../../lib/ui/format'
-import { algPage, casePage as copy, changeKinds, site, writeErrors } from '../../../copy'
+} from '../../../../../lib/server/case-pages'
+import { findCase, setCaseAddresses, type FoundCase } from '../../../../../lib/server/case-addresses'
+import { setForSegment, setLabels } from '../../../../../lib/server/set-pages'
+import { caseGroupCrumbs, findGroup } from '../../../../../lib/server/group-pages'
+import { at } from '../../../../../lib/at'
+import { EMPTY_CASE_RECORD, NAME_LIMITS, cleanName, type CaseRecord } from '../../../../../lib/case-names'
+import { caseNameProblem, decodeSegment, parseCaseAliases, type CaseNameProblem } from '../../../../../lib/case-urls'
+import { disallowedLinks } from '../../../../../lib/markdown'
+import { editingDisabled, editorHashes, isProtected, LIMITS, writeRefusal } from '../../../../../lib/server/policy'
+import { escapeHtml, formatTime, sizeDelta } from '../../../../../lib/ui/format'
+import { algPage, casePage as copy, changeKinds, site, writeErrors } from '../../../../../copy'
 
 // The raw path segments, so a percent-encoded name decodes exactly once (Astro.params comes back only partly decoded).
-const [setSegment = '', ...segments] = new URL(Astro.request.url).pathname.replace(/^\/set\//, '').replace(/\/$/, '').split('/')
+const [puzzleSegment = '', , setSegment = '', ...segments] = new URL(Astro.request.url).pathname.replace(/^\/puzzle\//, '').replace(/\/$/, '').split('/')
+// Every set belongs to the one puzzle, until sets are user-defined (#7); a set below any other puzzle's path is no page.
+const nested = await nestedPuzzle(sql, puzzleSegment, `/set/${[setSegment, ...segments].join('/')}`, Astro.url.search, Astro.request.method)
+if (nested.kind === 'redirect') return Astro.redirect(nested.to, nested.status)
+if (nested.kind === 'missing' || nested.puzzle.pageId !== SET_PUZZLE_ID) return new Response(null, { status: 404 })
+const puzzle = nested.puzzle
+const prefix = puzzlePath(puzzle.name)
 const foundSet = await setForSegment(sql, setSegment)
 if (!foundSet) return new Response(null, { status: 404 })
 const set = foundSet.set
 const labels = await setLabels(sql)
 const setName = labels.get(set.id) ?? set.name
 // Another spelling of the name the set is shown by goes to the name's own, as a method's does.
-if (foundSet.how === 'respelled' && Astro.request.method !== 'POST') return Astro.redirect(`${setPath(setName)}/${segments.join('/')}${Astro.url.search}`, 301)
+if (foundSet.how === 'respelled' && Astro.request.method !== 'POST') return Astro.redirect(`${setPath(prefix, setName)}/${segments.join('/')}${Astro.url.search}`, 301)
 const group = await findGroup(sql, set, segments)
 if (group?.redirect !== undefined && Astro.request.method !== 'POST') return Astro.redirect(`${group.crumbs.at(-1)!.path}${Astro.url.search}`, group.redirect)
 // A group page reads the whole set. Do it here, before anything streams, so a wait that runs out can still be a 503.
@@ -76,12 +85,12 @@ const protectedPage = isProtected(caseId)
 const canEdit = !!card && !protectedPage && !editingDisabled()
 const addresses = card ? await setCaseAddresses(sql, set) : new Map<string, string>()
 /** A case's canonical URL, by the addresses the set's cases have now. */
-const canonicalPath = (id: string, query = ''): string => casePath(setName, id, query, addresses.get(id))
+const canonicalPath = (id: string, query = ''): string => casePath(prefix, setName, id, query, addresses.get(id))
 /** The escaped name of a case of any set and its canonical URL, for an error message that links to it. */
 const caseLink = async (setId: string, id: string): Promise<[label: string, url: string]> => {
   const other = findSet(setId) ?? set
   const otherSetName = labels.get(setId) ?? setId
-  return [escapeHtml((await caseRecords(sql, setId)).get(id)?.name ?? copy.title(otherSetName, id)), casePath(otherSetName, id, '', (await setCaseAddresses(sql, other)).get(id))]
+  return [escapeHtml((await caseRecords(sql, setId)).get(id)?.name ?? copy.title(otherSetName, id)), casePath(prefix, otherSetName, id, '', (await setCaseAddresses(sql, other)).get(id))]
 }
 
 let error: string | undefined
@@ -145,7 +154,7 @@ if (card && Astro.request.method === 'POST') {
     else if (bad.length) error = writeErrors.disallowedLinks(bad.join(', '))
     else {
       const r = await saveCaseRevision(sql, { setId: set.id, caseId, baseRevisionId: base, record, summary, kind: 'edit', editor })
-      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(setName, caseId, '', (await setCaseAddresses(sql, set)).get(caseId)), 303) }
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(prefix, setName, caseId, '', (await setCaseAddresses(sql, set)).get(caseId)), 303) }
       conflict = r.reason === 'conflict'
       await refusalMessage(r, false)
     }
@@ -170,7 +179,7 @@ if (card && Astro.request.method === 'POST') {
         summary: algPage.restoredSummary(target.id),
         editor
       })
-      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(setName, caseId, 'action=history', (await setCaseAddresses(sql, set)).get(caseId)), 303) }
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(casePath(prefix, setName, caseId, 'action=history', (await setCaseAddresses(sql, set)).get(caseId)), 303) }
       await refusalMessage(r, true)
     }
   }
@@ -184,7 +193,7 @@ const page = card ? await findCasePage(sql, set.id, caseId) : undefined
 const latest = page ? await latestCaseRevision(sql, page.id) : undefined
 const current: CaseRecord = latest ?? EMPTY_CASE_RECORD
 
-// A spelling of the canonical address that isn't its own, such as /set/PLL/t-perm, gets a 301. An address the case has let go of gets a 302, since another case may take it later.
+// A spelling of the canonical address that isn't its own, such as /puzzle/3x3x3/set/PLL/t-perm, gets a 301. An address the case has let go of gets a 302, since another case may take it later.
 if (card && via?.redirect !== undefined && Astro.request.method !== 'POST') return Astro.redirect(`${canonicalPath(caseId)}${Astro.url.search}`, via.redirect)
 
 const rows = page && action === 'history' ? await caseHistory(sql, page.id) : []
@@ -192,12 +201,13 @@ const editView = canEdit && (action === 'edit' || draft !== undefined)
 const pageName = current.name ? copy.namedTitle(setName, current.name) : copy.title(setName, caseId)
 const title = site.pageTitle(!card ? copy.notFound : editView ? copy.titleEditing(pageName) : action === 'history' ? copy.titleHistory(pageName) : pageName)
 const tab = (query = '') => canonicalPath(caseId, query)
-const postUrl = casePath(set.id, caseId) // the id URL, which doesn't change when the case is renamed
+const postUrl = casePath(`/puzzle/${puzzle.pageId}`, set.id, caseId) // the id URL, which doesn't change when the case is renamed
 // What the page shows when read, which an edit page shows as its preview, with a failed save's draft.
 const content: CaseRecord = editView ? draft?.record ?? current : current
 const idLine = { label: copy.idLine(setName), id: caseId }
 const crumbs = [
-  { label: setName, href: setPath(setName) },
+  { label: puzzle.name, href: prefix },
+  { label: setName, href: setPath(prefix, setName) },
   ...card
     ? [...(await caseGroupCrumbs(sql, set, caseId)).map((c) => ({ label: c.name, href: c.path })), { label: current.name ?? copy.title(setName, caseId) }]
     : []
@@ -232,7 +242,7 @@ const crumbs = [
                     {' · '}<span class="size">{sizeDelta(r.size, rows[i + 1]?.size)}</span>
                     {r.summary && <> · <span class="summary">{r.summary}</span></>}
                     {i > 0 && canEdit && (
-                      <form method="post" action={casePath(set.id, caseId, 'action=history')} class="inline">
+                      <form method="post" action={casePath(`/puzzle/${puzzle.pageId}`, set.id, caseId, 'action=history')} class="inline">
                         <input type="hidden" name="intent" value="restore" />
                         <input type="hidden" name="revision_id" value={r.id} />
                         <input type="hidden" name="base_revision_id" value={rows[0]!.id} />

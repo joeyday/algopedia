@@ -1,57 +1,67 @@
 ---
-// A method page lives at its current name: /method/CFOP. Its aliases load the
-// same page in place, with a canonical link to the name. Other spellings of the
-// name redirect there (301), and so do its old names and aliases (302), unless
-// another method has taken them since. Views follow the other pages:
+// A method page lives below its puzzle's, at its current name:
+// /puzzle/3x3x3/method/CFOP. Its aliases load the same page in place, with a
+// canonical link to the name. Other spellings of the name redirect there (301),
+// and so do its old names and aliases (302), unless another method of the puzzle
+// has taken them since: that includes the names it had on another puzzle, so a
+// method that moves keeps its old path. Views follow the other pages:
 // ?action=edit and ?action=history (a revision has its own URLs,
 // /revision/<id> and /diff/<id>). An edit revises the
-// whole record (name, aliases, alg sets and community text) at once, so
-// renaming is just an edit.
-import Base from '../../layouts/Base.astro'
-import MethodDiff from '../../components/MethodDiff.astro'
-import MethodForm from '../../components/MethodForm.astro'
-import Preview from '../../components/Preview.astro'
-import PageHeading from '../../components/PageHeading.astro'
-import Body from '../../components/Body.astro'
-import SaveFields from '../../components/SaveFields.astro'
-import { setPath } from '../../lib/alg-url'
-import { ALG_SETS } from '../../lib/analyzer/sets'
-import { findSet } from '../../lib/server/cases'
-import { setDescription, setLabel } from '../../lib/set-names'
-import { isPageId } from '../../lib/page-ids'
-import { decodeSegment } from '../../lib/case-urls'
-import { methodNameFromSlug, methodPath, methodRoute, type MethodRecord } from '../../lib/method-names'
-import { sql } from '../../lib/server/db'
-import { purgeOldIpHashes } from '../../lib/server/algs'
-import { setNames } from '../../lib/server/set-pages'
+// whole record (puzzle, name, aliases, alg sets and community text) at once, so
+// renaming or moving is just an edit.
+import Base from '../../../../layouts/Base.astro'
+import MethodDiff from '../../../../components/MethodDiff.astro'
+import MethodForm from '../../../../components/MethodForm.astro'
+import Preview from '../../../../components/Preview.astro'
+import PageHeading from '../../../../components/PageHeading.astro'
+import Body from '../../../../components/Body.astro'
+import SaveFields from '../../../../components/SaveFields.astro'
+import { setPath } from '../../../../lib/alg-url'
+import { setsOfPuzzle } from '../../../../lib/analyzer/sets'
+import { setDescription, setLabel } from '../../../../lib/set-names'
+import { isPageId } from '../../../../lib/page-ids'
+import { decodeSegment } from '../../../../lib/case-urls'
+import { methodNameFromSlug, methodPath, methodRoute, type MethodRecord } from '../../../../lib/method-names'
+import { puzzlePath } from '../../../../lib/puzzle-names'
+import { sql } from '../../../../lib/server/db'
+import { purgeOldIpHashes } from '../../../../lib/server/algs'
+import { setNames } from '../../../../lib/server/set-pages'
 import {
   findMethod, findMethodByPageId, getMethodRevision, methodHistory, saveMethodRevision
-} from '../../lib/server/methods'
-import { methodFormError, methodRefusal, readMethodForm } from '../../lib/server/method-form'
-import { editingDisabled, editorHashes, isProtected, writeRefusal } from '../../lib/server/policy'
-import { escapeHtml, formatTime, sizeDelta } from '../../lib/ui/format'
-import { algPage, changeKinds, methodPage as copy, site, writeErrors } from '../../copy'
+} from '../../../../lib/server/methods'
+import { currentPuzzles } from '../../../../lib/server/puzzles'
+import { nestedPuzzle } from '../../../../lib/server/puzzle-route'
+import { methodFormError, methodRefusal, readMethodForm } from '../../../../lib/server/method-form'
+import { editingDisabled, editorHashes, isProtected, writeRefusal } from '../../../../lib/server/policy'
+import { escapeHtml, formatTime, sizeDelta } from '../../../../lib/ui/format'
+import { algPage, changeKinds, methodPage as copy, site, writeErrors } from '../../../../copy'
 
-// The raw path segment, so a percent-encoded name decodes exactly once. Not
+// The raw path segments, so a percent-encoded name decodes exactly once. Not
 // Astro.url, whose pathname comes partly decoded (%25 turns into %).
-const slug = new URL(Astro.request.url).pathname.replace(/^\/method\//, '').replace(/\/$/, '')
-// The method's page id (/method/<id>) loads it in place, with a canonical link to its name's URL; a name can't be an id.
+const [puzzleSegment = '', , slug = ''] = new URL(Astro.request.url).pathname.replace(/^\/puzzle\//, '').replace(/\/$/, '').split('/')
+const nested = await nestedPuzzle(sql, puzzleSegment, `/method/${slug}`, Astro.url.search, Astro.request.method)
+if (nested.kind === 'redirect') return Astro.redirect(nested.to, nested.status)
+const puzzles = await currentPuzzles(sql)
+// The method's page id (…/method/<id>) loads it in place, with a canonical link to its name's URL; a name can't be an id.
 const decodedSlug = decodeSegment(slug)
 const byId = decodedSlug !== undefined && isPageId(decodedSlug) ? await findMethodByPageId(sql, decodedSlug) : undefined
 const requested = byId !== undefined ? byId.name : methodNameFromSlug(slug)
-const found = byId !== undefined
+const found = nested.kind === 'missing' ? undefined : byId !== undefined
   ? { kind: 'current' as const, method: byId }
-  : requested !== undefined && requested !== '' ? await findMethod(sql, requested) : undefined
+  : requested !== undefined && requested !== '' ? await findMethod(sql, nested.puzzle.id, requested) : undefined
 
 if (found === undefined) {
   Astro.response.status = 404
 } else if (Astro.request.method === 'GET' && byId === undefined) {
   const route = methodRoute(found, slug)
-  // Another spelling of the name, such as /method/cfop (compared decoded, since clients encode differently), gets a 301. A former name or alias gets a 302, since another method may take it later.
-  if (route.action === 'redirect') return Astro.redirect(`${methodPath(found.method.name)}${Astro.url.search}`, route.status)
+  // Another spelling of the name, such as …/method/cfop (compared decoded, since clients encode differently), gets a 301. A former name or alias gets a 302, since another method may take it later.
+  if (route.action === 'redirect') return Astro.redirect(`${methodPath(puzzlePath(puzzles.find((p) => p.id === found.method.puzzleId)?.name ?? ''), found.method.name)}${Astro.url.search}`, route.status)
 }
 
 const method = found?.method
+// The puzzle the method is on, which is the one in the path unless the method was reached by its id or has since moved.
+const puzzle = method !== undefined ? puzzles.find((p) => p.id === method.puzzleId) : nested.kind === 'puzzle' ? nested.puzzle : undefined
+const prefix = puzzlePath(puzzle?.name ?? '')
 const protectedPage = method !== undefined && isProtected(method.pageId)
 const canEdit = !protectedPage && !editingDisabled()
 
@@ -67,8 +77,8 @@ if (Astro.request.method === 'POST' && method !== undefined) {
   const editor = editorHashes(Astro.request, Astro.clientAddress)
   const refusal = await writeRefusal(editor, 'edit')
   const base = Number(form.get('base_revision_id'))
-  const refuse = (r: Parameters<typeof methodRefusal>[0], restoring: boolean): void => {
-    const m = methodRefusal(r, restoring)
+  const refuse = (r: Parameters<typeof methodRefusal>[0], restoring: boolean, puzzleId: number): void => {
+    const m = methodRefusal(r, restoring, puzzles.find((p) => p.id === puzzleId)?.name ?? '')
     error = m.error
     errorHtml = m.errorHtml
   }
@@ -78,13 +88,13 @@ if (Astro.request.method === 'POST' && method !== undefined) {
   } else if (protectedPage) {
     error = writeErrors.protected
   } else if (intent === 'save') {
-    const { record, summary } = readMethodForm(form)
+    const { record, summary } = readMethodForm(form, puzzles, method.puzzleId)
     error = methodFormError(record, summary)
     if (error === undefined) {
       const r = await saveMethodRevision(sql, { methodId: method.id, baseRevisionId: base, record, summary, kind: 'edit', editor })
-      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(methodPath(record.name), 303) }
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(methodPath(puzzlePath(puzzles.find((p) => p.id === record.puzzleId)?.name ?? ''), record.name), 303) }
       conflict = r.reason === 'conflict'
-      refuse(r, false)
+      refuse(r, false, record.puzzleId)
     }
     draft = { record, summary, base: conflict ? method.revisionId : base }
   } else if (intent === 'restore') {
@@ -92,8 +102,10 @@ if (Astro.request.method === 'POST' && method !== undefined) {
     if (target === undefined) {
       error = writeErrors.revisionMissing
     } else {
-      // Sets the engine no longer has are dropped from the restored record.
-      const record: MethodRecord = { name: target.name, aliases: target.aliases, setIds: target.setIds.filter((id) => findSet(id) !== undefined), body: target.body }
+      // Sets the puzzle no longer has are dropped from the restored record.
+      const restoredPuzzle = puzzles.find((p) => p.id === target.puzzleId)
+      const available = setsOfPuzzle(restoredPuzzle?.pageId ?? '')
+      const record: MethodRecord = { puzzleId: target.puzzleId, name: target.name, aliases: target.aliases, setIds: target.setIds.filter((id) => available.some((s) => s.id === id)), body: target.body }
       const r = await saveMethodRevision(sql, {
         methodId: method.id,
         baseRevisionId: base,
@@ -103,8 +115,8 @@ if (Astro.request.method === 'POST' && method !== undefined) {
         summary: algPage.restoredSummary(target.id),
         editor
       })
-      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(methodPath(record.name, 'action=history'), 303) }
-      refuse(r, true)
+      if (r.ok) { await purgeOldIpHashes(sql); return Astro.redirect(methodPath(puzzlePath(restoredPuzzle?.name ?? ''), record.name, 'action=history'), 303) }
+      refuse(r, true, record.puzzleId)
     }
   }
   if (error !== undefined || errorHtml !== undefined) Astro.response.status = 400
@@ -116,28 +128,32 @@ const action = q.get('action') ?? 'view'
 const rows = method !== undefined && action === 'history' ? await methodHistory(sql, method.id) : []
 const editView = method !== undefined && canEdit && (action === 'edit' || draft !== undefined)
 const names = await setNames(sql)
-const tab = (query = ''): string => methodPath(method?.name ?? '', query)
-// What forms post to: the id URL, which keeps meaning this method however it is renamed.
-const postUrl = (query: string): string => `/method/${method?.pageId ?? ''}?${query}`
+const tab = (query = ''): string => methodPath(prefix, method?.name ?? '', query)
+// What forms post to: the id URL, which keeps meaning this method however it is renamed or moved.
+const postUrl = (query: string): string => `/puzzle/${puzzle?.pageId ?? ''}/method/${method?.pageId ?? ''}?${query}`
 // What the page shows when read, which an edit page shows as its preview, with a failed save's draft.
 const content: MethodRecord | undefined = editView ? draft?.record ?? method : method
-const used = content?.setIds.filter((id) => findSet(id) !== undefined) ?? []
-// The preview lists every set, hiding those not used, so that ticking one can show it.
-const listed = editView ? [...used, ...ALG_SETS.map((s) => s.id).filter((id) => !used.includes(id))] : used
+// The sets of the puzzle it's on, which are the only ones it can use.
+const offered: string[] = setsOfPuzzle(puzzle?.pageId ?? '').map((s) => s.id)
+const used = content?.setIds.filter((id) => offered.includes(id)) ?? []
+// The preview lists every set offered, hiding those not used, so that ticking one can show it.
+const listed = editView ? [...used, ...offered.filter((id) => !used.includes(id))] : used
 const title = method === undefined
   ? copy.notFound
   : editView ? copy.titleEditing(method.name) : action === 'history' ? copy.titleHistory(method.name) : method.name
-const createUrl = editingDisabled() || requested === undefined || requested === '' ? null : `/?action=create&name=${encodeURIComponent(requested)}`
+const createUrl = editingDisabled() || requested === undefined || requested === '' || nested.kind !== 'puzzle' ? null : `/?action=create&puzzle=${nested.puzzle.pageId}&name=${encodeURIComponent(requested)}`
 ---
-<Base title={site.pageTitle(title)} canonical={method !== undefined ? methodPath(method.name) : undefined}>
+
+<Base title={site.pageTitle(title)} canonical={method !== undefined ? methodPath(prefix, method.name) : undefined}>
   {method === undefined ? (
     <>
       <h1>{copy.notFound}</h1>
       <p set:html={copy.notFoundBody(escapeHtml(requested ?? ''), createUrl)}></p>
-      <p><a href="/method">{copy.allMethods}</a></p>
+      <p><a href="/">{copy.allMethods}</a></p>
     </>
   ) : (
     <>
+      {puzzle !== undefined && <p class="puzzle-line"><span class="hint">{copy.puzzleLine}:</span> <a href={prefix}>{puzzle.name}</a></p>}
       <PageHeading name={method.name} idLine={{ label: copy.idLine, id: method.pageId }} aliases={method.aliases} aliasesLabel={copy.aliasesLabel} />
       <nav class="tabs" aria-label="Page">
         <a href={tab()} aria-current={action === 'view' ? 'page' : undefined}>{copy.tabs.method}</a>
@@ -171,7 +187,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
         </section>
       ) : (
         <>
-          {editView && <MethodForm intent="save" record={content!} baseRevisionId={draft?.base ?? method.revisionId} action={postUrl('action=edit')} setNames={names} />}
+          {editView && <MethodForm intent="save" record={content!} baseRevisionId={draft?.base ?? method.revisionId} action={postUrl('action=edit')} setNames={names} puzzles={puzzles} offeredFor={offered.length > 0 ? puzzle?.pageId : undefined} />}
           <Preview active={editView} kind="method">
             {editView && <PageHeading level="h2" live name={content!.name} aliases={content!.aliases} aliasesLabel={copy.aliasesLabel}>{copy.unnamed}</PageHeading>}
             <h2>{copy.setsHeading}</h2>
@@ -180,7 +196,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
               <ol class="method-sets" data-preview="sets" hidden={used.length === 0}>
                 {listed.map((id) => (
                   <li data-set={id} hidden={!used.includes(id)}>
-                    <a href={setPath(setLabel(id, names.get(id)))}>{setLabel(id, names.get(id))}</a>
+                    <a href={setPath(prefix, setLabel(id, names.get(id)))}>{setLabel(id, names.get(id))}</a>
                     {setDescription(id) !== undefined && <span class="hint"> {setDescription(id)}</span>}
                   </li>
                 ))}
@@ -189,11 +205,11 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
             <h2>{copy.aboutHeading}</h2>
             <Body body={content!.body} live={editView}>{copy.emptyBody}{canEdit && <> <Fragment set:html={copy.emptyBodyInvite(tab('action=edit'))} /></>}</Body>
             {protectedPage && <p class="hint">{copy.protectedNotice}</p>}
-            <p><a href="/method">{copy.allMethods}</a></p>
+            <p><a href="/">{copy.allMethods}</a></p>
           </Preview>
           {editView && (
             <SaveFields summary={draft?.summary ?? ''} cancelUrl={tab()}>
-              {draft !== undefined && conflict && (<><h2>{algPage.currentVersionHeading}</h2><MethodDiff before={method} after={draft.record} setNames={names} /></>)}
+              {draft !== undefined && conflict && (<><h2>{algPage.currentVersionHeading}</h2><MethodDiff before={method} after={draft.record} setNames={names} puzzleNames={new Map(puzzles.map((p) => [p.id, p.name]))} /></>)}
             </SaveFields>
           )}
         </>
@@ -204,6 +220,7 @@ const createUrl = editingDisabled() || requested === undefined || requested === 
 
 <style>
   h1 { overflow-wrap: anywhere; }
+  .puzzle-line { margin: 20px 0 0; }
   h2 { font: 600 20px var(--serif); margin: 32px 0 12px; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 16px 0 20px; }
   .tabs a { padding: 6px 12px; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
